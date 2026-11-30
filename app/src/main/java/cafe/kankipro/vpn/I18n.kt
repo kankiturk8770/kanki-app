@@ -506,6 +506,7 @@ private val EN = mapOf(
     // ---- نسخه‌ی ۱.۱۱ (طراحی طلایی)
     "اشتراک شما DNS ندارد" to "Your subscription has no DNS",
     "DNS کانکی الان در دسترس نیست" to "Kanki DNS is not available right now",
+    "Private DNS گوشی روشن است؛ برای DNS کانکی آن را در تنظیمات اندروید «خودکار» یا «خاموش» کنید" to "Your phone's Private DNS is on: set it to Automatic or Off in Android settings to use Kanki DNS",
     "DNS وصل نشد؛ مشکلی پیش آمده، با پشتیبانی تماس بگیرید" to "DNS did not connect; something went wrong, please contact support",
     "از ریلی ایران" to "via Iran relay",
     "مستقیم" to "Direct",

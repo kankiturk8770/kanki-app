@@ -728,6 +728,13 @@ class AppState private constructor(context: Context) {
         // بی DNS (پلن عوض شد یا پنل سروری ندارد): وصل‌کردن دوباره‌ی پس‌زمینه بی‌صدا تمام می‌شود؛ پیام فقط با لمس کاربر می‌آید
         val info = account?.dns ?: run { if (vstate == VState.CONNECTING) vstate = VState.OFF; return }
         error = null
+        // Private DNS اندروید روی سرور دیگری است: DNS کانکی دور زده می‌شود؛ به‌جای «وصل» بی‌اثر، دلیلش گفته می‌شود
+        KankiDns.strictPrivateDns(ctx, info.servers)?.let { host ->
+            if (vstate == VState.CONNECTING) vstate = VState.OFF
+            error = "Private DNS گوشی روشن است؛ برای DNS کانکی آن را در تنظیمات اندروید «خودکار» یا «خاموش» کنید"
+            errorDetail = "dns-private: $host"
+            return
+        }
         vstate = VState.CONNECTING
         try {
             val order = KankiDns.ordered(info, dnsPick.ifBlank { null })

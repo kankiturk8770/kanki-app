@@ -33,6 +33,23 @@ object KankiDns {
 
     fun isDns(text: String) = text.lines().any { it.trim().equals("[KankiDNS]", ignoreCase = true) }
 
+    /**
+     * ۱.۴۶: «Private DNS» اندروید روی یک نام (حالت سخت‌گیر) همه‌ی سؤال‌های DNS را مستقیم به همان سرور می‌فرستد و DNS
+     * کانکی دور زده می‌شود (سایت‌های تحریمی باز نمی‌شوند، بی هیچ خطایی). اسم آن سرور، یا null وقتی خاموش/خودکار است
+     * یا همان DNS خصوصی خود کانکی است (آدرس DoT کاربر).
+     */
+    fun strictPrivateDns(ctx: Context, own: List<DnsServer>): String? {
+        if (android.os.Build.VERSION.SDK_INT < 28) return null
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        val net = cm.activeNetwork ?: return null
+        val caps = cm.getNetworkCapabilities(net)
+        // روی VPN خودمان (یک اتصال قبلی) سؤال نمی‌شود: تصمیم با شبکه‌ی واقعی است
+        if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) return null
+        val name = cm.getLinkProperties(net)?.privateDnsServerName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val ours = own.any { s -> listOf(s.dot, s.host).any { h -> h.isNotBlank() && (name == h.lowercase() || name.endsWith("." + h.lowercase())) } }
+        return if (ours) null else name
+    }
+
     /** ترتیب امتحان: ریلی‌ها (داخل ایران) اول، بعد خروجی‌ها */
     fun ordered(info: DnsInfo, preferId: String? = null): List<DnsServer> =
         info.servers.sortedWith(compareBy({ if (it.id == preferId) 0 else 1 }, { if (it.role == "relay") 0 else 1 }))
@@ -50,7 +67,7 @@ object KankiDns {
             if (block) append("BlockOthers = 1\n")
         }
         // ۱.۴۵.۲: Server = <ip> <ثبت https یا -> <ثبت http یا -> (https اول؛ http فقط اگر https نشد)
-        list.filter { it.ip.isNotBlank() }.forEach {
+        list.filter { it.ip.isNotBlank() && (it.register.startsWith("https://") || it.registerHttp.startsWith("http://")) }.forEach {
             append("Server = ").append(it.ip).append(' ').append(it.register.takeIf { r -> r.startsWith("https://") } ?: "-")
                 .append(' ').append(it.registerHttp.takeIf { r -> r.startsWith("http://") } ?: "-").append('\n')
         }

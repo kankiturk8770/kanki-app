@@ -162,4 +162,27 @@ class UpgradeTest {
         LangState.lang = "fa"
         assertTrue(PanelTime.dateShown(at).contains("آذر"))
     }
+
+    /** ۱.۴۶: سروری که گوشی نمی‌تواند رویش ثبت شود (سرور هر آدرس ناشناس را رد می‌کند) هیچ‌وقت به موتور داده نمی‌شود */
+    @Test
+    fun dns_mode_only_uses_servers_the_phone_can_register_on() {
+        fun srv(ip: String, https: String, http: String) = DnsServer(ip, ip, "", "exit", ip, "", "", "", https, http)
+        val text = KankiDns.wrap(listOf(
+            srv("198.51.100.1", "https://a.dns.example/r/t", "-"),
+            srv("198.51.100.2", "", "http://198.51.100.2/kdns/r/t"),
+            srv("198.51.100.3", "", ""),
+            srv("", "https://b.dns.example/r/t", ""),
+        ))
+        val servers = text.lines().filter { it.startsWith("Server") }
+        assertEquals(listOf("Server = 198.51.100.1 https://a.dns.example/r/t -", "Server = 198.51.100.2 - http://198.51.100.2/kdns/r/t"), servers)
+        // the DNS-only engine reads no custom DNS line: the VPN modes' DNS choice never reaches Kanki DNS
+        assertFalse(text.lines().any { it.trim().startsWith("DNS", ignoreCase = true) && it.contains("=") })
+    }
+
+    @Test
+    fun a_private_dns_on_the_phone_is_the_users_to_change_not_support() {
+        val a = robotAlertFor(null, 0, "x", "dns-private: dns.google")
+        assertEquals(1, a?.level)
+        assertEquals(2, robotAlertFor(null, 0, "x", "dns: timeout")?.level)
+    }
 }
