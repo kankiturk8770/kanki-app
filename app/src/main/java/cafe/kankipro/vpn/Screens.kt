@@ -355,6 +355,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         state.mode == KMode.FILTER && !state.filterAuto -> if (state.filterProto.startsWith("xray-")) state.filterProto else state.filterNode
         else -> state.node
     }
+    // پروتکل سرور نشان‌داده‌شده (انتخاب دستی Xray در ضد فیلتر شناسه‌ی اینباند است)
+    val shownProto = if (shownNode?.startsWith("xray") == true && state.vstate == VState.OFF) "xray" else state.proto
     // چیپ بالای نقشه: قبل از اتصال (و در حالت DNS) کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
     // (که از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور)
     val viaExit = state.vstate == VState.ON && state.mode != KMode.DNS
@@ -418,10 +420,12 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         },
         server = if (state.vstate == VState.ON && state.mode != KMode.DNS) state.node?.let { n ->
             val iso = state.isoOfNode(n)
-            val tag = state.cfgTag(n, state.proto)
-            ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n), listOfNotNull(state.placeCity(n), tag).joinToString(" · ").ifBlank { null }, state.proto)
+            // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
+            ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n),
+                listOfNotNull(state.placeCity(n), state.xrayKind(n, state.proto), state.routeLabel(n, state.proto)).joinToString(" · "), state.proto)
         } else null,
-        cardProto = state.proto.takeIf { state.pickerRows().isNotEmpty() },
+        cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
+        cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> listOfNotNull(state.xrayKind(n, shownProto), state.routeLabel(n, shownProto)).joinToString(" · ") },
         dnsNotice = state.dnsNotice,
     )
 
@@ -456,7 +460,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
                 }
             },
             retry = { scope.launch { state.refresh() } },
-            openPicker = { state.pickerOpen = true },
+            openPicker = { state.pickerProto = shownProto; state.pickerOpen = true },
         ),
     )
 }

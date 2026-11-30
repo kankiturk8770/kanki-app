@@ -260,11 +260,11 @@ fun qrBitmap(text: String, px: Int): ImageBitmap? = runCatching {
 fun ServerPickerSheet(state: AppState) {
     if (!state.pickerOpen && state.account == null) return
     val rows = if (state.pickerOpen) state.pickerRows() else emptyList()
-    KSheet(state.pickerOpen, trf("سرورهای %s", protoTitle(state.proto)), onClose = { state.pickerOpen = false }) {
+    KSheet(state.pickerOpen, trf("سرورهای %s", protoTitle(state.pickerProto.ifEmpty { state.proto })), onClose = { state.pickerOpen = false }) {
         if (rows.isEmpty()) T("سرور دیگری با این پروتکل نیست.", size = 13.sp, color = K.Sub)
         rows.forEach { (n, p) ->
             val iso = state.isoOfNode(n)
-            val cur = n == state.node
+            val cur = n == state.node || (state.vstate == VState.OFF && n == state.filterProto)
             val ping = state.protoPing(n, p)
             val shape = RoundedCornerShape(D.RM)
             Row(
@@ -279,7 +279,7 @@ fun ServerPickerSheet(state: AppState) {
                 Spacer(Modifier.width(D.S3))
                 Column(Modifier.weight(1f)) {
                     T(state.placeName(n), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-                    T(listOfNotNull(protoTitle(p), state.cfgTag(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1)
+                    T(listOfNotNull(protoTitle(p), state.xrayKind(n, p), state.routeLabel(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
                 }
                 if (ping != null && ping > 0) T(faDigits(ping.toString()) + " ms", size = 12.sp, color = K.Sub, maxLines = 1)
                 else if (ping != null && ping < 0) T("—", size = 12.sp, color = K.Sub)

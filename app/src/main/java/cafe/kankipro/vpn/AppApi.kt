@@ -33,9 +33,13 @@ object AppApi {
 
     private const val MAX_BODY = 256 shl 10
 
+    /** باز کردن اتصال یک آدرس (همیشه PanelTls: فقط HTTPS با اعتماد و پین پنل)؛ تست‌ها یک سرور محلی جایش می‌گذارند */
+    @Volatile internal var opener: (String) -> java.net.HttpURLConnection = { PanelTls.open(it) }
+
     /** میزبان‌ها به ترتیب: میزبان حساب (اگر هست)، بعد میزبان‌های این نسخه */
     fun hosts(base: String?): List<String> =
-        (listOfNotNull(base?.let { SubscriptionApi.canon(it) }) + (SubscriptionApi.DEFAULT_HOST?.let { SubscriptionApi.hosts(it) } ?: emptyList())).distinct()
+        (listOfNotNull(base?.let { SubscriptionApi.canon(it) }) + (SubscriptionApi.DEFAULT_HOST?.let { SubscriptionApi.hosts(it) } ?: emptyList()) +
+            listOfNotNull(SubscriptionApi.panelSubBase?.let { SubscriptionApi.canon(it) }?.takeIf { it.startsWith("https://") })).distinct()
 
     /**
      * یک درخواست روی اولین میزبانی که جواب HTTP داد (خطای شبکه = میزبان بعدی؛ هر جواب HTTP، حتی ۴۰۹، همان جواب است)
@@ -43,9 +47,10 @@ object AppApi {
     fun call(hosts: List<String>, method: String, path: String, body: JSONObject? = null): Reply {
         if (hosts.isEmpty()) throw PanelError(PanelError.Kind.NO_HOSTS)
         var last: Exception? = null
+        var lastReply: Reply? = null
         for (h in hosts) {
             try {
-                val c = PanelTls.open(h.trimEnd('/') + path)
+                val c = opener(h.trimEnd('/') + path)
                 try {
                     c.requestMethod = method
                     c.connectTimeout = 10_000
@@ -63,7 +68,10 @@ object AppApi {
                     val st = c.responseCode
                     val stream = if (st in 200..299) c.inputStream else c.errorStream
                     val text = stream?.use { read(it) } ?: ""
-                    val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+                    val json = runCatching { JSONObject(text) }.getOrNull()
+                    // میزبانی که این API را ندارد (دامنه‌ی اشتراک یا واسط ایران با پنل قدیمی: ۴۰۴، صفحه‌ی غیر JSON، ۵۰۲…)
+                    // جواب نهایی نیست: میزبان بعدی امتحان می‌شود
+                    if (json == null || st in NOT_HERE) { lastReply = Reply(st, json ?: JSONObject()); continue }
                     return Reply(st, json)
                 } finally {
                     c.disconnect()
@@ -72,8 +80,12 @@ object AppApi {
                 last = e
             }
         }
+        lastReply?.let { return it }
         throw PanelError.of(last ?: IOException("no host answered"))
     }
+
+    /** جواب‌هایی که یعنی «این API روی این میزبان نیست / واسط جواب نداد» (۴۰۹ و ۴۰۳ و ۴۰۰ جواب واقعی پنل‌اند) */
+    private val NOT_HERE = setOf(404, 405, 421, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
 
     private fun read(input: java.io.InputStream): String {
         val out = java.io.ByteArrayOutputStream()

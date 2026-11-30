@@ -117,6 +117,8 @@ data class HomeUi(
     val server: ServerChipUi? = null,
     /** پروتکل فعال برای کارت «سرور انتخابی» (Sweden · Xray) */
     val cardProto: String? = null,
+    /** راه سرور انتخابی پیش از اتصال («VLESS · تانل»، «مستقیم») */
+    val cardRoute: String? = null,
     /** پیام «اشتراک شما DNS ندارد»: هر عدد تازه یک بار ۳ ثانیه دیده می‌شود */
     val dnsNotice: Int = 0,
 )
@@ -422,7 +424,7 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     else if (ui.hasAccount && pick != null && ui.mode != KMode.DNS) StripCard(
                         flagEmoji(pick.iso) ?: "🌐",
                         listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { protoTitle(it) }).joinToString(" · "),
-                        tr("سرور انتخابی"),
+                        listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
                         if (ui.vstate == VState.CONNECTING) "در حال اتصال" else "آماده", K.Gold, selected = false,
                         onClick = act.openPicker.takeIf { ui.cardProto != null && ui.vstate != VState.CONNECTING },
                     )

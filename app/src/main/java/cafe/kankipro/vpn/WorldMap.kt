@@ -246,14 +246,15 @@ fun WorldMap(
         val poleOn = POLE_ON.dp.toPx(); val poleOff = POLE_OFF.dp.toPx()
         val rOn = BADGE_ON.dp.toPx() / 2; val rOff = BADGE_OFF.dp.toPx() / 2
         val serverPt = sel?.let { proj(it.geo) }
-        // شما: روی زمین؛ اگر با سرور فعال هم‌کشور یا خیلی نزدیک است، کمی کنار (رو به وسط قاب) تا روی میله نیفتد
+        // شما: روی زمین، همیشه داخل کشور خودتان. اگر روی پای میله‌ی سرور می‌افتد (هم‌شهر یا خیلی نزدیک)، به نقطه‌ی داخلی
+        // کشورتان (نقطه‌ی برچسب Natural Earth) می‌رود؛ اگر آن هم نزدیک است، کمی پایین‌تر از پای میله (هرگز به کشور دیگر)
+        val nearPx = 18.dp.toPx()
         val youPt = user?.let { u ->
             val o = proj(u)
-            val sp = serverPt
-            if (sp != null && (userIso != null && userIso == selIso || (o - sp).getDistance() < 18.dp.toPx())) {
-                val dir = if (sp.x > w / 2) -1f else 1f
-                Offset(sp.x + dir * 22.dp.toPx(), sp.y + 6.dp.toPx())
-            } else o
+            val sp = serverPt ?: return@let o
+            if ((o - sp).getDistance() >= nearPx) return@let o
+            val inner = MapData.label(userIso)?.let { proj(it) }
+            if (inner != null && (inner - sp).getDistance() >= nearPx) inner else Offset(sp.x, sp.y + nearPx)
         }
 
         // کمان پیش‌نمایش (قطع): خط‌چین کم‌رنگ از پای شما تا پای میله‌ی سرور

@@ -443,6 +443,17 @@ class AppState private constructor(context: Context) {
         else -> tunnelTag(id)
     }
 
+    /** برچسب راه یک کانفیگ برای کارت و فهرست سرورها: «تانل» / «مستقیم» (یا اسم تانلی که پنل داده)، هیچ‌وقت خالی */
+    fun routeLabel(id: String, p: String): String =
+        cfgTag(id, p) ?: if (cfgSide(id, p) == "tunnel") tr("تانل") else tr("مستقیم")
+
+    /** نوع یک لینک Xray («VLESS XHTTP»، «Trojan») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
+    fun xrayKind(id: String, p: String): String? {
+        if (p != "xray") return null
+        val n = account?.xrayById?.get(id)?.name ?: return null
+        return n.substringAfterLast('·').trim().removeSuffix("(تانل)").trim().takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
+    }
+
     /**
      * راه یک کانفیگ: «tunnel» (از آدرس ایران) یا «direct» (مستقیم به خود سرور). کانفیگ دوم هر سرور
      * (@tunnel) و AmneziaWG تانل همیشه تانل‌اند؛ بقیه را پنل ۳.۹.۵ با via_proto می‌گوید. پنل قدیمی: وایرگارد تانل
@@ -2188,6 +2199,8 @@ class AppState private constructor(context: Context) {
     // ---------------- کارت «سرور انتخابی»: انتخاب کشور با همان پروتکل فعال
 
     var pickerOpen by mutableStateOf(false)
+    /** پروتکلی که فهرست کشورها با آن باز شده (همان پروتکل کارت) */
+    var pickerProto by mutableStateOf("")
 
     /** خانواده‌ی یک پروتکل برای انتخاب سرور (AmneziaWG مستقیم و تانل یکی‌اند) */
     fun protoFamily(p: String): String = when (p) {
@@ -2196,9 +2209,9 @@ class AppState private constructor(context: Context) {
     }
 
     /** سرورهایی که پروتکل فعال (همان خانواده) را دارند: (node, protocol)، هر سرور یک بار */
-    fun pickerRows(): List<Pair<String, String>> {
+    fun pickerRows(p: String = pickerProto.ifEmpty { proto }): List<Pair<String, String>> {
         val a = account ?: return emptyList()
-        val fam = protoFamily(proto)
+        val fam = protoFamily(p)
         return a.configs.filter { protoFamily(it.protocol) == fam && hasCfg(it.node, it.protocol) }
             .map { it.node to it.protocol }.distinctBy { it.first }
     }
