@@ -110,7 +110,8 @@ class StoreFlowTest {
         assertEquals("USD 98,765 T · TON $3.457", rateLine(r))
         assertEquals("1.87", usdText(r.usdAmount))
         LangState.lang = "fa"
-        assertEquals("دلار \u2066۹۸,۷۶۵\u2069 ت · تون‌کوین \u2066$3.457\u2069", rateLine(r))
+        assertEquals("دلار \u206698,765\u2069 ت · تون‌کوین \u2066$3.457\u2069", rateLine(r))
+        assertTrue("ASCII digits only, in Persian too", rateLine(r)!!.none { it in '۰'..'۹' })
         assertEquals(AppApi.Status("pending", null), AppApi.status(hosts(), o.orderId))
         paid = true
         assertEquals(AppApi.Status("paid", code), AppApi.status(hosts(), o.orderId))
@@ -147,8 +148,27 @@ class StoreFlowTest {
         val mixed = AppApi.orderRates(JSONObject("""{"amount_toman":0,"usd_amount":2,"usd_toman_rate":100000,"ton_usd_rate":2}"""))!!
         assertEquals(AppApi.OrderRates(null, 2.0, 100_000, 2.0), mixed)
         LangState.lang = "en"
-        assertEquals("USD 100,000 T · TON $2.00", rateLine(mixed))
-        assertEquals("2.00", usdText(2.0))
+        assertEquals("USD 100,000 T · TON $2", rateLine(mixed))
         LangState.lang = "fa"
+    }
+
+    @Test
+    fun rate_numbers_are_ascii_and_shaped_as_the_store_shows_them() {
+        LangState.lang = "fa"
+        // usd_amount: always two decimals; JSON 1.5 is 1.50
+        assertEquals("1.50", usdText(AppApi.orderRates(JSONObject("""{"usd_amount":1.5}"""))!!.usdAmount!!))
+        assertEquals(listOf("1.50", "2.00", "1.27", "0.01"), listOf(1.5, 2.0, 1.2656, 0.005).map { usdText(it) })
+        // usd_toman_rate: thousands commas
+        assertEquals(listOf("98,765", "1,234,567", "950"), listOf(98_765L, 1_234_567L, 950L).map { tomanRateText(it) })
+        // ton_usd_rate: up to 3 decimals, trailing zeros trimmed, a fraction keeps at least 2
+        assertEquals(listOf("2", "3.457", "1.50", "3.40", "5.12"), listOf(2.0, 3.457, 1.5, 3.4, 5.12).map { tonUsdText(it) })
+        // a device set to Persian digits still gets ASCII
+        val def = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("fa-IR"))
+            assertEquals("98,765 1.50 3.457", tomanRateText(98_765) + " " + usdText(1.5) + " " + tonUsdText(3.457))
+        } finally {
+            java.util.Locale.setDefault(def)
+        }
     }
 }

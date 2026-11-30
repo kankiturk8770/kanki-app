@@ -204,27 +204,31 @@ private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick
     }
 }
 
-/** «1.27» (دو رقم اعشار، همیشه رقم لاتین) */
+/** «1.50» از 1.5: همیشه دو رقم اعشار، رقم لاتین (Locale.US) */
 fun usdText(v: Double): String = String.format(java.util.Locale.US, "%.2f", v)
 
-/** «3.457» / «2.00»: نرخ TON به دلار با دو تا سه رقم اعشار */
+/** «98,765»: عدد صحیح با ویرگول هزارگان، رقم لاتین */
+fun tomanRateText(v: Long): String = String.format(java.util.Locale.US, "%,d", v)
+
+/** نرخ TON به دلار تا سه رقم اعشار بی صفر اضافه: 2.0 → «2»، 3.457 → «3.457»، 1.5 → «1.50» (اعشاری دست‌کم دو رقم) */
 fun tonUsdText(v: Double): String {
-    val s = String.format(java.util.Locale.US, "%.3f", v)
-    return if (s.endsWith("0")) s.dropLast(1) else s
+    val s = String.format(java.util.Locale.US, "%.3f", v).trimEnd('0')
+    if (s.endsWith(".")) return s.dropLast(1)
+    return if (s.substringAfter('.').length == 1) s + "0" else s
 }
 
 /** LRI … PDI: عدد لاتین داخل جمله‌ی فارسی جابه‌جا نمی‌شود («$3.457» نه «3.457$») */
 private fun ltrIso(s: String) = "\u2066$s\u2069"
 
 /**
- * خط کوچک نرخ‌ها، فقط از نرخ‌هایی که پنل برای همین سفارش فرستاد: «دلار ۹۸٬۷۶۵ ت · تون‌کوین $3.457» /
+ * خط کوچک نرخ‌ها، فقط از نرخ‌هایی که پنل برای همین سفارش فرستاد: «دلار 98,765 ت · تون‌کوین $3.457» (همه رقم لاتین) /
  * «USD 98,765 T · TON $3.457». null اگر یکی از دو نرخ نیامده (خط پنهان می‌شود).
  */
 fun rateLine(r: AppApi.OrderRates?): String? {
     if (r == null || !r.hasRateLine) return null
-    val usd = String.format(java.util.Locale.US, "%,d", r.usdTomanRate ?: return null)
+    val usd = tomanRateText(r.usdTomanRate ?: return null)
     val ton = "$" + tonUsdText(r.tonUsdRate ?: return null)
-    return if (LangState.en) "USD $usd T · TON $ton" else "دلار ${ltrIso(faDigits(usd))} ت · تون‌کوین ${ltrIso(ton)}"
+    return if (LangState.en) "USD $usd T · TON $ton" else "دلار ${ltrIso(usd)} ت · تون‌کوین ${ltrIso(ton)}"
 }
 
 /** خلاصه‌ی فشرده‌ی مبلغ: «0.367 TON» با «(~ $1.27)» و زیرش خط نرخ‌ها (هر بخش که پنل نفرستاد پنهان) */

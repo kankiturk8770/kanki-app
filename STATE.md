@@ -4,6 +4,8 @@
 - Store (`AppApi.orderRates`, `StoreUi.TonSummary`): `amount_toman`/`usd_amount`/`usd_toman_rate`/`ton_usd_rate` from `POST /api/app/orders`
   shown as sent (non-positive / string / absurd values dropped; missing rate → line hidden). Card above «باز کردن Tonkeeper»:
   `<ton> TON (~ $x.xx)` + `دلار … ت · تون‌کوین $…` (LRI/PDI-isolated), then «بررسی وضعیت پرداخت», then a QR / Copy fold.
+  Numbers always ASCII (`Locale.US`, also in Persian): `usdText` %.2f (1.5 → 1.50), `tomanRateText` %,d (98,765),
+  `tonUsdText` ≤ 3 decimals trimmed (2.0 → 2, 3.457, 1.5 → 1.50).
 - `PayWatch`: one loop reads `/status` every 3 s for 30 min, at once on `MainActivity.onResume` (`AppState.onAppResume`) and on
   the button (2 s debounce, CAS); reads never overlap; only `paid`/`expired` end it. Toman bot flow and Settings bot row untouched.
 - `protoLabel` (Amnezia, WireGuard, Xray, Hysteria2, KANKI MIX; no Direct/Tunnel/مستقیم/تانل) next to the route badge on the
