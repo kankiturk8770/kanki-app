@@ -36,10 +36,15 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         LiveTest.take(this, intent)
-        // فقط بار اول (نه با چرخیدن صفحه، که اندروید همان intent قدیمی را دوباره می‌دهد)
+        // زبان ذخیره‌شده پیش از اولین فریم خوانده می‌شود (AppState آن را بار می‌کند)، تا جهت صفحه از همان اول درست باشد
+        AppState.from(this)
+        if (savedInstanceState == null) takeReturn(intent)
         setContent {
+            // ۱.۴۶: انگلیسی همیشه چپ‌به‌راست، فارسی راست‌به‌چپ، مستقل از زبان گوشی: جهت Compose، جهت پنجره و زبان Activity
+            val en = LangState.en
+            LaunchedEffect(en) { lockDirection(en) }
             CompositionLocalProvider(
-                LocalLayoutDirection provides if (LangState.en) LayoutDirection.Ltr else LayoutDirection.Rtl,
+                LocalLayoutDirection provides if (en) LayoutDirection.Ltr else LayoutDirection.Rtl,
                 LocalTextStyle provides TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, color = K.Text),
             ) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, background = K.Ink, surface = K.Ink)) {
@@ -51,7 +56,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         LiveTest.take(this, intent)
+        takeReturn(intent)
+    }
+
+    /** kankivpn://activated?code=… (بازگشت از ربات): کد معتبر برای پردازش در App نگه داشته می‌شود */
+    private fun takeReturn(i: android.content.Intent?) {
+        if (i?.action != android.content.Intent.ACTION_VIEW) return
+        ReturnLink.codeOf(i.data)?.let { ReturnLink.pending = it }
+    }
+
+    /** جهت پنجره و زبان منابع Activity همراه زبان برنامه (دیالوگ‌ها و پنجره‌های سیستمی هم همین جهت را می‌گیرند) */
+    @Suppress("DEPRECATION")
+    private fun lockDirection(en: Boolean) {
+        val loc = if (en) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("fa")
+        window.decorView.layoutDirection = if (en) android.view.View.LAYOUT_DIRECTION_LTR else android.view.View.LAYOUT_DIRECTION_RTL
+        val conf = android.content.res.Configuration(resources.configuration)
+        conf.setLocale(loc)
+        conf.setLayoutDirection(loc)
+        resources.updateConfiguration(conf, resources.displayMetrics)
     }
 }
 
@@ -111,6 +135,15 @@ fun App() {
     }
 
     var splash by rememberSaveable { mutableStateOf(true) }
+
+    // بازگشت از ربات بعد از تأیید پرداخت: همین اشتراک تازه می‌شود یا کد تازه وارد و فعال می‌شود
+    val ret = ReturnLink.pending
+    LaunchedEffect(ret) {
+        if (ret != null) {
+            ReturnLink.pending = null
+            state.ingestReturn(ret)
+        }
+    }
 
     // بارگذاری اطلاعات و اتصال خودکار
     LaunchedEffect(state.loggedIn) {

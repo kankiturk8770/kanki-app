@@ -16,6 +16,12 @@ object MapData {
     var countries: List<Country>? = null
         private set
 
+    /** نقطه‌ی برچسب هر کشور (LABEL_Y / LABEL_X در Natural Earth؛ داخل خاک اصلی کشور، نه وسط جعبه‌اش) */
+    private val labels = java.util.concurrent.ConcurrentHashMap<String, Geo>()
+
+    /** مختصات کشوری که در جدول شهرها نیست (هر کشور جهان)؛ null تا داده‌ی نقشه خوانده نشده یا کد ناشناخته است */
+    fun label(iso: String?): Geo? = iso?.uppercase()?.let { labels[it] }
+
     fun load(ctx: Context): List<Country> {
         countries?.let { return it }
         val out = ArrayList<Country>()
@@ -28,6 +34,9 @@ object MapData {
                 var iso = pr.optString("ISO_A2_EH", "")
                 if (iso.length != 2) iso = pr.optString("ISO_A2", "")
                 if (iso.length != 2) iso = pr.optString("iso_a2", "")
+                val lx = pr.optDouble("LABEL_X", Double.NaN)
+                val ly = pr.optDouble("LABEL_Y", Double.NaN)
+                if (iso.length == 2 && !lx.isNaN() && !ly.isNaN()) labels[iso.uppercase()] = Geo(ly, lx)
                 val g = f.optJSONObject("geometry") ?: continue
                 val coords = g.optJSONArray("coordinates") ?: continue
                 val path = Path()

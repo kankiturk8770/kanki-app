@@ -1,0 +1,289 @@
+package cafe.kankipro.vpn
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// فروشگاه (پلن‌ها، Tonkeeper، خرید تومانی از راه ربات) و انتخاب سرور با همان پروتکل فعال
+
+/**
+ * پاپ‌آپ پایین صفحه با همان شیشه‌ی تیره‌ی پاپ‌آپ‌های گیمینگ و ضد فیلتر: سربرگ یک‌خطی (عنوان و ✕)، محتوای اسکرول‌شونده،
+ * ارتفاع حداکثر ۷۸٪ صفحه. لمس بیرون یا ✕ می‌بندد.
+ */
+@Composable
+fun KSheet(visible: Boolean, title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val mc = K.Gold
+    AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Box(
+            Modifier.fillMaxSize().background(Color(0x99000000))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+        )
+    }
+    val maxH = (LocalConfiguration.current.screenHeightDp * .78f).dp
+    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(tween(280)) { it / 3 } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180)),
+        ) {
+            val shape = RoundedCornerShape(24.dp)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = maxH)
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .25f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
+                    .border(1.dp, Brush.verticalGradient(listOf(mc.copy(alpha = .55f), mc.copy(alpha = .18f), Color.White.copy(alpha = .06f))), shape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                    .padding(start = D.S4, end = D.S4, top = D.S3, bottom = D.S3),
+            ) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(title, size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(D.S2))
+                    RoundIcon(D.IconBox, K.Sub, onClick = onClose) {
+                        Canvas(Modifier.size(13.dp)) {
+                            val w = size.width
+                            drawLine(K.Text, Offset(0f, 0f), Offset(w, w), w * .17f, StrokeCap.Round)
+                            drawLine(K.Text, Offset(w, 0f), Offset(0f, w), w * .17f, StrokeCap.Round)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(D.S2))
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+            }
+        }
+    }
+}
+
+/** «۱۲۵٬۰۰۰ تومان» / «125,000 Toman» */
+fun tomanText(t: Long): String = faDigits(String.format(java.util.Locale.US, "%,d", t)) + " " + tr("تومان")
+
+/** «۵۰ گیگ · ۳۰ روز · ۲ کاربر» */
+fun planLine(p: AppApi.Plan): String {
+    val gb = if (p.gb % 1.0 == 0.0) p.gb.toLong().toString() else p.gb.toString()
+    return if (LangState.en) "$gb GB · ${p.days} days · ${p.users} ${if (p.users == 1) "user" else "users"}"
+    else faDigits(gb) + " گیگ · " + faDigits(p.days.toString()) + " روز · " + faDigits(p.users.toString()) + " کاربر"
+}
+
+/** فروشگاه: چهار پلن یکپارچه، تمدید همین اشتراک یا اشتراک تازه، کد تخفیف، Tonkeeper و خرید تومانی از راه ربات */
+@Composable
+fun StoreSheet(state: AppState) {
+    val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    var pick by remember { mutableStateOf<Long?>(null) }
+    var discount by remember { mutableStateOf("") }
+    KSheet(state.storeOpen, if (state.storeRenew) "تمدید اشتراک" else "خرید اشتراک", onClose = { state.storeOpen = false }) {
+        if (state.loggedIn) {
+            Segmented(
+                listOf(SegItem("renew", "تمدید اشتراک فعلی"), SegItem("new", "اشتراک تازه")),
+                if (state.storeRenew) "renew" else "new",
+                enabled = state.tonOrder == null,
+                onSelect = { state.storeRenew = it == "renew" },
+            )
+            Spacer(Modifier.height(D.S3))
+        }
+        val cat = state.catalog
+        when {
+            cat == null && state.storeBusy -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+            cat == null -> {
+                T(state.storeMsg ?: "فهرست پلن‌ها دریافت نشد.", size = 13.sp, color = K.Red)
+                Spacer(Modifier.height(D.S2))
+                LineButton("تلاش دوباره", Modifier.fillMaxWidth()) { state.loadCatalog() }
+            }
+            cat.plans.isEmpty() -> T("فعلاً پلنی برای فروش نیست.", size = 13.sp, color = K.Sub)
+            else -> {
+                val sel = cat.plans.firstOrNull { it.id == pick } ?: cat.plans.first()
+                cat.plans.forEach { p -> PlanRow(p, p.id == sel.id, enabled = state.tonOrder == null) { pick = p.id } }
+                Spacer(Modifier.height(D.S2))
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = discount,
+                        onValueChange = { v -> discount = v.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(32) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = state.tonOrder == null,
+                        placeholder = { T("کد تخفیف (اختیاری)", size = 13.sp, color = K.Sub, weight = FontWeight.Normal) },
+                        textStyle = TextStyle(fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = K.Text),
+                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = K.Gold.copy(alpha = .8f), unfocusedBorderColor = K.Gold.copy(alpha = .25f),
+                            focusedContainerColor = Color(0x33000000), unfocusedContainerColor = Color(0x33000000), cursorColor = K.Gold,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(D.S3))
+                // روش ۱: Tonkeeper (شبکه‌ی TON)
+                T("پرداخت مستقیم درون‌برنامه‌ای از طریق کیف پول Tonkeeper (شبکه TON) انجام می‌شود؛ پس از تایید تراکنش روی شبکه، اشتراک شما به صورت خودکار فعال می‌گردد.",
+                    size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
+                Spacer(Modifier.height(D.S2))
+                val order = state.tonOrder
+                if (order == null) {
+                    if (cat.tonEnabled) GoldButton("پرداخت با Tonkeeper", Modifier.fillMaxWidth(), loading = state.storeBusy) { state.payTon(sel, discount) }
+                    else T("پرداخت با TON فعلاً فعال نیست.", size = 12.sp, color = K.Warn)
+                } else {
+                    TonWaiting(order, state.tonWalletMissing, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" }) {
+                        openUrl(ctx, order.uri)
+                    }
+                }
+                Spacer(Modifier.height(D.S3))
+                // روش ۲: تومانی از راه ربات تلگرام
+                if (cat.bot.isNotEmpty() && cat.tomanEnabled) {
+                    LineButton("خرید تومانی از طریق ربات تلگرام", Modifier.fillMaxWidth()) { state.payToman(sel) }
+                }
+                state.storeMsg?.let {
+                    Spacer(Modifier.height(D.S2))
+                    T(it, size = 13.sp, color = K.Red)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(D.RM)
+    val c = if (selected) K.Gold else K.Gold.copy(alpha = .25f)
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = D.S2).heightIn(min = 58.dp).clip(shape)
+            .background(if (selected) K.Gold.copy(alpha = .10f) else Color.Black.copy(alpha = .25f))
+            .border(if (selected) 1.5.dp else 1.dp, c, shape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .padding(horizontal = D.S3, vertical = D.S2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (selected) K.Gold else K.Sub, CircleShape), contentAlignment = Alignment.Center) {
+            if (selected) Box(Modifier.size(9.dp).clip(CircleShape).background(K.Gold))
+        }
+        Spacer(Modifier.width(D.S3))
+        Column(Modifier.weight(1f)) {
+            T(planLine(p), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            if (p.badge.isNotBlank()) T(p.badge, size = 11.sp, color = K.Gold, weight = FontWeight.Bold, maxLines = 1)
+        }
+        Spacer(Modifier.width(D.S2))
+        T(tomanText(p.toman), size = 13.sp, color = if (selected) K.Gold else K.Text, weight = FontWeight.Black, maxLines = 1)
+    }
+}
+
+/**
+ * سفارش TON در انتظار تأیید روی شبکه. اگر Tonkeeper نصب نیست (یا باز نشد): QR همان پرداخت و کپی یک‌لمسی کیف پول، مبلغ دقیق
+ * و کامنت (memo)؛ تأیید فقط از خود پنل می‌آید.
+ */
+@Composable
+private fun TonWaiting(o: AppApi.TonOrder, showFallback: Boolean, onCopy: (String) -> Unit, onOpen: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Spinner(18.dp)
+        Spacer(Modifier.width(D.S2))
+        T("در انتظار تأیید تراکنش روی شبکه TON…", size = 13.sp, color = K.Text, modifier = Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(D.S2))
+    if (showFallback) {
+        val qr = remember(o.uri) { qrBitmap(o.uri, 480) }
+        if (qr != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Image(qr, contentDescription = tr("QR پرداخت TON"), filterQuality = FilterQuality.None,
+                modifier = Modifier.size(180.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
+        }
+        Spacer(Modifier.height(D.S2))
+        CopyRow("آدرس کیف پول", o.wallet, onCopy)
+        CopyRow("مبلغ دقیق", o.tonAmount + " TON", onCopy, copyValue = o.tonAmount)
+        CopyRow("کامنت (memo)", o.memo, onCopy)
+        Spacer(Modifier.height(D.S2))
+    }
+    LineButton("باز کردن Tonkeeper", Modifier.fillMaxWidth(), onClick = onOpen)
+}
+
+@Composable
+private fun CopyRow(label: String, value: String, onCopy: (String) -> Unit, copyValue: String = value) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(Color.Black.copy(alpha = .3f))
+            .clickable(onClickLabel = tr("کپی")) { onCopy(copyValue) }.padding(horizontal = D.S3, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            T(label, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            T(value, size = 12.sp, color = K.Text, font = Poppins, ltr = true, maxLines = 2)
+        }
+        Spacer(Modifier.width(D.S2))
+        T("کپی", size = 12.sp, color = K.Gold, weight = FontWeight.Black)
+    }
+}
+
+/** QR یک متن (خطای کم، حاشیه‌ی ۱)، null اگر ساخته نشد */
+fun qrBitmap(text: String, px: Int): ImageBitmap? = runCatching {
+    val hints = mapOf(com.google.zxing.EncodeHintType.MARGIN to 1, com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8")
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, px, px, hints)
+    val pixels = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    android.graphics.Bitmap.createBitmap(pixels, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
+}.getOrNull()?.asImageBitmap()
+
+/** کارت «سرور انتخابی» ← کشورهایی که پروتکل فعال را دارند؛ لمس یکی = همان پروتکل روی آن سرور */
+@Composable
+fun ServerPickerSheet(state: AppState) {
+    if (!state.pickerOpen && state.account == null) return
+    val rows = if (state.pickerOpen) state.pickerRows() else emptyList()
+    KSheet(state.pickerOpen, trf("سرورهای %s", protoTitle(state.proto)), onClose = { state.pickerOpen = false }) {
+        if (rows.isEmpty()) T("سرور دیگری با این پروتکل نیست.", size = 13.sp, color = K.Sub)
+        rows.forEach { (n, p) ->
+            val iso = state.isoOfNode(n)
+            val cur = n == state.node
+            val ping = state.protoPing(n, p)
+            val shape = RoundedCornerShape(D.RM)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = D.S2).heightIn(min = 54.dp).clip(shape)
+                    .background(if (cur) K.Gold.copy(alpha = .10f) else Color.Black.copy(alpha = .25f))
+                    .border(1.dp, if (cur) K.Gold else K.Gold.copy(alpha = .2f), shape)
+                    .clickable(enabled = state.vstate != VState.CONNECTING && state.vstate != VState.DISCONNECTING) { state.pickServer(n, p) }
+                    .padding(horizontal = D.S3),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FlagBadge(flagEmoji(iso) ?: "🌐", 30.dp)
+                Spacer(Modifier.width(D.S3))
+                Column(Modifier.weight(1f)) {
+                    T(state.placeName(n), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+                    T(listOfNotNull(protoTitle(p), state.cfgTag(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1)
+                }
+                if (ping != null && ping > 0) T(faDigits(ping.toString()) + " ms", size = 12.sp, color = K.Sub, maxLines = 1)
+                else if (ping != null && ping < 0) T("—", size = 12.sp, color = K.Sub)
+            }
+        }
+    }
+}

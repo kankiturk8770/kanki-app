@@ -130,11 +130,18 @@ fun LoginScreen(state: AppState) {
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-        SmallLine("اشتراک نداری؟ از ربات بگیر") { openBot(ctx) }
+        Spacer(Modifier.height(14.dp))
+        // ۱.۴۶: یک تست رایگان برای هر دستگاه، و خرید اشتراک تازه (Tonkeeper یا تومانی از راه ربات)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GoldButton("دریافت تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
+                scope.launch { state.claimTrial() }
+            }
+            LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.openStore(renew = false) }
+        }
         Spacer(Modifier.height(12.dp))
     }
     }
+    StoreSheet(state)
 }
 
 // ================================================================== قاب اصلی
@@ -179,7 +186,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     // بیرون رفتن از تب سرورها کشور باز را می‌بندد (برگشتن: همه بسته، مرتب)
     LaunchedEffect(tab) { if (tab != KTab.SERVERS) state.openNode = null }
-    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onAccount = { state.accountOpen = true }) {
+    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onAccount = { state.accountOpen = true }, onStore = { state.openStore(renew = true) }) {
         when (tab) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
             KTab.SERVERS -> ServersTab(state)
@@ -228,7 +235,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                         toast(ctx, "Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید")
                     },
                     guide = { startGuide() },
-                    buy = { openBot(ctx) },
+                    buy = { state.openStore(renew = true) },
                     support = { openSupport(ctx) },
                     share = {
                         runCatching {
@@ -251,8 +258,10 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val a = state.account
 
     // دکمه‌ی «برگشت» گوشی اول پنل باز را می‌بندد، بعد به تب خانه برمی‌گردد
-    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || state.accountOpen || showSplit || state.gameAppsOpen || tab != KTab.HOME) {
+    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || state.accountOpen || showSplit || state.gameAppsOpen || state.storeOpen || state.pickerOpen || tab != KTab.HOME) {
         when {
+            state.storeOpen -> state.storeOpen = false
+            state.pickerOpen -> state.pickerOpen = false
             showSplit -> showSplit = false
             state.gameAppsOpen -> state.gameAppsOpen = false
             state.gameSheet -> state.gameSheet = false
@@ -270,10 +279,12 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             close = { state.accountOpen = false },
             refresh = { scope.launch { state.refresh(); toast(ctx, "اطلاعات بروز شد") } },
             copy = { clip.setText(AnnotatedString(state.subLink)); toast(ctx, "لینک اشتراک کپی شد") },
-            renew = { openBot(ctx) },
+            renew = { state.accountOpen = false; state.openStore(renew = true) },
             support = { openSupport(ctx) },
         ),
     )
+    ServerPickerSheet(state)
+    StoreSheet(state)
 
     if (showSplit) SplitTunnelPanel(state) { showSplit = false }
     if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
@@ -364,10 +375,11 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         sub = a?.let { subUi(it, now) },
         alert = alert,
         countries = countries,
-        // یک سنجاق برای هر کشور خروجی؛ بدون سنجاق خالی (کشور نامعلوم) و بدون سنجاق ایران (ایران فقط «شما» است)
+        // یک سنجاق برای هر کشور خروجی (هر کشور جهان، ایران هم: سروری که واقعاً از ایران خارج می‌شود سنجاق خودش را دارد)؛
+        // کشور نامعلوم سنجاق ندارد. مختصات: خروجی واقعی، وگرنه شهر مرکز داده یا نقطه‌ی برچسب همان کشور
         pins = a?.configs?.map { it.node }?.distinct()?.mapNotNull { id ->
-            val iso = state.nodeIso[id]?.takeIf { it != "IR" } ?: return@mapNotNull null
-            state.nodeGeo[id]?.let { MapPin(it, iso, id == shownNode) }
+            val iso = state.isoOfNode(id) ?: return@mapNotNull null
+            (state.nodeGeo[id] ?: geoOfIso(iso))?.let { MapPin(it, iso, id == shownNode) }
         }?.sortedByDescending { it.selected }?.distinctBy { it.iso } ?: emptyList(),
         userGeo = state.userGeo,
         userIso = state.userIso,
@@ -409,6 +421,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             val tag = state.cfgTag(n, state.proto)
             ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n), listOfNotNull(state.placeCity(n), tag).joinToString(" · ").ifBlank { null }, state.proto)
         } else null,
+        cardProto = state.proto.takeIf { state.pickerRows().isNotEmpty() },
+        dnsNotice = state.dnsNotice,
     )
 
     HomeContent(
@@ -428,7 +442,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             dns = DnsActions(pickDns = { state.changeDnsPick(it) }),
             alertAction = { id ->
                 when (id) {
-                    "renew" -> openBot(ctx)
+                    "renew" -> state.openStore(renew = true)
                     "support" -> openSupport(ctx)
                     "smart" -> { state.error = null; state.errorDetail = null; state.pickMode(KMode.SMART); state.smartConnect() }
                 }
@@ -442,6 +456,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
                 }
             },
             retry = { scope.launch { state.refresh() } },
+            openPicker = { state.pickerOpen = true },
         ),
     )
 }

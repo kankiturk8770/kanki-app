@@ -129,13 +129,22 @@ fun dnsTitle(dns: String) = DnsOptions.list.firstOrNull { it.first == dns }?.sec
 /** اسم کشور از روی کد ISO (فارسی، یا انگلیسی وقتی زبان انگلیسی است)؛ null اگر ناشناخته باشد */
 fun countryName(iso: String?): String? {
     val f = flagEmoji(iso) ?: return null
-    val keys = flagTable.firstOrNull { it.second == f }?.first ?: return null
+    // کشوری که در جدول نیست: اسم استاندارد خود اندروید برای آن کد (هر کشور جهان)
+    val keys = flagTable.firstOrNull { it.second == f }?.first ?: return localeCountry(iso)
     return if (LangState.en) {
         keys.firstOrNull { k -> k.length > 3 && k.all { it in 'A'..'Z' || it == ' ' } }
             ?.lowercase()?.split(" ")?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
     } else {
         keys.lastOrNull { k -> k.any { it in '؀'..'ۿ' } }
     }
+}
+
+/** اسم کشور از جدول کشورهای خود جاوا (فارسی یا انگلیسی)؛ null اگر کد شناخته‌شده نیست */
+private fun localeCountry(iso: String?): String? {
+    val c = iso?.uppercase()?.takeIf { it.length == 2 } ?: return null
+    if (c !in java.util.Locale.getISOCountries()) return null
+    val name = java.util.Locale.Builder().setRegion(c).build().getDisplayCountry(if (LangState.en) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("fa"))
+    return name.takeIf { it.isNotBlank() && it != c }
 }
 
 /** شهر مرکز داده‌ی معمول هر کشور (همان نقطه‌ای که روی نقشه نشان داده می‌شود) */

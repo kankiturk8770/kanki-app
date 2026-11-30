@@ -1,7 +1,6 @@
 package cafe.kankipro.vpn
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -17,7 +16,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
-import kotlin.math.min
 
 // نقشه‌ی جهان (فقط رسم؛ خواندن فایل نقشه در MapView.kt است)
 
@@ -44,8 +42,14 @@ fun isoOfFlag(flag: String): String? {
     return "${'A' + a}${'A' + b}"
 }
 
-/** مختصات تقریبی پایتخت/شهر اصلی هر کشور (وقتی کشور خروجی معلوم است ولی مختصات دقیقش نه) */
-fun geoOfIso(iso: String?): Geo? = when (iso?.uppercase()) {
+/**
+ * مختصات یک کشور: شهر مرکز داده‌ی معمولش (جدول زیر)، وگرنه نقطه‌ی برچسب همان کشور در داده‌ی Natural Earth (همه‌ی کشورهای جهان،
+ * از جمله ایران، ترکیه و امارات). null فقط وقتی کد کشور اصلاً شناخته‌شده نیست.
+ */
+fun geoOfIso(iso: String?): Geo? = knownGeo(iso) ?: MapData.label(iso)
+
+/** مختصات شهر مرکز داده‌ی رایج هر کشور */
+private fun knownGeo(iso: String?): Geo? = when (iso?.uppercase()) {
     "DE" -> Geo(50.1, 8.7); "TR" -> Geo(41.0, 29.0); "IR" -> Geo(35.7, 51.4)
     "NL" -> Geo(52.4, 4.9); "FI" -> Geo(60.2, 24.9); "FR" -> Geo(48.9, 2.35)
     "GB" -> Geo(51.5, -0.1); "US" -> Geo(39.0, -77.0); "AE" -> Geo(25.2, 55.3)
@@ -77,146 +81,158 @@ fun geoOfIso(iso: String?): Geo? = when (iso?.uppercase()) {
     else -> null
 }
 
+
 data class MapPin(val geo: Geo, val iso: String?, val selected: Boolean)
 
-private data class View(val lon0: Double, val lon1: Double, val lat0: Double, val lat1: Double)
+/** پنجره‌ی نقشه در فضای طول/عرض جغرافیایی: لبه‌ی چپ و راست (lon0, lon1)، بالا و پایین (lat0 > lat1) */
+data class MapView(val lon0: Double, val lon1: Double, val lat0: Double, val lat1: Double) {
+    /** جای یک نقطه روی قابی به اندازه‌ی w × h (پیکسل) */
+    fun project(g: Geo, w: Float, h: Float): Offset =
+        Offset(((g.lon - lon0) / (lon1 - lon0) * w).toFloat(), ((lat0 - g.lat) / (lat0 - lat1) * h).toFloat())
 
-private fun lerp(a: Double, b: Double, t: Float) = a + (b - a) * t
-
-/**
- * محدوده‌ای که نقاط را با حاشیه و نسبت درست نشان می‌دهد.
- * نقاط کمی پایین‌تر از وسط می‌نشینند تا سنجاق‌های پرچم (که بالای نقطه‌اند) هم کامل دیده شوند
- * و کل مسیر بین شما و سرور، از اول تا آخر، داخل نقشه بماند.
- */
-private fun fitView(pts: List<Geo>, aspect: Double, minSpan: Double): View {
-    val lon0 = pts.minOf { it.lon }; val lon1 = pts.maxOf { it.lon }
-    val lat0 = pts.maxOf { it.lat }; val lat1 = pts.minOf { it.lat }
-    var w = (lon1 - lon0).coerceAtLeast(minSpan) * 1.55
-    var h = (lat0 - lat1).coerceAtLeast(minSpan / aspect) * 1.9
-    if (w / h < aspect) w = h * aspect else h = w / aspect
-    val cx = (lon0 + lon1) / 2
-    val cy = (lat0 + lat1) / 2 + h * .10
-    return View(cx - w / 2, cx + w / 2, cy + h / 2, cy - h / 2)
+    fun lerp(o: MapView, t: Float) = MapView(lon0 + (o.lon0 - lon0) * t, lon1 + (o.lon1 - lon1) * t, lat0 + (o.lat0 - lat0) * t, lat1 + (o.lat1 - lat1) * t)
 }
 
 /**
- * نقشه‌ی بدون قاب که مستقیم روی پس‌زمینه‌ی صفحه کشیده می‌شود (نه یک کارت جدا): زمینه‌ی جدا، لبه، گوشه‌ی گرد و خط
- * نورانی ندارد و چهار لبه‌اش آرام در پس‌زمینه محو می‌شوند (edgeFade). خشکی تیره با مرز به رنگ تم، کشور شما به رنگ
- * userCountry تم، سنجاق‌های درخشان با پرچم برای همه‌ی سرورها، و وقتی وصل است نقشه روی مسیر زوم می‌کند و کمان نئونی
- * به رنگ «وصل» تم از شما تا سرور کامل دیده می‌شود.
+ * حاشیه‌ی امن قاب نقشه (سهم از ارتفاع/پهنا): بالا ۲۸٪ برای میله، پرچم و برچسب سرور، کناره‌ها و پایین ۱۸٪، تا هیچ پرچم، میله یا
+ * برچسبی به لبه‌ی کارت نرسد.
+ */
+const val SAFE_TOP = .28
+const val SAFE_SIDE = .18
+const val SAFE_BOTTOM = .18
+
+/**
+ * نمایی که همه‌ی `pts` را داخل ناحیه‌ی امن نشان می‌دهد، کاملاً از روی خود نقاط (مکان واقعی شما و سرور؛ هیچ کشور یا منطقه‌ی
+ * ثابتی): مرکز = وسط جعبه‌ی نقاط، بزرگ‌نمایی = تا جایی که جعبه با حاشیه‌ها جا شود و هیچ‌وقت تنگ‌تر از `minSpan` درجه (زوم
+ * متعادل، بی بزرگ‌نمایی بیش از حد). نسبت پهنا به ارتفاع همان قاب است، پس درجه‌ها در هر دو جهت هم‌اندازه می‌مانند.
+ */
+fun frameView(pts: List<Geo>, aspect: Double, minSpan: Double, top: Double = SAFE_TOP, side: Double = SAFE_SIDE, bottom: Double = SAFE_BOTTOM): MapView {
+    val list = pts.ifEmpty { listOf(Geo(30.0, 40.0)) }
+    val lonMin = list.minOf { it.lon }; val lonMax = list.maxOf { it.lon }
+    val latMin = list.minOf { it.lat }; val latMax = list.maxOf { it.lat }
+    val fx = 1.0 - 2 * side
+    val fy = 1.0 - top - bottom
+    var w = maxOf(lonMax - lonMin, minSpan) / fx
+    var h = maxOf(latMax - latMin, minSpan / aspect) / fy
+    if (w / h < aspect) w = h * aspect else h = w / aspect
+    // جهان بیشتر از ۳۶۰ در ۱۸۰ درجه نیست
+    if (w > 360.0) { w = 360.0; h = w / aspect }
+    val cx = (lonMin + lonMax) / 2
+    // جعبه‌ی نقاط درست وسط نوار امن (بین ۲۸٪ بالا و ۱۸٪ پایین) می‌نشیند
+    val cy = (latMin + latMax) / 2
+    val lat0 = cy + h * (top + fy / 2)
+    return MapView(cx - w / 2, cx + w / 2, lat0, lat0 - h)
+}
+
+/** اندازه‌های سنجاق پرچم‌دار (dp): پرچم فعال ۲۱، غیرفعال ۱۵؛ میله‌ی فعال ۱۵، غیرفعال ۱۱ */
+private const val BADGE_ON = 21f
+private const val BADGE_OFF = 15f
+private const val POLE_ON = 15f
+private const val POLE_OFF = 11f
+
+/**
+ * نقشه‌ی جهان (فقط نمایش، لمس نمی‌شود). تمام کشورهای جهان از داده‌ی Natural Earth؛ کشور شما به رنگ userCountry تم و کشور سرور
+ * به رنگ لهجه. هر سرور یک سنجاق «پرچم روی میله» است: نقطه‌ی زمینی درخشان درست روی مختصات کشور، میله‌ی باریک فلزی/زمردی رو به
+ * بالا و پرچم گرد کوچک با لبه‌ی نازک سرِ میله؛ فقط سرور فعال برچسب شیشه‌ای دارد. «شما» یک نقطه‌ی راداری روی زمین است (اگر هم‌کشور
+ * سرور باشد کمی کنار می‌رود). قطع: نمای کلی دور شما و سرورها؛ وصل: زوم متعادل روی جعبه‌ی شما و سرور، با کمان نورانی برجسته از
+ * پای شما تا پای میله‌ی سرور و سایه‌ی تیره‌ی زیرش.
  */
 @Composable
 fun WorldMap(
     countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso: String?, connected: Boolean, modifier: Modifier = Modifier,
     /** رنگ سرور انتخابی و خط پیش‌نمایش پیش از اتصال */
     accent: Color = K.Gold,
-    /**
-     * حالت DNS: آی‌پی عوض نمی‌شود و ترافیک به هیچ سروری نمی‌رود، پس نه سرور انتخابی هست نه مسیر؛
-     * وقتی وصل است، سپر DNS دور خود شما (موج‌ها و درخواست‌هایی که دورتان می‌چرخند)
-     */
+    /** حالت DNS: آی‌پی عوض نمی‌شود و ترافیک به هیچ سروری نمی‌رود؛ وقتی وصل است، سپر DNS دور خود شما */
     dns: Boolean = false,
 ) {
     val tm = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
-
     val sel = if (dns) null else pins.firstOrNull { it.selected }
-    val zoom by animateFloatAsState(if (connected) 1f else 0f, tween(1300, easing = FastOutSlowInEasing), label = "z")
-    val draw by animateFloatAsState(if (connected) 1f else 0f, tween(if (connected) 1400 else 150, delayMillis = if (connected) 700 else 0), label = "d")
+    val zoom by animateFloatAsState(if (connected) 1f else 0f, tween(1100, easing = FastOutSlowInEasing), label = "z")
+    val draw by animateFloatAsState(if (connected) 1f else 0f, tween(if (connected) 1100 else 150, delayMillis = if (connected) 500 else 0), label = "d")
     val clock by motionTime()
-    // خشکی‌ها وقتی داده‌ی کشورها رسید نرم ظاهر می‌شوند (نه یک‌دفعه وسط ورود به صفحه)
     val landA by animateFloatAsState(if (countries != null) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "land")
-
-    // لایه‌ی ثابت (پس‌زمینه‌ی تیره، کشورها و نور شهرها) یک بار در یک عکس کشیده می‌شود و فقط وقتی نما یا رنگ‌ها
-    // عوض شوند دوباره ساخته می‌شود؛ هر فریم فقط سنجاق‌ها و کمان متحرک کشیده می‌شوند (وگرنه ده‌ها هزار نقطه
-    // و مرز کشورها ۶۰ بار در ثانیه کشیده می‌شد و صفحه کند می‌شد)
     val cache = remember { MapCache() }
     androidx.compose.foundation.layout.Spacer(modifier.drawBehind {
         val flow = clock / 1.8f % 1f
         val pulse = clock / 2f % 1f
         val w = size.width
         val h = size.height
+        if (w < 2f || h < 2f) return@drawBehind
         val aspect = (w / h).toDouble()
-        // نمای عادی: همه‌ی سرورها و شما ؛ نمای اتصال: کمی نزدیک‌تر روی مسیر
-        val all = (pins.map { it.geo } + listOfNotNull(user)).ifEmpty { listOf(Geo(45.0, 20.0)) }
-        val far = fitView(all, aspect, 40.0)
-        val near = fitView(listOfNotNull(user, sel?.geo).ifEmpty { all }, aspect, if (dns) 26.0 else 40.0)
-        val v = View(lerp(far.lon0, near.lon0, zoom), lerp(far.lon1, near.lon1, zoom), lerp(far.lat0, near.lat0, zoom), lerp(far.lat1, near.lat1, zoom))
-        val sx = (w / (v.lon1 - v.lon0)).toFloat()
-        val sy = (h / (v.lat0 - v.lat1)).toFloat()
-        fun proj(g: Geo) = Offset(((g.lon - v.lon0) * sx).toFloat(), ((v.lat0 - g.lat) * sy).toFloat())
+        // حاشیه‌ی امن: دست‌کم ۲۸٪ / ۱۸٪، و روی کارت کوتاه به اندازه‌ی واقعی میله، پرچم و برچسب (dp)، تا هیچ‌کدام بریده نشود
+        val topF = maxOf(SAFE_TOP, ((POLE_ON + BADGE_ON + 34f).dp.toPx() / h).toDouble()).coerceAtMost(.6)
+        val sideF = maxOf(SAFE_SIDE, (52.dp.toPx() / w).toDouble()).coerceAtMost(.4)
+        val bottomF = maxOf(SAFE_BOTTOM, (24.dp.toPx() / h).toDouble()).coerceAtMost(.9 - topF)
+        // قطع: نمای کلی دور شما و سرورها؛ وصل: زوم متعادل روی شما و سرور وصل‌شده
+        val far = frameView(pins.map { it.geo } + listOfNotNull(user), aspect, 30.0, topF, sideF, bottomF)
+        val near = frameView(listOfNotNull(user, sel?.geo).ifEmpty { pins.map { it.geo } + listOfNotNull(user) }, aspect, if (dns) 20.0 else 16.0, topF, sideF, bottomF)
+        val v = far.lerp(near, zoom)
+        fun proj(g: Geo) = v.project(g, w, h)
 
         val selIso = sel?.iso
         val selColor = if (connected) K.Gold else accent
-        // کشور شما: رنگ userCountry تم؛ با DNS وصل، رنگ DNS
         val youColor = if (dns && connected) accent else K.UserCountry
-        // وسط بزرگ‌نمایی (اتصال و قطع) لایه‌ی ثابت هر فریم از نو کشیده نمی‌شود: عکس نمای دور یک بار ساخته و فقط
-        // جابه‌جا و بزرگ می‌شود (کشیدن همه‌ی کشورها در هر فریم همان لحظه‌ی اتصال صفحه را کند می‌کرد)؛
-        // آخر بزرگ‌نمایی عکس نمای دقیق یک بار دیگر ساخته می‌شود
+        // لایه‌ی ثابت (خشکی‌ها) یک بار در یک عکس کشیده می‌شود؛ وسط زوم همان عکس جابه‌جا و بزرگ می‌شود
         val still = zoom == 0f || zoom == 1f
         val bv = if (still) v else far
         val bsx = (w / (bv.lon1 - bv.lon0)).toFloat()
         val bsy = (h / (bv.lat0 - bv.lat1)).toFloat()
         val key = listOf(size, if (still) zoom else -1f, pins, user, userIso, connected, accent, dns, countries?.size, ThemeState.current.id)
         val old = cache.bmp
-        // لایه‌ی ثابت فقط وقتی کلید عوض شود از نو روی بیت‌مپ تازه (شفاف) کشیده می‌شود؛ پاک‌کردن با Clear لازم نیست
-        val redraw = cache.key != key || old == null ||
-            old.width != w.toInt().coerceAtLeast(1) || old.height != h.toInt().coerceAtLeast(1)
+        val redraw = cache.key != key || old == null || old.width != w.toInt() || old.height != h.toInt()
         val bmp = old?.takeIf { !redraw } ?: ImageBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
         if (redraw) {
-        cache.key = key
-        cache.bmp = bmp
-        val border = 1f / bsx
-        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(bmp), size) {
-            // زمینه‌ی جدا ندارد: فقط خشکی‌ها و مرزها روی بیت‌مپ شفاف کشیده می‌شوند و پشتش خود پس‌زمینه‌ی صفحه است
-            clipRect {
-                // ۱.۲۹ سه‌بعدی: هر خشکی یک لایه‌ی ضخیم زیرش دارد (کمی پایین‌تر، تیره با لبه‌ی کم‌رنگ رنگ تم)، مثل نقشه‌ی برجسته
-                val depth = 2.6.dp.toPx()
-                withTransform({
-                    translate((-bv.lon0 * bsx).toFloat(), (bv.lat0 * bsy).toFloat() + depth)
-                    scale(bsx, bsy, pivot = Offset.Zero)
-                }) {
-                    countries?.forEach { c ->
-                        if (c.maxLon < bv.lon0 || c.minLon > bv.lon1 || c.maxLat < bv.lat1 || c.minLat > bv.lat0) return@forEach
-                        drawPath(c.path, Color.Black.copy(alpha = .75f))
-                        drawPath(c.path, K.GoldDeep.copy(alpha = .22f), style = Stroke(border * 2.2f))
+            cache.key = key
+            cache.bmp = bmp
+            val border = 1f / bsx
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(bmp), size) {
+                clipRect {
+                    val depth = 2.4.dp.toPx()
+                    fun visible(c: Country) = !(c.maxLon < bv.lon0 || c.minLon > bv.lon1 || c.maxLat < bv.lat1 || c.minLat > bv.lat0)
+                    withTransform({
+                        translate((-bv.lon0 * bsx).toFloat(), (bv.lat0 * bsy).toFloat() + depth)
+                        scale(bsx, bsy, pivot = Offset.Zero)
+                    }) {
+                        countries?.forEach { c ->
+                            if (!visible(c)) return@forEach
+                            drawPath(c.path, Color.Black.copy(alpha = .75f))
+                            drawPath(c.path, K.GoldDeep.copy(alpha = .22f), style = Stroke(border * 2.2f))
+                        }
                     }
-                }
-                withTransform({
-                    translate((-bv.lon0 * bsx).toFloat(), (bv.lat0 * bsy).toFloat())
-                    scale(bsx, bsy, pivot = Offset.Zero)
-                }) {
-                    countries?.forEach { c ->
-                        if (c.maxLon < bv.lon0 || c.minLon > bv.lon1 || c.maxLat < bv.lat1 || c.minLat > bv.lat0) return@forEach
-                        // خشکی شیشه‌ای تیره با مرز به رنگ تم؛ کشور شما userCountry، کشور سرور به رنگ لهجه (وصل: رنگ «وصل») و درخشان
-                        // خشکی تقریباً مشکی (AMOLED) فقط کمی روشن‌تر از دریا، مرزها به رنگ تم
-                        drawPath(c.path, lerp(K.Panel.copy(alpha = 1f), K.Gold, .07f).copy(alpha = .9f))
-                        when (c.iso) {
-                            selIso -> {
-                                drawPath(c.path, selColor.copy(alpha = .32f))
-                                drawPath(c.path, selColor.copy(alpha = .30f), style = Stroke(border * 4.5f))
-                                drawPath(c.path, selColor, style = Stroke(border * 1.8f))
-                            }
-                            userIso -> {
-                                drawPath(c.path, youColor.copy(alpha = .16f))
-                                drawPath(c.path, youColor.copy(alpha = .25f), style = Stroke(border * 4f))
-                                drawPath(c.path, youColor.copy(alpha = .75f), style = Stroke(border * 1.4f))
-                            }
-                            else -> {
-                                drawPath(c.path, K.Gold.copy(alpha = .10f), style = Stroke(border * 3f))
-                                drawPath(c.path, K.Gold.copy(alpha = .38f), style = Stroke(border))
+                    withTransform({
+                        translate((-bv.lon0 * bsx).toFloat(), (bv.lat0 * bsy).toFloat())
+                        scale(bsx, bsy, pivot = Offset.Zero)
+                    }) {
+                        countries?.forEach { c ->
+                            if (!visible(c)) return@forEach
+                            drawPath(c.path, lerp(K.Panel.copy(alpha = 1f), K.Gold, .07f).copy(alpha = .9f))
+                            when (c.iso) {
+                                selIso -> {
+                                    drawPath(c.path, selColor.copy(alpha = .26f))
+                                    drawPath(c.path, selColor.copy(alpha = .28f), style = Stroke(border * 4f))
+                                    drawPath(c.path, selColor, style = Stroke(border * 1.6f))
+                                }
+                                userIso -> {
+                                    drawPath(c.path, youColor.copy(alpha = .16f))
+                                    drawPath(c.path, youColor.copy(alpha = .25f), style = Stroke(border * 4f))
+                                    drawPath(c.path, youColor.copy(alpha = .75f), style = Stroke(border * 1.4f))
+                                }
+                                else -> {
+                                    drawPath(c.path, K.Gold.copy(alpha = .10f), style = Stroke(border * 3f))
+                                    drawPath(c.path, K.Gold.copy(alpha = .38f), style = Stroke(border))
+                                }
                             }
                         }
                     }
                 }
+                drawRect(edgeMaskV, blendMode = BlendMode.DstIn)
+                drawRect(edgeMaskH, blendMode = BlendMode.DstIn)
             }
-            // محو شدن چهار لبه در پس‌زمینه، همین‌جا روی خود عکس (به حالت لایه‌ی Compose وابسته نیست)
-            drawRect(edgeMaskV, blendMode = BlendMode.DstIn)
-            drawRect(edgeMaskH, blendMode = BlendMode.DstIn)
         }
-        }
-
         if (still) drawImage(bmp, alpha = landA) else {
-            // عکس نمای دور، جابه‌جا و بزرگ‌شده تا نمای این لحظه؛ لبه‌ها دوباره محو می‌شوند
-            drawIntoCanvas { it.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, w, h), Paint()) }
+            val sx = (w / (v.lon1 - v.lon0)).toFloat()
+            val sy = (h / (v.lat0 - v.lat1)).toFloat()
+            drawIntoCanvas { it.saveLayer(Rect(0f, 0f, w, h), Paint()) }
             withTransform({
                 translate(((bv.lon0 - v.lon0) * sx).toFloat(), ((v.lat0 - bv.lat0) * sy).toFloat())
                 scale(sx / bsx, sy / bsy, pivot = Offset.Zero)
@@ -225,26 +241,36 @@ fun WorldMap(
             drawRect(edgeMaskH, blendMode = BlendMode.DstIn)
             drawIntoCanvas { it.restore() }
         }
-        // پیش از اتصال: خط‌چین کم‌رنگ از شما تا سرور انتخابی
-        if (user != null && sel != null && draw < 1f) {
-            val a = proj(user)
-            val b = proj(sel.geo)
-            val lift = (kotlin.math.hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()) * .30).toFloat()
-            val mid = Offset((a.x + b.x) / 2, (a.y + b.y) / 2 - lift)
-            val path = Path().apply { moveTo(a.x, a.y); quadraticBezierTo(mid.x, mid.y, b.x, b.y) }
-            val sw = w / 320f
-            drawPath(
-                path, accent.copy(alpha = .6f * (1f - draw)),
-                style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 4f, sw * 4f), flow * sw * 8f)),
-            )
+
+        val inset = 4.dp.toPx()
+        val poleOn = POLE_ON.dp.toPx(); val poleOff = POLE_OFF.dp.toPx()
+        val rOn = BADGE_ON.dp.toPx() / 2; val rOff = BADGE_OFF.dp.toPx() / 2
+        val serverPt = sel?.let { proj(it.geo) }
+        // شما: روی زمین؛ اگر با سرور فعال هم‌کشور یا خیلی نزدیک است، کمی کنار (رو به وسط قاب) تا روی میله نیفتد
+        val youPt = user?.let { u ->
+            val o = proj(u)
+            val sp = serverPt
+            if (sp != null && (userIso != null && userIso == selIso || (o - sp).getDistance() < 18.dp.toPx())) {
+                val dir = if (sp.x > w / 2) -1f else 1f
+                Offset(sp.x + dir * 22.dp.toPx(), sp.y + 6.dp.toPx())
+            } else o
         }
-        // پرتو داده (۱.۳۲): منحنی از شما (کم‌رنگ) تا سرور (نئون کامل) با درخشش، خط‌چین روانِ بسته‌ها روی آن و یک سرِ
-        // نورانی که از شما تا سرور می‌رود؛ دور هر دو سر موج راداری
-        if (user != null && sel != null && draw > 0f) {
-            val a = proj(user)
-            val b = proj(sel.geo)
-            val lift = (kotlin.math.hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()) * .28).toFloat()
-            val mid = Offset((a.x + b.x) / 2, (a.y + b.y) / 2 - lift)
+
+        // کمان پیش‌نمایش (قطع): خط‌چین کم‌رنگ از پای شما تا پای میله‌ی سرور
+        if (youPt != null && serverPt != null && draw < 1f) {
+            val path = arcPath(youPt, serverPt, .30f, h)
+            val sw = 1.4.dp.toPx()
+            drawPath(path, accent.copy(alpha = .55f * (1f - draw)),
+                style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 3f, sw * 3f), flow * sw * 6f)))
+        }
+        // کمان اتصال: سایه‌ی تیره روی زمین، بعد کمان برجسته‌ی نورانی، بسته‌ها و سرِ نورانی
+        if (youPt != null && serverPt != null && draw > 0f) {
+            val a = youPt; val b = serverPt
+            val sw = 1.5.dp.toPx()
+            val shadow = arcPath(a, b, .10f, h)
+            drawPath(shadow, Color.Black.copy(alpha = .55f * draw), style = Stroke(sw * 2.6f, cap = StrokeCap.Round))
+            val lift = .32f
+            val mid = arcControl(a, b, lift, h)
             fun bez(q: Float) = Offset(
                 (1 - q) * (1 - q) * a.x + 2 * (1 - q) * q * mid.x + q * q * b.x,
                 (1 - q) * (1 - q) * a.y + 2 * (1 - q) * q * mid.y + q * q * b.y,
@@ -254,151 +280,134 @@ fun WorldMap(
                 moveTo(a.x, a.y)
                 for (i in 1..(steps * draw).toInt().coerceAtLeast(1)) { val o = bez(i / steps.toFloat()); lineTo(o.x, o.y) }
             }
-            val sw = w / 240f
             val c = K.Gold
-            // پرتو از رنگ دوم تم (سمت شما) به رنگ اصلی (سمت سرور)
-            fun beam(al: Float) = Brush.linearGradient(listOf(K.Gold2.copy(alpha = al * .12f), lerp(K.Gold2, c, .5f).copy(alpha = al * .6f), c.copy(alpha = al)), start = a, end = b)
-            for ((m, al) in listOf(5f to .08f, 3f to .18f, 1.6f to .9f)) drawPath(path, beam(al), style = Stroke(sw * m, cap = StrokeCap.Round))
-            drawPath(path, Color.White.copy(alpha = .45f), style = Stroke(sw * .4f, cap = StrokeCap.Round))
+            fun beam(al: Float) = Brush.linearGradient(listOf(K.Gold2.copy(alpha = al * .25f), lerp(K.Gold2, c, .5f).copy(alpha = al * .7f), c.copy(alpha = al)), start = a, end = b)
+            for ((m, al) in listOf(4.5f to .08f, 2.6f to .2f, 1.3f to .95f)) drawPath(path, beam(al), style = Stroke(sw * m, cap = StrokeCap.Round))
+            drawPath(path, Color.White.copy(alpha = .5f), style = Stroke(sw * .35f, cap = StrokeCap.Round))
             if (draw >= 1f) {
-                // بسته‌ها: خط‌چین روشن که از شما به سمت سرور جریان دارد
-                drawPath(path, Color.White.copy(alpha = .9f), style = Stroke(sw * .9f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 1.5f, sw * 5f), -flow * sw * 13f)))
-                // سرِ نورانی
+                drawPath(path, Color.White.copy(alpha = .85f), style = Stroke(sw * .8f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 1.4f, sw * 5f), -flow * sw * 13f)))
                 val q = (clock / 1.8f) % 1f
-                val head = bez(q)
-                for (k in 0 until 8) {
-                    val tq = (q - k * .012f).coerceAtLeast(0f)
-                    drawCircle(lerp(c, Color.White, .6f).copy(alpha = (1f - k / 8f) * .8f), sw * (1.6f - k * .12f), bez(tq))
-                }
-                drawCircle(c.copy(alpha = .35f), sw * 4f, head)
-                drawCircle(Color.White, sw * 1.2f, head)
-                // موج راداری دور شما و دور سرور
-                for (o in listOf(a, b)) for (k in 0 until 2) {
-                    val ph = (pulse + k * .5f) % 1f
-                    drawCircle(c.copy(alpha = (1f - ph) * .8f), w / 90f * (.6f + ph * 2.6f), o, style = Stroke(w / 380f))
-                }
+                drawCircle(c.copy(alpha = .35f), sw * 3.2f, bez(q))
+                drawCircle(Color.White, sw * 1.1f, bez(q))
             }
         }
 
-        // پرچم‌های گرد روی خود نقطه (۱.۳۲، بی‌میله). پرچم‌های شلوغ (آلمان، فرانسه، انگلیس…) از هم فاصله می‌گیرند تا روی هم
-        // نیفتند؛ سرور انتخابی و برچسبش سر جایشان می‌مانند و هر پرچمی که جابه‌جا شده با یک خط باریک به جای واقعی‌اش وصل است.
-        val fr = w / 34f
+        // سنجاق‌ها: اول غیرفعال‌ها (کم‌رنگ)، بعد فعال؛ سنجاقی که کامل داخل قاب جا نمی‌شود کشیده نمی‌شود (هیچ‌وقت نصفه یا چسبیده به لبه)
         val pinAlpha = if (dns) 1f - .5f * draw else 1f
-        val shown = pins.filter { user == null || it.iso != userIso || it.selected }
-        val pts = shown.map { p -> val o = proj(p.geo); floatArrayOf(o.x, o.y, o.x, o.y, if (!dns && p.selected) 1f else 0f) }
-        val selPt = pts.firstOrNull { it[4] == 1f }
-        // برچسب سرور انتخابی بالای پرچمش جا می‌گیرد؛ پرچم‌های دیگر از آن‌جا هم کنار می‌روند
-        val blocks = if (selPt != null) listOf(-1.4f, -.45f, .45f, 1.4f).map { k -> floatArrayOf(selPt[0] + k * fr * 1.5f, selPt[1] - fr * 2.4f) } else emptyList()
-        val minD = fr * 2.6f
-        repeat(50) {
-            var moved = false
-            for (i in pts.indices) for (j in i + 1 until pts.size) {
-                val pa = pts[i]; val pb = pts[j]
-                if (pa[4] == 1f && pb[4] == 1f) continue
-                var dx = pb[0] - pa[0]; var dy = pb[1] - pa[1]
-                var dd = kotlin.math.hypot(dx, dy)
-                if (dd >= minD) continue
-                moved = true
-                if (dd < .01f) { dx = .3f; dy = 1f; dd = 1.04f }
-                val ux = dx / dd; val uy = dy / dd; val push = minD - dd
-                when {
-                    pa[4] == 1f -> { pb[0] += ux * push; pb[1] += uy * push }
-                    pb[4] == 1f -> { pa[0] -= ux * push; pa[1] -= uy * push }
-                    else -> { pa[0] -= ux * push / 2; pa[1] -= uy * push / 2; pb[0] += ux * push / 2; pb[1] += uy * push / 2 }
-                }
-            }
-            for (pt in pts) if (pt[4] != 1f) for (bk in blocks) {
-                val dx = pt[0] - bk[0]; val dy = pt[1] - bk[1]
-                val dd = kotlin.math.hypot(dx, dy).coerceAtLeast(.01f)
-                val mn = fr * 2f
-                if (dd < mn) { moved = true; pt[0] += dx / dd * (mn - dd); pt[1] += dy / dd * (mn - dd) }
-            }
-            if (!moved) return@repeat
+        val taken = ArrayList<Rect>()
+        if (serverPt != null) {
+            taken.add(Rect(Offset(serverPt.x, serverPt.y - poleOn - rOn), rOn * 1.3f))
+            // جای برچسب بالای پرچم
+            taken.add(Rect(serverPt.x - 46.dp.toPx(), serverPt.y - poleOn - rOn * 2 - 26.dp.toPx(), serverPt.x + 46.dp.toPx(), serverPt.y - poleOn - rOn * 2))
         }
-        shown.forEachIndexed { i, p ->
-            val pt = pts[i]
-            val isSel = pt[4] == 1f
-            // پرچم‌ها هیچ‌وقت به لبه‌ی قاب نقشه نمی‌چسبند
-            val o = Offset(pt[0].coerceIn(fr * 1.9f, w - fr * 1.9f), pt[1].coerceIn(fr * 2.1f, h - fr * 1.9f))
-            val real = Offset(pt[2], pt[3])
-            val e = if (isSel) 1f else edgeFade(real, w, h).coerceAtLeast(edgeFade(o, w, h))
-            if (e <= .01f) return@forEachIndexed
-            val col = if (isSel) selColor else K.Gold
-            if ((o - real).getDistance() > fr * .4f) {
-                drawLine(col.copy(alpha = .55f * e * pinAlpha), real, o, w / 420f)
-                drawCircle(col.copy(alpha = e * pinAlpha), w / 260f, real)
+        for (p in pins) {
+            if (p.selected && sel != null) continue
+            val g = proj(p.geo)
+            val top = g.y - poleOff - rOff * 2
+            if (g.x - rOff < inset || g.x + rOff > w - inset || top < inset || g.y + 3.dp.toPx() > h - inset) continue
+            val badge = Rect(Offset(g.x, g.y - poleOff - rOff), rOff * 1.15f)
+            val crowded = taken.any { it.overlaps(badge) }
+            if (crowded) {
+                // جای پرچم نیست: فقط نقطه‌ی زمینی، بی‌میله و بی‌پرچم
+                drawCircle(K.Gold.copy(alpha = .7f * pinAlpha), 1.8.dp.toPx(), g)
+                continue
             }
-            if (isSel) {
-                val r = w / 14f
-                drawCircle(Brush.radialGradient(listOf(selColor.copy(alpha = .32f), selColor.copy(alpha = .10f), Color.Transparent), o, r * 1.3f), r * 1.3f, o)
-                if (connected && !dns) drawCircle(selColor.copy(alpha = (1 - pulse) * .7f), r * (.35f + pulse * .9f), o, style = Stroke(w / 300f))
+            taken.add(badge)
+            flagPin(tm, g, p.iso, K.Gold, poleOff, rOff, false, pinAlpha * .85f, pulse)
+        }
+        if (sel != null && serverPt != null) {
+            flagPin(tm, serverPt, sel.iso, selColor, poleOn, rOn, true, pinAlpha, pulse, connected && !dns)
+            // برچسب شیشه‌ای فقط برای سرور فعال، بالای پرچم و همیشه داخل قاب
+            val name = countryName(sel.iso) ?: sel.iso
+            if (name != null && !dns) {
+                val lay = tm.measure(name, androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text))
+                val pw = lay.size.width + 14.dp.toPx()
+                val ph = lay.size.height + 5.dp.toPx()
+                val cx = serverPt.x.coerceIn(pw / 2 + inset, w - pw / 2 - inset)
+                val top = (serverPt.y - poleOn - rOn * 2 - 5.dp.toPx() - ph).coerceAtLeast(inset)
+                val rr = androidx.compose.ui.geometry.CornerRadius(ph / 2)
+                drawRoundRect(Color.Black.copy(alpha = .62f), Offset(cx - pw / 2, top), Size(pw, ph), rr)
+                drawRoundRect(selColor.copy(alpha = .55f), Offset(cx - pw / 2, top), Size(pw, ph), rr, style = Stroke(.8.dp.toPx()))
+                drawText(lay, topLeft = Offset(cx - lay.size.width / 2f, top + (ph - lay.size.height) / 2f))
             }
-            roundFlag(tm, o, p.iso, col, if (isSel) fr * 1.12f else fr * .92f, isSel, e * pinAlpha)
         }
-        // برچسب سرور انتخابی (شیشه‌ای، بالای پرچم)
-        if (selPt != null && !dns) shown.firstOrNull { it.selected }?.let { sp ->
-            val name = countryName(sp.iso) ?: sp.iso ?: return@let
-            val lay = tm.measure(name, androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = (w / 32f).toSp(), color = K.Text))
-            val pw = lay.size.width + fr * 1.4f
-            val ph = lay.size.height + fr * .3f
-            val cx = selPt[0].coerceIn(pw / 2 + 4f, w - pw / 2 - 4f)
-            val top = (selPt[1] - fr * 1.25f - ph - fr * .35f).coerceAtLeast(2f)
-            val rr = androidx.compose.ui.geometry.CornerRadius(ph / 2)
-            drawRoundRect(Color.Black.copy(alpha = .6f), Offset(cx - pw / 2, top), Size(pw, ph), rr)
-            drawRoundRect(selColor.copy(alpha = .55f), Offset(cx - pw / 2, top), Size(pw, ph), rr, style = Stroke(w / 400f))
-            drawText(lay, topLeft = Offset(cx - lay.size.width / 2f, top + (ph - lay.size.height) / 2f))
-        }
-        // DNS وصل: سپر دور شما (سه موج پشت هم، مدار خط‌چین و سه درخواست که دورتان می‌چرخند)
-        if (dns && user != null && draw > 0f) {
-            val o = proj(user)
-            val r = w / 8.5f * eased(draw)
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .22f * draw), accent.copy(alpha = .06f * draw), Color.Transparent), o, r * 1.25f), r * 1.25f, o)
+
+        // DNS وصل: سپر دور شما
+        if (dns && youPt != null && draw > 0f) {
+            val o = youPt
+            val r = (minOf(w, h) / 3.2f) * eased(draw)
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .22f * draw), accent.copy(alpha = .06f * draw), Color.Transparent), o, r * 1.2f), r * 1.2f, o)
             for (k in 0 until 3) {
                 val q = (pulse + k / 3f) % 1f
-                drawCircle(accent.copy(alpha = (1 - q) * .6f * draw), r * (.22f + q), o, style = Stroke(w / 330f))
+                drawCircle(accent.copy(alpha = (1 - q) * .6f * draw), r * (.22f + q * .8f), o, style = Stroke(1.dp.toPx()))
             }
-            val orbit = r * .62f
-            val sw = w / 420f
-            drawCircle(
-                accent.copy(alpha = .45f * draw), orbit, o,
-                style = Stroke(sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 5f, sw * 5f), -flow * sw * 10f)),
-            )
+            val orbit = r * .6f
+            val sw = 1.dp.toPx()
+            drawCircle(accent.copy(alpha = .45f * draw), orbit, o, style = Stroke(sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 5f, sw * 5f), -flow * sw * 10f)))
             for (k in 0 until 3) {
                 val ang = (flow + k / 3f) * 2f * Math.PI.toFloat()
-                neonDot(accent.copy(alpha = draw), Offset(o.x + orbit * kotlin.math.cos(ang), o.y + orbit * kotlin.math.sin(ang)), w / 260f)
+                neonDot(accent.copy(alpha = draw), Offset(o.x + orbit * kotlin.math.cos(ang), o.y + orbit * kotlin.math.sin(ang)), 1.6.dp.toPx())
             }
-            val tag = tm.measure(
-                tr("DNS فعال · آی‌پی همان آی‌پی خودتان"),
-                androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = (w / 38f).toSp(), color = accent.copy(alpha = draw)),
-            )
-            val ty = (o.y + r * .95f).coerceAtMost(h * .80f - tag.size.height)
-            drawText(tag, topLeft = Offset((o.x - tag.size.width / 2f).coerceIn(w * .08f, (w * .92f - tag.size.width).coerceAtLeast(w * .08f)), ty))
         }
-        // شما: نقطه‌ی تپنده، سنجاق با پرچم و برچسب
-        user?.let {
-            val o = proj(it)
-            drawCircle(youColor.copy(alpha = (1 - pulse) * .55f), w / 120f * (1.5f + pulse * 3f), o, style = Stroke(w / 400f))
-            neonDot(youColor, o, w / 125f)
-            val layout = tm.measure(tr("شما"), androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = (w / 36f).toSp(), color = K.Sub))
-            drawText(layout, topLeft = Offset((o.x - layout.size.width / 2f).coerceAtMost(w - layout.size.width - 4f), (o.y + w / 60f).coerceAtMost(h - layout.size.height - 2f)))
+        // شما: نقطه‌ی راداری روی زمین با «شما» زیرش (همیشه داخل قاب)
+        youPt?.let { o ->
+            val ring = 4.dp.toPx()
+            for (k in 0 until 2) {
+                val ph = (pulse + k * .5f) % 1f
+                drawCircle(youColor.copy(alpha = (1 - ph) * .6f), ring * (1f + ph * 2.2f), o, style = Stroke(1.dp.toPx()))
+            }
+            neonDot(youColor, o, 2.6.dp.toPx())
+            val layout = tm.measure(tr("شما"), androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.dp.toSp(), color = K.Sub))
+            val lx = (o.x - layout.size.width / 2f).coerceIn(inset, w - layout.size.width - inset)
+            val ly = (o.y + 7.dp.toPx()).coerceAtMost(h - layout.size.height - inset)
+            drawText(layout, topLeft = Offset(lx, ly))
         }
     })
 }
 
-/** ماسک محو شدن لبه‌ها: بالا و پایین پهن‌تر (پایین بیشتر، تا زیر نقشه هیچ مرزی دیده نشود)، کناره‌ها باریک‌تر */
-private val edgeMaskV = Brush.verticalGradient(0f to Color.Transparent, .20f to Color.Black, .66f to Color.Black, 1f to Color.Transparent)
-private val edgeMaskH = Brush.horizontalGradient(0f to Color.Transparent, .14f to Color.Black, .86f to Color.Black, 1f to Color.Transparent)
-
-/** همان ماسک لبه‌ها برای یک نقطه (۰ لبه تا ۱ داخل)، برای سنجاق‌هایی که هر فریم جدا کشیده می‌شوند */
-private fun edgeFade(o: Offset, w: Float, h: Float): Float {
-    fun ramp(x: Float, a: Float, b: Float) = ((x - a) / (b - a)).coerceIn(0f, 1f)
-    val fx = o.x / w
-    val fy = (o.y - w / 34f * 2.2f) / h // سرِ سنجاق که بالای نقطه است
-    val v = min(ramp(fy, 0f, .20f), 1f - ramp(fy, .66f, 1f))
-    val hz = min(ramp(fx, 0f, .14f), 1f - ramp(fx, .86f, 1f))
-    // توان دو: نزدیک لبه زودتر محو می‌شود تا سنجاق تنهای کنار نقشه مرز نقشه را نشان ندهد
-    return (v * hz).let { it * it }
+/** نقطه‌ی کنترل کمان: وسط دو سر، به اندازه‌ی `lift` از فاصله بالاتر؛ هیچ‌وقت بالاتر از ۸٪ ارتفاع قاب */
+private fun arcControl(a: Offset, b: Offset, lift: Float, h: Float): Offset {
+    val d = (b - a).getDistance()
+    return Offset((a.x + b.x) / 2, ((a.y + b.y) / 2 - d * lift).coerceAtLeast(h * .08f))
 }
+
+private fun arcPath(a: Offset, b: Offset, lift: Float, h: Float): Path {
+    val m = arcControl(a, b, lift, h)
+    return Path().apply { moveTo(a.x, a.y); quadraticBezierTo(m.x, m.y, b.x, b.y) }
+}
+
+/**
+ * سنجاق «پرچم روی میله»: نقطه‌ی زمینی درخشان درست روی مختصات (فعال: با هاله‌ی نرم و موج)، میله‌ی باریک فلزی که به رنگ لهجه
+ * می‌رسد، و پرچم گرد کوچک با لبه‌ی نازک سرِ میله.
+ */
+private fun DrawScope.flagPin(
+    tm: androidx.compose.ui.text.TextMeasurer, ground: Offset, iso: String?, c: Color, pole: Float, r: Float, active: Boolean, alpha: Float, pulse: Float, waves: Boolean = false,
+) {
+    if (active) {
+        val halo = 10.dp.toPx()
+        drawOval(Brush.radialGradient(listOf(c.copy(alpha = .45f * alpha), Color.Transparent), ground, halo), Offset(ground.x - halo, ground.y - halo * .45f), Size(halo * 2, halo * .9f))
+        if (waves) drawCircle(c.copy(alpha = (1 - pulse) * .6f * alpha), 3.dp.toPx() + pulse * 9.dp.toPx(), ground, style = Stroke(1.dp.toPx()))
+    }
+    val top = Offset(ground.x, ground.y - pole)
+    drawLine(Brush.verticalGradient(listOf(lerp(Color.White, c, .35f).copy(alpha = alpha), c.copy(alpha = .9f * alpha)), startY = top.y, endY = ground.y),
+        top, ground, (if (active) 1.6f else 1.2f).dp.toPx(), cap = StrokeCap.Round)
+    neonDot(c.copy(alpha = alpha), ground, (if (active) 2.4f else 1.7f).dp.toPx())
+    val o = Offset(ground.x, top.y - r)
+    drawCircle(Color.Black.copy(alpha = .5f * alpha), r * 1.12f, o + Offset(0f, r * .12f))
+    drawCircle(Color(0xFF151A17).copy(alpha = alpha), r, o)
+    flagEmoji(iso)?.let { f ->
+        val layout = tm.measure(f, androidx.compose.ui.text.TextStyle(fontSize = (r * 1.75f).toSp()))
+        clipPath(Path().apply { addOval(Rect(o, r)) }) {
+            drawText(layout, topLeft = Offset(o.x - layout.size.width / 2f, o.y - layout.size.height / 2f), alpha = alpha)
+        }
+    }
+    drawCircle(Color.White.copy(alpha = (if (active) .9f else .5f) * alpha), r, o, style = Stroke(.9.dp.toPx()))
+    if (active) drawCircle(c.copy(alpha = alpha), r + 1.6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
+}
+
+/** ماسک محو شدن لبه‌های خشکی‌ها (فقط زمین؛ سنجاق‌ها همیشه داخل ناحیه‌ی امن و کامل‌اند) */
+private val edgeMaskV = Brush.verticalGradient(0f to Color.Transparent, .14f to Color.Black, .80f to Color.Black, 1f to Color.Transparent)
+private val edgeMaskH = Brush.horizontalGradient(0f to Color.Transparent, .10f to Color.Black, .90f to Color.Black, 1f to Color.Transparent)
 
 /** عکس لایه‌ی ثابت نقشه و چیزهایی که با آن کشیده شده (فقط وقتی این‌ها عوض شوند دوباره کشیده می‌شود) */
 private class MapCache {
@@ -406,31 +415,11 @@ private class MapCache {
     var bmp: ImageBitmap? = null
 }
 
-/**
- * پرچم گرد نقشه (۱.۳۲): پرچم داخل دایره، حلقه‌ی سفید نازک و حلقه‌ی تیره دورش، برق کوچک بالا؛ انتخاب‌شده با حلقه‌ی
- * رنگ اتصال و درخشش. alpha: کم‌رنگ شدن نزدیک لبه‌ی نقشه.
- */
-private fun DrawScope.roundFlag(tm: androidx.compose.ui.text.TextMeasurer, o: Offset, iso: String?, c: Color, r: Float, sel: Boolean, alpha: Float = 1f) {
-    drawCircle(Color.Black.copy(alpha = .55f * alpha), r * 1.25f, o + Offset(0f, r * .18f))
-    if (sel) drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .55f * alpha), Color.Transparent), o, r * 2f), r * 2f, o)
-    drawCircle(Color(0xFF1B1F1C).copy(alpha = alpha), r, o)
-    flagEmoji(iso)?.let { f ->
-        val layout = tm.measure(f, androidx.compose.ui.text.TextStyle(fontSize = (r * 1.75f).toSp()))
-        clipPath(Path().apply { addOval(Rect(o, r)) }) {
-            drawText(layout, topLeft = Offset(o.x - layout.size.width / 2f, o.y - layout.size.height / 2f), alpha = alpha)
-        }
-    }
-    drawOval(Brush.verticalGradient(listOf(Color.White.copy(alpha = .5f * alpha), Color.Transparent), startY = o.y - r, endY = o.y - r * .2f), Offset(o.x - r * .55f, o.y - r * .9f), Size(r * 1.1f, r * .6f))
-    drawCircle(Color.Black.copy(alpha = .45f * alpha), r + r * .2f, o, style = Stroke(r * .14f))
-    drawCircle((if (sel) Color.White else Color.White.copy(alpha = .6f)).copy(alpha = alpha * (if (sel) 1f else .6f)), r, o, style = Stroke(r * .1f))
-    if (sel) drawCircle(c.copy(alpha = alpha), r + r * .22f, o, style = Stroke(r * .14f))
-}
-
 private fun DrawScope.neonDot(c: Color, o: Offset, r: Float) {
-    drawCircle(c.copy(alpha = .15f), r * 3.5f, o)
-    drawCircle(c.copy(alpha = .35f), r * 2f, o)
+    drawCircle(c.copy(alpha = .15f * c.alpha), r * 3.2f, o)
+    drawCircle(c.copy(alpha = .35f * c.alpha), r * 1.9f, o)
     drawCircle(c, r, o)
-    drawCircle(Color.White, r * .45f, o)
+    drawCircle(Color.White.copy(alpha = c.alpha), r * .45f, o)
 }
 
 /** پایان نرم (برای باز شدن سپر DNS) */

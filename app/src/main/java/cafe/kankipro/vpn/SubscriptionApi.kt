@@ -590,6 +590,31 @@ object PanelTime {
         }
     }
 
+    /** زمان مانده برای نمایش، به زبان برنامه (انگلیسی: «3 days 4 h») */
+    fun remainingShown(at: Long?, now: Long = System.currentTimeMillis()): String {
+        if (at == null) return tr("نامحدود")
+        if (!LangState.en) return remaining(at, now)
+        val diff = at - now
+        if (diff <= 0) return "Expired"
+        val hours = diff / 3_600_000
+        val d = hours / 24
+        val h = hours % 24
+        return when {
+            d > 0 && h > 0 -> "$d ${if (d == 1L) "day" else "days"} $h h"
+            d > 0 -> "$d ${if (d == 1L) "day" else "days"}"
+            h > 0 -> "$h h"
+            else -> "${(diff / 60_000).coerceAtLeast(1)} min"
+        }
+    }
+
+    /** تاریخ انقضا برای نمایش: فارسی تقویم شمسی، انگلیسی تقویم میلادی («30 Nov 2026, 14:05»)؛ هیچ ماه فارسی در حالت انگلیسی */
+    fun dateShown(at: Long?): String {
+        if (at == null) return "—"
+        if (!LangState.en) return jalali(at)
+        val z = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+        return java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(z)
+    }
+
     private val months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
 
     fun jalali(at: Long): String {
