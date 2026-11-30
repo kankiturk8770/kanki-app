@@ -36,6 +36,8 @@
 - Smart, faster: `SmartStages.scan` probes a stage at once and returns the moment one answers at ≤ 300 ms
   (`GOOD_PING`), the rest cancelled; that one is connected with a 6 s handshake (no extra download test); only
   when a stage has no good answer (or its two best fail) the next stage; with no good ping anywhere, the fastest seen.
+- Mode buttons around the dial: each label exactly under its button's centre (the 6 dp outward shift is gone) and the
+  buttons 8 dp further out (`ORBIT_PUSH` 22 dp), so labels line up and never touch the dial.
 
 ## 1.45.2 — Kanki DNS registers over HTTPS (branch `ccr-94a1e97e-wsl617`, with panel 3.72)
 - `KankiDns.register(DnsServer)`: `register` (https://<dns host>/r/<token>) first, `register_http` (http://<ip>/kdns/r/<token>)

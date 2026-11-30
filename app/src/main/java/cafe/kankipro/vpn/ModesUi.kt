@@ -174,8 +174,8 @@ fun ModeOrbit(selected: KMode, dial: Dp, enabled: Boolean, modifier: Modifier = 
                 val dnsOn = m == KMode.DNS && m == selected && live
                 Box(Modifier.alpha(if (m in off && m != KMode.DNS) .4f else 1f)) { ModeOrb(m, m == selected, enabled || m == KMode.DNS, d, tap, long, emerald = dnsOn) }
             }
-            // اسم کمی رو به بیرون، تا روی قاب دکمه‌ی اتصال نیفتد
-            Box(Modifier.offset(x = xy.first + (if (xy.first < 0.dp) (-6).dp else 6.dp), y = xy.second + d / 2 + labelGap + labelH / 2 - 2.dp)) {
+            // ۱.۴۶: اسم دقیقاً زیر وسط دکمه‌ی خودش (تراز)؛ خود دکمه‌ها کمی بیرون‌ترند (ORBIT_PUSH) تا اسم به قاب دکمه‌ی اتصال نخورد
+            Box(Modifier.offset(x = xy.first, y = xy.second + d / 2 + labelGap + labelH / 2 - 2.dp)) {
                 val lc = when { m == KMode.DNS && m == selected && live -> K.Green; m == selected -> K.Gold; m == KMode.DNS -> K.Text.copy(alpha = .85f); else -> K.Sub }
                 T(m.title, size = 10.5.sp, color = lc, weight = if (m == selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
             }
