@@ -1,5 +1,44 @@
 # Kanki VPN app — state
 
+## 1.46.0 — global map, free trial, Tonkeeper store, toman handover, staged Smart, LTR lock (branch `claude/amade-bash-x46is7`, with panel 3.77)
+- Map (`WorldMap.kt`, `MapView.kt`): all 242 Natural Earth countries; `geoOfIso` = data-centre city table, else the country's
+  `LABEL_Y/LABEL_X` (every country, Iran included); `countryName` falls back to the platform's country names. Server pins come
+  from `isoOfNode` (IR no longer dropped). `frameView(points, aspect, minSpan)` frames only the real points with safe margins
+  (top 28 %, sides/bottom 18 %); idle = you + all servers (min 30°), connected = you + server (min 16°). Flag-on-pole pins
+  (ground dot, 15/11 dp pole, 21/15 dp badge), label only on the active pin, inactive pins that cannot fit whole or would crowd
+  are a ground dot only. «You» is a radar dot, moved 22 dp aside when in the server's country. Arc from you to the pole's foot
+  plus a dark ground shadow. User origin: `GeoLookup.lookupSelf` on the non-VPN network only (unchanged), cached.
+- Store/trial (`AppApi.kt`, `DeviceId.kt`, `StoreUi.kt`): `/api/app/catalog|trial|orders|orders/{id}/status|toman-intent` over
+  `PanelTls`; device id = SHA-256(ANDROID_ID ‖ Widevine unique id); trial 409 → «already used on this device»; TON order opens
+  `ton://transfer/…`, else QR (zxing core) + copy rows; status polled every 3 s for 30 min, only `paid` activates (login or
+  refresh); toman opens `https://t.me/<bot>?start=pay_<22 chars>` (validated). `kankivpn://activated?code=` intent filter
+  (`singleTop`) → `ReturnLink.pending` → `ingestReturn`. Entry points: login screen, header store icon, «تمدید سرویس», robot
+  renew alert.
+- Home: DNS orb never dimmed (emerald when active), `DnsNotice` pill in the gap under the power button (3 s, overlay);
+  «Selected server» card shows `Country · Protocol`, opens `ServerPickerSheet` filtered to the active protocol family.
+- Smart (`ConnFlow.kt`): `SmartStages` xray → amnezia → hysteria2 → wireguard, each stage `race`d (1 s, losers cancelled);
+  `holdConnecting` keeps the button steady. Gaming unchanged; its subtitle shortened and auto-fit (`T(fit = true)`).
+- Connection state machine: `VState.DISCONNECTING`; `TapGate` (250 ms, CAS); `userDisconnect` cancels and joins the
+  attempt and disconnects under `connectLock` in `NonCancellable`; cancelled attempts release the engine in `finally`; the
+  background scope has a `CoroutineExceptionHandler` that frees a half-up tunnel instead of crashing.
+- English: `LocalLayoutDirection` + `window.decorView.layoutDirection` + Activity configuration locale follow `LangState`;
+  expiry/remaining via `PanelTime.dateShown/remainingShown` (Gregorian in English); «Kanki protocols»; speed toggle 172 dp.
+- Tests: `UpgradeTest` (framing for Iran→Sweden/Turkey, Turkey→Iran, Germany→US, same country, Sydney→Singapore; tap gate
+  incl. 8 threads; stage order without KANKI MIX; race cancels losers; device id; catalog/bot-link validation; return link;
+  English dates), `StoreFlowTest` (catalog, trial 200/409, TON order, pending→paid, renewal, bad discount, toman link,
+  past a host that answers 404 like the subscription domain's Caddy). Built here with a local Android SDK.
+- Fixes after the first device test (same 1.46.0): the store's calls skip a host without the app API (404/405/5xx or no
+  JSON) and reach the next (panel 3.77.1 also forwards `/api/app/*` on the subscription domain and the Iran relay); the
+  selected-server card and the picker always show the route (`routeLabel`: تانل / مستقیم) and the Xray kind (VLESS…);
+  the picker opens on the card's protocol; «You» stays in your own country when the server is in it too (its interior
+  point, never a fixed sideways offset into a neighbour); `singleTop` instead of `singleTask` (mobsfscan task hijacking).
+- Route on the card and in the picker: the same coloured `SideTag` as the Anti-filter list («مستقیم» / «تانل»).
+- Smart, faster: `SmartStages.scan` probes a stage at once and returns the moment one answers at ≤ 300 ms
+  (`GOOD_PING`), the rest cancelled; that one is connected with a 6 s handshake (no extra download test); only
+  when a stage has no good answer (or its two best fail) the next stage; with no good ping anywhere, the fastest seen.
+- Mode buttons around the dial: each label exactly under its button's centre (the 6 dp outward shift is gone) and the
+  buttons 8 dp further out (`ORBIT_PUSH` 22 dp), so labels line up and never touch the dial.
+
 ## 1.45.2 — Kanki DNS registers over HTTPS (branch `ccr-94a1e97e-wsl617`, with panel 3.72)
 - `KankiDns.register(DnsServer)`: `register` (https://<dns host>/r/<token>) first, `register_http` (http://<ip>/kdns/r/<token>)
   only when there is no HTTPS address or it did not answer. The engine's text is `Server = <ip> <https|-> <http|->`;

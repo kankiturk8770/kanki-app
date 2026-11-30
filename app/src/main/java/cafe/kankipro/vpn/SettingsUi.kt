@@ -338,9 +338,9 @@ fun AccountSheet(visible: Boolean, a: Account?, act: AccountActions) {
                             InfoRow("حجم باقی‌مانده", SubscriptionApi.UNLIMITED)
                         }
                         InfoRow("مصرف‌شده", a.used)
-                        InfoRow("زمان باقی‌مانده", a.timeRemaining)
+                        InfoRow("زمان باقی‌مانده", PanelTime.remainingShown(a.expiresAt))
                         // زمانِ نامحدود: «تاریخ انقضا: بدون محدودیت» تکرار همان خط بالاست و نشان داده نمی‌شود
-                        if (a.timeRemaining != "نامحدود" && a.expiry != "—") InfoRow("تاریخ انقضا", a.expiry)
+                        if (a.expiresAt != null) InfoRow("تاریخ انقضا", PanelTime.dateShown(a.expiresAt))
                         InfoRow("اتصال همزمان", a.connections)
                     }
                     Spacer(Modifier.height(D.S4))

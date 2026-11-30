@@ -10,6 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,7 +58,14 @@ class AppState private constructor(context: Context) {
     var error by mutableStateOf<String?>(null)
     /** جزئیات فنی آخرین خطا (با زدن «جزئیات» دیده می‌شود) */
     var errorDetail by mutableStateOf<String?>(null)
-    private val bg = kotlinx.coroutines.MainScope()
+    /**
+     * همه‌ی کارهای پس‌زمینه‌ی اتصال روی رشته‌ی اصلی (یک نویسنده برای vstate). خطایی که از یک کار بیرون بزند دیگر برنامه را
+     * نمی‌بندد: ثبت می‌شود، موتور و تونل نیمه‌بالا در NonCancellable آزاد می‌شوند و دکمه به «قطع» برمی‌گردد.
+     */
+    private val bg = kotlinx.coroutines.MainScope() + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        android.util.Log.w("Kanki", "background task failed: ${e.javaClass.simpleName}")
+        recoverAfterFailure()
+    }
     var vstate by mutableStateOf(if (VpnEngine.isUp(ctx)) VState.ON else VState.OFF)
     var proto by mutableStateOf(prefs.getString("proto", "amneziawg") ?: "amneziawg")
     var node by mutableStateOf(prefs.getString("node", null))
@@ -97,6 +108,14 @@ class AppState private constructor(context: Context) {
     var filterSheet by mutableStateOf(false)
     /** پیام کوتاه شناور پایین صفحه (۱.۴۱): بعد از ۳ ثانیه خودش محو می‌شود و نقشه را نمی‌پوشاند */
     var toast by mutableStateOf<String?>(null)
+    /**
+     * لحظه‌ی (میلی‌ثانیه) آخرین لمس DNS بی DNS: صفحه‌ی خانه پیام کوچکش را فقط تا ۳ ثانیه بعد از همین لحظه نشان می‌دهد؛
+     * برگشتن به صفحه یا ساخته شدن دوباره‌اش آن را دوباره نشان نمی‌دهد (۱.۴۶). فقط لمس کاربر آن را می‌گذارد.
+     */
+    var dnsNoticeAt by mutableStateOf(0L)
+    /** متن همان پیام: DNS در پلن نیست، یا هست و پنل الان سروری برایش ندارد */
+    val dnsNoticeText: String get() = if (account?.dnsUnavailable == true) "DNS کانکی الان در دسترس نیست" else "اشتراک شما DNS ندارد"
+    private fun noteNoDns() { dnsNoticeAt = System.currentTimeMillis() }
 
     /** KANKI MIX: هر بسته‌ی بازی دو بار فرستاده شود (ضد پکت‌لاس)؛ وسط اتصال هم عوض می‌شود */
     var kmixDup by mutableStateOf(prefs.getBoolean("kmixDup", true))
@@ -215,18 +234,24 @@ class AppState private constructor(context: Context) {
     /** کاربر وسط کار قطع کرد؟ (false یعنی تلاش‌های بعدی انجام نشوند) */
     @Volatile private var wantTry = true
 
-    /** دکمه‌ی اصلی اتصال: بر اساس حالت فعال */
+    /** زمان آخرین لمس پذیرفته‌شده‌ی دکمه‌ی اصلی (برای فاصله‌ی ۲۵۰ میلی‌ثانیه‌ای بین دو لمس) */
+    private val lastTap = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE / 2)
+
+    /** دکمه‌ی اصلی اتصال: بر اساس حالت فعال. لمس‌های پشت‌سرهم (کمتر از ۲۵۰ میلی‌ثانیه) و لمس وسط قطع نادیده گرفته می‌شوند */
     fun toggleMain() {
         if (gameSheet || filterSheet) return
+        if (!TapGate.pass(lastTap, android.os.SystemClock.elapsedRealtime())) return
+        if (vstate == VState.DISCONNECTING) return
         // وسط سنجش «هوشمند»: لمس یعنی لغو
         if (smartBusy && vstate == VState.OFF) { wantTry = false; smartStatus = "لغو شد"; return }
         when (vstate) {
             VState.ON, VState.CONNECTING -> userDisconnect()
+            VState.DISCONNECTING -> {}
             VState.OFF -> when (mode) {
                 KMode.SMART -> smartConnect()
                 KMode.GAME -> if (!gameSet) gameSheet = true else launchConnect { connectGame() }
                 KMode.FILTER -> launchConnect { connectFilter() }
-                KMode.DNS -> launchConnect { connectDns() }
+                KMode.DNS -> if (account != null && account?.dns == null) noteNoDns() else launchConnect { connectDns() }
             }
         }
     }
@@ -275,7 +300,7 @@ class AppState private constructor(context: Context) {
             }
             KMode.DNS -> {
                 // دکمه‌ی DNS همیشه دیده می‌شود (۱.۳۲)؛ اشتراکی که DNS ندارد همان لحظه پیامش را می‌گیرد و حالت عوض نمی‌شود
-                if (account != null && account?.dns == null) { toast = tr("اشتراک شما DNS ندارد"); return }
+                if (account != null && account?.dns == null) { noteNoDns(); return }
                 val wasOther = mode != KMode.DNS && vstate == VState.ON
                 pickMode(m)
                 if (wasOther) launchConnect(reconnect = true) { connectDns() }
@@ -313,11 +338,37 @@ class AppState private constructor(context: Context) {
 
     private fun stale(my: Int) = my != attempt
 
-    /** قطع به دست کاربر: هر تلاش در جریان (و اتصال دوباره‌ی خودکار) متوقف می‌شود */
+    /**
+     * قطع به دست کاربر: هر تلاش در جریان (و اتصال دوباره‌ی خودکار) متوقف می‌شود. همان صف تلاش‌ها (connectJob و connectLock):
+     * موتور همان لحظه پایین می‌آید، تلاش قبلی لغو و تا پایان finally‌اش صبر می‌شود، بعد قطع کامل زیر همان قفل و در
+     * NonCancellable (تونل، موتور و نوتیفیکیشن نیمه‌کاره هیچ‌وقت جا نمی‌مانند).
+     */
     fun userDisconnect() {
-        attempt++
-        connectJob?.cancel()
-        bg.launch { disconnect() }
+        val prev = connectJob
+        val my = ++attempt
+        wantTry = false
+        if (vstate != VState.OFF) vstate = VState.DISCONNECTING
+        connectJob = bg.launch {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                VpnEngine.down(ctx)
+                prev?.cancelAndJoin()
+                connectLock.withLock { if (my == attempt || vstate != VState.OFF) disconnect() }
+            }
+        }
+    }
+
+    /** پس از خطای پیش‌بینی‌نشده‌ی یک کار پس‌زمینه: تونل نیمه‌بالا آزاد و دکمه به حالت عادی */
+    private fun recoverAfterFailure() {
+        wantTry = false
+        smartBusy = false
+        tryStep = null
+        if (vstate == VState.CONNECTING || vstate == VState.DISCONNECTING) {
+            kotlinx.coroutines.MainScope().launch(kotlinx.coroutines.NonCancellable) {
+                runCatching { VpnEngine.down(ctx) }.onFailure { android.util.Log.w("Kanki", "recover: ${it.javaClass.simpleName}") }
+                KankiNotif.hide(ctx)
+                vstate = VState.OFF
+            }
+        }
     }
 
     /** اتصال در محدوده‌ی خود برنامه (با عوض شدن تب قطع نمی‌شود)، بعد از گرفتن اجازه‌ی VPN */
@@ -331,8 +382,10 @@ class AppState private constructor(context: Context) {
                 // قبلاً دکمه در این مدت هیچ تغییری نمی‌کرد (کاربر فکر می‌کرد کار نکرد و دوباره می‌زد، که تلاش را از نو شروع می‌کرد)
                 vstate = VState.CONNECTING
                 try { block() } finally {
+                    // لغو وسط کار (لمس دوباره یا قطع): هر چیزی که نیمه بالا آمده همین‌جا و بی‌لغو آزاد می‌شود
+                    if (!currentCoroutineContext().isActive && vstate == VState.CONNECTING) withContext(kotlinx.coroutines.NonCancellable) { VpnEngine.down(ctx) }
                     // تلاش بی‌نتیجه تمام شد (هیچ کانفیگی وصل نشد یا زود برگشت): دکمه به حالت عادی برگردد
-                    if (!stale(my) && vstate == VState.CONNECTING) vstate = VState.OFF
+                    if ((!stale(my) || !currentCoroutineContext().isActive) && vstate == VState.CONNECTING) vstate = VState.OFF
                 }
             }
         }
@@ -394,6 +447,13 @@ class AppState private constructor(context: Context) {
         // WireGuard مستقیم پنل ۳.۵۷ (با بسته‌های Jc قبل از دست دادن؛ فقط اپ کانکی)
         p == "wireguard" && account?.viaProto?.get(id)?.get(p) == "direct" -> tr("مستقیم")
         else -> tunnelTag(id)
+    }
+
+    /** نوع یک لینک Xray («VLESS XHTTP»، «Trojan») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
+    fun xrayKind(id: String, p: String): String? {
+        if (p != "xray") return null
+        val n = account?.xrayById?.get(id)?.name ?: return null
+        return n.substringAfterLast('·').trim().removeSuffix("(تانل)").trim().takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
     }
 
     /**
@@ -665,12 +725,16 @@ class AppState private constructor(context: Context) {
      * اگر کاربر سرور خاصی انتخاب کرده باشد و جواب بدهد، همان اول است.
      */
     suspend fun connectDns() {
-        val info = account?.dns
-        if (info == null) {
-            toast = tr("اشتراک شما DNS ندارد")
+        // بی DNS (پلن عوض شد یا پنل سروری ندارد): وصل‌کردن دوباره‌ی پس‌زمینه بی‌صدا تمام می‌شود؛ پیام فقط با لمس کاربر می‌آید
+        val info = account?.dns ?: run { if (vstate == VState.CONNECTING) vstate = VState.OFF; return }
+        error = null
+        // Private DNS اندروید روی سرور دیگری است: DNS کانکی دور زده می‌شود؛ به‌جای «وصل» بی‌اثر، دلیلش گفته می‌شود
+        KankiDns.strictPrivateDns(ctx, info.servers)?.let { host ->
+            if (vstate == VState.CONNECTING) vstate = VState.OFF
+            error = "Private DNS گوشی روشن است؛ برای DNS کانکی آن را در تنظیمات اندروید «خودکار» یا «خاموش» کنید"
+            errorDetail = "dns-private: $host"
             return
         }
-        error = null
         vstate = VState.CONNECTING
         try {
             val order = KankiDns.ordered(info, dnsPick.ifBlank { null })
@@ -767,55 +831,8 @@ class AppState private constructor(context: Context) {
     private val GAME_ONLY = setOf("kankimix")
     /** پروتکل‌هایی که پاپ‌آپ ضد فیلتر با سرور مشخص وصل می‌کند (Xray جدا، با شناسه‌ی اینباندش) */
     private val FILTER_PICK = setOf("amneziawg-direct", "amneziawg", "wireguard", "hysteria2")
-    /** هوشمند (روزمره) این‌ها را هم امتحان می‌کند؛ KANKI MIX هیچ‌وقت (مال گیمینگ است) */
-    private val SMART_EXTRA = emptySet<String>()
     /** ۱.۴۱: هوشمند فقط پروتکل‌های ضد فیلتر را می‌سنجد و وصل می‌کند؛ هیچ‌وقت سرورها و پروتکل‌های گیمینگ (KANKI MIX) */
     private val SMART_PROTOS = setOf("xray", "amneziawg-direct", "amneziawg", "wireguard", "hysteria2")
-
-    /**
-     * ردیف هوشمند هر کانفیگ (کمتر = زودتر):
-     * ۰ Xray مستقیم، ۱ AmneziaWG مستقیم، ۲ AmneziaWG و WireGuard (و Hysteria2 و Xray تانل).
-     */
-    private fun smartTier(node: String, p: String): Int {
-        val direct = cfgSide(node, p) != "tunnel"
-        return when {
-            p == "xray" && direct -> 0
-            // AmneziaWG مستقیم و WireGuard مستقیم با Jc (پنل ۳.۵۷) جای دوم، بعد از Xray
-            p == "amneziawg-direct" || (p == "amneziawg" && direct) || (p == "wireguard" && direct) -> 1
-            else -> 2
-        }
-    }
-
-    private suspend fun smartMeasure(): List<SmartRow> {
-        val a = account ?: return emptyList()
-        val cands = a.configs.distinctBy { it.node }.flatMap { n ->
-            (available(n.node, "tunnel") + available(n.node, "direct")).mapNotNull { p ->
-                // KANKI MIX فقط مال گیمینگ است و هوشمند هیچ‌وقت به آن‌ها وصل نمی‌شود
-                if (p !in SMART_PROTOS || (p in GAME_ONLY && p !in SMART_EXTRA)) return@mapNotNull null
-                infos["${n.node}/$p"]?.takeIf { it.host != "—" }?.let { i -> Triple(n, p, i) }
-            }
-        }
-        // هر کانفیگ با کلید خودش (دو بار، برای جیتر)؛ همه با هم، پس سرور مرده کل کار را معطل نمی‌کند
-        smartTotal = cands.size
-        smartDone = 0
-        val measured = kotlinx.coroutines.coroutineScope {
-            cands.map { (n, p, _) ->
-                async {
-                    val first = probe(n.node, p, store = false)
-                    val second = if (first != null && wantTry) probe(n.node, p, store = false) else null
-                    smartDone += 1
-                    (n.node to p) to first?.let { x -> (second?.let { minOf(x, it) } ?: x) to (second?.let { kotlin.math.abs(x - it) } ?: 0L) }
-                }
-            }.awaitAll().toMap()
-        }
-        return cands.mapNotNull { (n, p, _) ->
-            if (measured[n.node to p] == null) pings["${n.node}/$p"] = -1L
-            measured[n.node to p]?.let { (ping, jit) ->
-                pings["${n.node}/$p"] = ping
-                SmartRow(n.node, p, "${placeName(n.node)} · ${protoTitle(p)}" + (cfgTag(n.node, p)?.let { " · $it" } ?: ""), flagEmoji(isoOfNode(n.node)) ?: "🌐", ping, jit)
-            }
-        }.sortedBy { it.ping + 2 * it.jitter }
-    }
 
     /**
      * «هوشمند»: پنل کوچکی باز می‌شود، پینگ همه‌ی کانفیگ‌ها (Xray، AmneziaWG تانل و مستقیم، WireGuard،
@@ -841,53 +858,82 @@ class AppState private constructor(context: Context) {
         if (ask != null) ask(go) else go()
     }
 
+    /**
+     * دکمه‌ی اصلی در طول «هوشمند» آرام و ثابت «در حال اتصال» می‌ماند: شکست یک کاندیدا آن را لحظه‌ای «قطع» نشان نمی‌دهد
+     * (فقط پایان کل کار، یا لغو کاربر)
+     */
+    @Volatile private var holdConnecting = false
+
+    /** «هوشمند»: مهلت دست دادن هر کاندیدا (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه‌ی اتصال دستی برای این‌جا زیاد است) */
+    private val SMART_HANDSHAKE_MS = 6000L
+
+    /**
+     * «هوشمند» در چهار مرحله (SmartStages): Xray (ضد فیلتر)، Amnezia، Hysteria2، WireGuard. در هر مرحله همه‌ی کاندیداها
+     * هم‌زمان (حداکثر ۱ ثانیه) سنجیده می‌شوند؛ اولین با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود و بقیه لغو. وصل یعنی جواب واقعی
+     * از داخل تونل در ۶ ثانیه؛ وگرنه کاندیدای خوب بعدی همان مرحله، بعد مرحله‌ی بعد. KANKI MIX هرگز.
+     */
     private suspend fun runSmart() {
         pickMode(KMode.SMART)
         smartLock = true
         try {
             if (vstate != VState.OFF) disconnect()
             wantTry = true
-            val rows = smartMeasure()
-            if (!wantTry) return
-            smartRows.clear()
-            smartRows.addAll(rows.take(4))
-            if (rows.isEmpty()) {
-                error = "هیچ سروری جواب پینگ نداد. اینترنت را بررسی کنید."
-                return
+            holdConnecting = true
+            vstate = VState.CONNECTING
+            val a = account ?: return
+            val cands = a.configs.map { it.node }.distinct().flatMap { n ->
+                (available(n, "tunnel") + available(n, "direct")).distinct()
+                    .filter { p -> p in SMART_PROTOS && p !in GAME_ONLY && infos["$n/$p"]?.host?.let { it != "—" } == true }
+                    .map { p -> n to p }
             }
-            // ترتیب: Xray مستقیم، AmneziaWG مستقیم، AmneziaWG / WireGuard (smartTier). در هر ردیف کمترین پینگ اول؛
-            // فقط کانفیگ «خوب» (پینگ تا ۲۵۰ و جیتر تا ۶۰) به ترتیب ردیف می‌آید، بقیه بعد از همه به ترتیب پینگ. اتصال واقعاً
-            // آزمایش می‌شود (پاسخ از داخل تونل) و اگر نشد، بعدی.
-            val scored = rows.sortedWith(compareBy({ it.ping }, { it.jitter })).distinctBy { it.node + "|" + it.proto }
-            val good = { r: SmartRow -> r.ping <= 250 && r.jitter <= 60 }
-            val order = (scored.filter(good).sortedWith(compareBy({ smartTier(it.node, it.proto) }, { it.ping }, { it.jitter })) +
-                scored.filterNot(good)).take(5)
-            for ((i, r) in order.withIndex()) {
+            val stages = SmartStages.group(cands) { it.second }
+            smartTotal = stages.size
+            smartDone = 0
+            if (stages.isEmpty()) { error = "هیچ سروری برای اتصال هوشمند پیدا نشد."; return }
+            // یک کاندیدا: وصل با مهلت کوتاه دست دادن (۶ ثانیه)؛ «وصل» یعنی جواب واقعی از داخل تونل آمده
+            suspend fun tryOne(c: Pair<String, String>, ping: Long): Boolean {
+                if (!wantTry) return false
+                pings["${c.first}/${c.second}"] = ping
+                val title = "${placeName(c.first)} · ${protoTitle(c.second)}"
+                smartRows.clear()
+                smartRows.add(SmartRow(c.first, c.second, title, flagEmoji(isoOfNode(c.first)) ?: "🌐", ping, 0))
+                smartCurrent = c.first + "|" + c.second
+                smartStatus = trf("اتصال به %s…", title)
+                node = c.first
+                selectProto(c.second)
+                connect(quiet = true, chained = true, handshakeMs = SMART_HANDSHAKE_MS)
+                if (vstate == VState.ON) { smartStatus = trf("وصل شد: %s", title); return true }
+                vstate = VState.CONNECTING
+                wantTry = true
+                return false
+            }
+            // به ترتیب Xray، Amnezia، Hysteria2، WireGuard: اولین سرور با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود؛ اگر مرحله‌ای
+            // جواب خوب نداشت یا وصل نشد، مرحله‌ی بعد. اگر هیچ‌جا پینگ خوب نبود، سریع‌ترین جواب کل سنجش.
+            var fallback: Pair<Pair<String, String>, Long>? = null
+            for ((i, st) in stages.withIndex()) {
                 if (!wantTry) return
-                smartCurrent = r.node + "|" + r.proto
-                smartStatus = trf("اتصال به %s…", r.title)
-                node = r.node
-                selectProto(r.proto)
-                connect(quiet = i < order.size - 1, chained = true)
-                // دست دادن موفق بس نیست: یک دانلود کوچک از داخل تونل (Xray گاهی وصل می‌شود ولی داده نمی‌برد)؛
-                // اگر رد شد و گزینه‌ی دیگری مانده، سراغ بعدی (AmneziaWG یا WireGuard مستقیم)
-                if (vstate == VState.ON && i < order.size - 1 && !quickThroughput()) {
-                    smartStatus = trf("%s داده نبرد؛ گزینه‌ی بعدی…", r.title)
-                    disconnect()
-                    wantTry = true
-                    continue
-                }
-                if (vstate == VState.ON) {
-                    smartStatus = trf("وصل شد: %s", r.title)
-                    kotlinx.coroutines.delay(1300)   // چند لحظه برنده دیده شود، بعد پنل بسته شود
-                    return
-                }
+                val (stage, list) = st
+                smartStatus = trf("سنجش %s…", when (stage) { "xray" -> "Xray"; "amnezia" -> "Amnezia"; "hysteria2" -> "Hysteria2"; else -> "WireGuard" })
+                val res = SmartStages.scan(list) { (n, p) -> probe(n, p, store = false) }
+                smartDone = i + 1
+                if (!wantTry) return
+                res.forEach { (c, ms) -> pings["${c.first}/${c.second}"] = ms }
+                val good = res.filter { it.second <= SmartStages.GOOD_PING }
+                res.firstOrNull { it.second > SmartStages.GOOD_PING }?.let { b -> val f = fallback; if (f == null || b.second < f.second) fallback = b }
+                for ((c, ms) in good.take(2)) if (tryOne(c, ms)) return
             }
+            fallback?.let { (c, ms) -> if (tryOne(c, ms)) return }
+            if (wantTry && vstate != VState.ON) error = "هیچ سروری جواب نداد. اینترنت را بررسی کنید."
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             error = "انتخاب هوشمند ناموفق بود، دوباره امتحان کنید"
         } finally {
+            holdConnecting = false
+            if (vstate == VState.CONNECTING) {
+                withContext(kotlinx.coroutines.NonCancellable) { VpnEngine.down(ctx) }
+                vstate = VState.OFF
+            }
             smartBusy = false
             smartOpen = false
             smartCurrent = null
@@ -1548,7 +1594,7 @@ class AppState private constructor(context: Context) {
      * به سرور و پروتکل فعلی (node، proto) وصل می‌شود. هیچ‌وقت خودش سرور یا پروتکل را عوض نمی‌کند.
      * chained: بخشی از یک زنجیره‌ی امتحان است (لغو کاربر برای کل زنجیره معتبر می‌ماند).
      */
-    suspend fun connect(quiet: Boolean = false, chained: Boolean = false) {
+    suspend fun connect(quiet: Boolean = false, chained: Boolean = false, handshakeMs: Long = 12000) {
         if (!chained) wantTry = true
         if (!wantTry) return
         val a = account ?: return
@@ -1579,7 +1625,7 @@ class AppState private constructor(context: Context) {
                 cfg
             }
             // تا وقتی واقعاً از داخل تونل جواب نیاید، «متصل» نشان داده نمی‌شود
-            val ok = withContext(Dispatchers.IO) { awaitHandshake() }
+            val ok = withContext(Dispatchers.IO) { awaitHandshake(handshakeMs) }
             if (!ok) throw IllegalStateException("no handshake: server did not answer (filtered or down)")
             // کاربر وسط اتصال «قطع» زد
             if (!wantTry) throw IllegalStateException("cancelled")
@@ -1592,7 +1638,7 @@ class AppState private constructor(context: Context) {
         } catch (e: Exception) {
             // «قطع» وسط اتصال: کار لغو شده، پس بدون NonCancellable همین down هم اجرا نمی‌شد و VPN وصل می‌ماند
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
-            vstate = VState.OFF
+            vstate = if (holdConnecting && wantTry) VState.CONNECTING else VState.OFF
             if (!quiet && wantTry && e.message == GAME_NONE) {
                 error = "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن."
             } else if (!quiet && wantTry) {
@@ -2021,6 +2067,185 @@ class AppState private constructor(context: Context) {
         if (infos[key] == null) return
         pinging[key] = true
         try { probe(nodeId, p) } finally { pinging[key] = false }
+    }
+
+    // ---------------- فروشگاه، تست رایگان، Tonkeeper و خرید تومانی از راه ربات (API خود برنامه در پنل)
+
+    var storeOpen by mutableStateOf(false)
+    /** تمدید همین اشتراک (وقتی وارد شده) یا اشتراک تازه */
+    var storeRenew by mutableStateOf(false)
+    var catalog by mutableStateOf<AppApi.Catalog?>(null)
+    var storeBusy by mutableStateOf(false)
+    var storeMsg by mutableStateOf<String?>(null)
+    /** سفارش TON در انتظار تأیید روی شبکه (برای QR و کپی اگر Tonkeeper نصب نیست) */
+    var tonOrder by mutableStateOf<AppApi.TonOrder?>(null)
+    var tonWalletMissing by mutableStateOf(false)
+    var trialBusy by mutableStateOf(false)
+    private var pollJob: kotlinx.coroutines.Job? = null
+
+    /** فروشگاه از صفحه‌ی ورود (اشتراک تازه)، اطلاعات حساب «تمدید سرویس» یا آیکون فروشگاه خانه */
+    fun openStore(renew: Boolean) {
+        storeRenew = renew && loggedIn
+        storeMsg = null
+        storeOpen = true
+        if (catalog == null && !storeBusy) loadCatalog()
+    }
+
+    fun loadCatalog() {
+        storeBusy = true
+        bg.launch {
+            try {
+                catalog = withContext(Dispatchers.IO) { AppApi.catalog(AppApi.hosts(base)) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                storeMsg = PanelError.of(e).persian
+            } finally {
+                storeBusy = false
+            }
+        }
+    }
+
+    private fun storeCode(): String? = if (storeRenew && loggedIn) code else null
+
+    /** Tonkeeper: سفارش با قیمت خود پنل، باز کردن کیف پول، و هر ۳ ثانیه خواندن وضعیت تا پنل پرداخت را روی شبکه تأیید کند */
+    fun payTon(plan: AppApi.Plan, discount: String) {
+        if (storeBusy) return
+        storeBusy = true; storeMsg = null; tonWalletMissing = false
+        bg.launch {
+            try {
+                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, storeCode(), discount) }
+                tonOrder = o
+                val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(o.uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (i.resolveActivity(ctx.packageManager) != null) runCatching { ctx.startActivity(i) }.onFailure { tonWalletMissing = true }
+                else tonWalletMissing = true
+                pollOrder(o.orderId, storeCode())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AppApi.OrderError) {
+                storeMsg = orderErrorText(e.code)
+            } catch (e: Exception) {
+                storeMsg = PanelError.of(e).persian
+            } finally {
+                storeBusy = false
+            }
+        }
+    }
+
+    private fun orderErrorText(code: String): String = when (code) {
+        "ton_unavailable", "rate_unavailable" -> "پرداخت با TON الان در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
+        "invalid_discount_code" -> "کد تخفیف معتبر نیست."
+        "unknown_activation_code" -> "این اشتراک پیدا نشد؛ یک بار خارج و دوباره وارد شوید."
+        "sales_closed" -> "فروش موقتاً بسته است."
+        "bot_unavailable" -> "ربات فعلاً در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
+        "plan_not_offered", "unknown_plan", "plan_required" -> "این پلن دیگر فروخته نمی‌شود."
+        else -> "درخواست انجام نشد؛ دوباره امتحان کنید."
+    }
+
+    /** خواندن وضعیت هر ۳ ثانیه (حداکثر ۳۰ دقیقه). فقط «paid» از پنل اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند */
+    private fun pollOrder(orderId: String, renewing: String?) {
+        pollJob?.cancel()
+        pollJob = bg.launch {
+            val end = System.currentTimeMillis() + 30 * 60_000L
+            while (System.currentTimeMillis() < end) {
+                kotlinx.coroutines.delay(3000)
+                val st = runCatching { withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId) } }.getOrNull() ?: continue
+                when (st.status) {
+                    "paid" -> {
+                        tonOrder = null
+                        storeOpen = false
+                        toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
+                        if (renewing != null && renewing == code) refresh() else st.code?.let { login(it) }
+                        return@launch
+                    }
+                    "expired" -> { tonOrder = null; storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."; return@launch }
+                }
+            }
+        }
+    }
+
+    /** خرید تومانی: توکن یک‌بارمصرف از پنل و باز کردن ربات تلگرام روی صفحه‌ی پرداخت همان پلن */
+    fun payToman(plan: AppApi.Plan) {
+        if (storeBusy) return
+        storeBusy = true; storeMsg = null
+        bg.launch {
+            try {
+                val link = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, storeCode()) }
+                openUrl(ctx, link)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AppApi.OrderError) {
+                storeMsg = orderErrorText(e.code)
+            } catch (e: Exception) {
+                storeMsg = PanelError.of(e).persian
+            } finally {
+                storeBusy = false
+            }
+        }
+    }
+
+    /** «دریافت تست رایگان»: یک تست برای هر دستگاه؛ کد فعال‌سازی که پنل داد همان لحظه وارد و فعال می‌شود */
+    suspend fun claimTrial() {
+        if (trialBusy) return
+        trialBusy = true; error = null
+        try {
+            val r = withContext(Dispatchers.IO) { AppApi.trial(AppApi.hosts(base), DeviceId.of(ctx)) }
+            when (r) {
+                is AppApi.Trial.Ok -> login(r.code)
+                AppApi.Trial.AlreadyClaimed -> error = "تست رایگان قبلاً روی این دستگاه استفاده شده است"
+                AppApi.Trial.Off -> error = "تست رایگان فعلاً فعال نیست"
+                is AppApi.Trial.Failed -> error = "دریافت تست رایگان انجام نشد؛ دوباره امتحان کنید"
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = PanelError.of(e).persian
+        } finally {
+            trialBusy = false
+        }
+    }
+
+    /** بازگشت از ربات بعد از تأیید پرداخت (kankivpn://activated?code=…): همین اشتراک تازه می‌شود، یا کد تازه وارد می‌شود */
+    suspend fun ingestReturn(c: String) {
+        pollJob?.cancel()
+        storeOpen = false
+        if (loggedIn && c == code) refresh() else login(c)
+    }
+
+    // ---------------- کارت «سرور انتخابی»: انتخاب کشور با همان پروتکل فعال
+
+    var pickerOpen by mutableStateOf(false)
+    /** پروتکلی که فهرست کشورها با آن باز شده (همان پروتکل کارت) */
+    var pickerProto by mutableStateOf("")
+
+    /** خانواده‌ی یک پروتکل برای انتخاب سرور (AmneziaWG مستقیم و تانل یکی‌اند) */
+    fun protoFamily(p: String): String = when (p) {
+        "amneziawg", "amneziawg-direct" -> "amnezia"
+        else -> p
+    }
+
+    /** سرورهایی که پروتکل فعال (همان خانواده) را دارند: (node, protocol)، هر سرور یک بار */
+    fun pickerRows(p: String = pickerProto.ifEmpty { proto }): List<Pair<String, String>> {
+        val a = account ?: return emptyList()
+        val fam = protoFamily(p)
+        return a.configs.filter { protoFamily(it.protocol) == fam && hasCfg(it.node, it.protocol) }
+            .map { it.node to it.protocol }.distinctBy { it.first }
+    }
+
+    /** سرور دیگری با همان پروتکل: قطع و وصل تمیز روی همان پروتکل */
+    fun pickServer(id: String, p: String) {
+        pickerOpen = false
+        if (id == node && p == proto && vstate == VState.ON) return
+        if (vstate == VState.CONNECTING || vstate == VState.DISCONNECTING || smartBusy) return
+        // گیمینگ و ضد فیلتر انتخاب دستی خودشان را دارند (فهرست بازی‌ها، Xray با شناسه‌ی اینباند)؛ بقیه (هوشمند) همان حالت
+        // می‌ماند و فقط سرور عوض می‌شود، روی همان پروتکل
+        if (mode == KMode.GAME || mode == KMode.FILTER) { pickFromServers(id, p); return }
+        error = null; errorDetail = null
+        launchConnect(reconnect = true) {
+            node = id
+            selectProto(p)
+            connect()
+        }
     }
 
     suspend fun disconnect() {

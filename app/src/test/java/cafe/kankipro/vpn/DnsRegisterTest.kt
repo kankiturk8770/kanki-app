@@ -17,9 +17,11 @@ class DnsRegisterTest {
     fun the_engine_gets_https_first_and_http_after_it() {
         val txt = KankiDns.wrap(listOf(srv("https://dns.example/r/tok", "http://192.0.2.7/kdns/r/tok"), srv("", "", "192.0.2.8")))
         assertTrue(txt, txt.contains("Server = 192.0.2.7 https://dns.example/r/tok http://192.0.2.7/kdns/r/tok\n"))
-        assertTrue(txt, txt.contains("Server = 192.0.2.8 - -\n"))
-        // a plain «http» in the https field is never taken for one
-        assertTrue(KankiDns.wrap(listOf(srv("http://dns.example/r/tok", ""))).contains("Server = 192.0.2.7 - -"))
+        // 1.46: a server with no way to register is left out (it refuses every address it does not know)
+        assertTrue(txt, !txt.contains("192.0.2.8"))
+        // a plain «http» in the https field is never taken for one: with nothing else, the server is left out
+        assertTrue(!KankiDns.wrap(listOf(srv("http://dns.example/r/tok", ""))).contains("Server ="))
+        assertTrue(KankiDns.wrap(listOf(srv("http://dns.example/r/tok", "http://192.0.2.7/kdns/r/tok"))).contains("Server = 192.0.2.7 - http://192.0.2.7/kdns/r/tok"))
     }
 
     @Test

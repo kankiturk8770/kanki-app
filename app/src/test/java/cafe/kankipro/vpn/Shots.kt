@@ -113,7 +113,7 @@ abstract class ShotsBase {
         smart = smart,
         dns = dns,
         accent = if (vs != VState.OFF) modeColor(mode) else K.Gold,
-        server = if (on && mode != KMode.DNS) ServerChipUi("🇩🇪", "آلمان", "فرانکفورت", "amneziawg") else null,
+        server = if (on && mode != KMode.DNS) ServerChipUi("🇩🇪", "آلمان", "فرانکفورت", "amneziawg", tunnel = true) else null,
     )
 
     protected val dnsCard = DnsCardUi(

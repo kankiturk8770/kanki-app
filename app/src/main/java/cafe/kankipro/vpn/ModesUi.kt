@@ -170,11 +170,14 @@ fun ModeOrbit(selected: KMode, dial: Dp, enabled: Boolean, modifier: Modifier = 
         slots.forEach { (m, xy) ->
             // مرکز دایره درست روی جای حالت، اسم زیرش
             Box(Modifier.offset(x = xy.first, y = xy.second)) {
-                Box(Modifier.alpha(if (m in off) .4f else 1f)) { ModeOrb(m, m == selected, enabled, d, tap, long) }
+                // DNS همیشه روشن و خوانا (حتی اگر اشتراک ندارد: لمسش پیام «DNS ندارد» را نشان می‌دهد)
+                val dnsOn = m == KMode.DNS && m == selected && live
+                Box(Modifier.alpha(if (m in off && m != KMode.DNS) .4f else 1f)) { ModeOrb(m, m == selected, enabled || m == KMode.DNS, d, tap, long, emerald = dnsOn) }
             }
-            // اسم کمی رو به بیرون، تا روی قاب دکمه‌ی اتصال نیفتد
-            Box(Modifier.offset(x = xy.first + (if (xy.first < 0.dp) (-6).dp else 6.dp), y = xy.second + d / 2 + labelGap + labelH / 2 - 2.dp)) {
-                T(m.title, size = 10.5.sp, color = if (m == selected) K.Gold else K.Sub, weight = if (m == selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
+            // ۱.۴۶: اسم دقیقاً زیر وسط دکمه‌ی خودش (تراز)؛ خود دکمه‌ها کمی بیرون‌ترند (ORBIT_PUSH) تا اسم به قاب دکمه‌ی اتصال نخورد
+            Box(Modifier.offset(x = xy.first, y = xy.second + d / 2 + labelGap + labelH / 2 - 2.dp)) {
+                val lc = when { m == KMode.DNS && m == selected && live -> K.Green; m == selected -> K.Gold; m == KMode.DNS -> K.Text.copy(alpha = .85f); else -> K.Sub }
+                T(m.title, size = 10.5.sp, color = lc, weight = if (m == selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -185,8 +188,9 @@ fun ModeOrbit(selected: KMode, dial: Dp, enabled: Boolean, modifier: Modifier = 
  * نقطه‌ی نور با دنباله‌ی ظریف، ۱۸۰ درجه از هم، کمی بیرون از لبه آرام دورش می‌چرخند. زدن انتخاب، نگه‌داشتن پنلش را باز می‌کند.
  */
 @Composable
-private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit) {
-    val ac = K.Gold
+private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit, emerald: Boolean = false) {
+    // DNS فعال: درخشش زمردی (رنگ «وصل» تم)؛ بقیه رنگ تم
+    val ac = if (emerald) K.Green else K.Gold
     val selA by animateFloatAsState(if (sel) 1f else 0f, tween(300), label = "sel")
     val press = remember { Animatable(1f) }
     val clock = motionTime()
@@ -224,8 +228,12 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
                 drawCircle(Color.White.copy(alpha = selA), 2.5.dp.toPx(), hp)
             }
         }
+        if (emerald) Canvas(Modifier.size(d + 14.dp)) {
+            drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .38f), Color.Transparent)), size.minDimension / 2)
+        }
         Box(Modifier.size(d).raisedCircle(ac, 0f), contentAlignment = Alignment.Center) {
-            ModeIcon(m, if (sel) ac else ac.copy(alpha = .8f), d * .46f)
+            // ۱.۴۶: آیکون خاموش هم کامل و روشن (نه کم‌رنگ و شسته)
+            ModeIcon(m, if (sel) ac else lerp(ac, Color.White, .22f), d * .46f)
         }
     }
 }
@@ -687,7 +695,7 @@ private fun PingSlot(p: Long?, size: androidx.compose.ui.unit.TextUnit, width: a
 @Composable
 private fun FastestRow(
     selected: Boolean, color: Color, best: Long?, enabled: Boolean,
-    title: String = "بهترین سرور برای بازی", sub: String = "پایدارترین را با پینگ، لرزش و افت پیدا و وصل می‌کند",
+    title: String = "بهترین سرور برای بازی", sub: String = "پایدارترین سرور را پیدا و وصل می‌کند",
     steady: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -710,7 +718,8 @@ private fun FastestRow(
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
             T(title, size = D.TxtTitle, color = K.Text, weight = FontWeight.Black, maxLines = 1)
-            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+            // ۱.۴۶: کوتاه و یک‌خطی، بی «…» حتی روی صفحه‌ی ۳۶۰dp (اندازه با جای خالی کوچک می‌شود)
+            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, fit = true)
         }
         Spacer(Modifier.width(D.S2))
         val sh = RoundedCornerShape(50)

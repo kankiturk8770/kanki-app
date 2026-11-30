@@ -365,6 +365,8 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, 
     if (error != null) {
         return when {
             // خطای DNS: پیشنهاد وصل شدن به VPN داده نمی‌شود، فقط پشتیبانی
+            // ۱.۴۶: Private DNS گوشی: کار خود کاربر است، نه پشتیبانی
+            errorDetail != null && errorDetail.startsWith("dns-private:") -> RobotAlert("err:dns-private", 1, error)
             errorDetail != null && errorDetail.startsWith("dns:") -> RobotAlert("err:$errorDetail", 2, error, "پشتیبانی", "support", errorDetail)
             error == "اشتراک شما DNS ندارد" -> RobotAlert("err:$error", 1, error)
             errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "انتخاب هوشمند", "smart", errorDetail)

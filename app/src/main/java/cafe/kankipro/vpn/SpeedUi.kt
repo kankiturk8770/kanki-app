@@ -774,7 +774,8 @@ private fun NetSection(n: NetUi, act: SpeedActions) {
             if (n.running) (NET_STEPS.getOrNull(n.step)?.let { trf("در حال بررسی: %s…", tr(it)) } ?: "در حال بررسی…") else if (n.done) "بررسی دوباره" else "بررسی اینترنت من",
             Modifier.weight(1f), loading = n.running, onClick = act.netStart,
         )
-        Box(Modifier.width(118.dp)) {
+        // ۱.۴۶: «With speed» انگلیسی پهن‌تر است و در ۱۱۸dp دو خط می‌شد
+        Box(Modifier.width(if (LangState.en) 172.dp else 118.dp)) {
             Segmented(listOf(SegItem("1", "با سرعت"), SegItem("0", "بی سرعت")), if (n.withSpeed) "1" else "0", enabled = !n.running, onSelect = { act.netSpeed(it == "1") })
         }
     }

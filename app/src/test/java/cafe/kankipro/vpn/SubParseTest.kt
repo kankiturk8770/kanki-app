@@ -108,4 +108,19 @@ class SubParseTest {
             SubscriptionApi.panelSubBase = null
         }
     }
+
+    /** ۱.۴۶: پلنی که DNS دارد ولی پنل الان سروری برایش ندارد، «اشتراک شما DNS ندارد» نمی‌شنود */
+    @Test
+    fun a_plan_with_dns_but_no_dns_server_is_not_told_it_has_no_dns() {
+        val none = SubscriptionApi.parse(html, base)
+        assertTrue(none.dns == null && !none.dnsUnavailable)
+        val off = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"unavailable\":true,\"servers\":[]}"), base)
+        assertTrue(off.dns == null && off.dnsUnavailable)
+        // a server without any address is no server: still unavailable-or-none, never a broken DNS list
+        val bare = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"token\":\"t\",\"servers\":[{\"id\":\"de\"}]}"), base)
+        assertTrue(bare.dns == null && !bare.dnsUnavailable)
+        val ok = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"token\":\"t\",\"servers\":[{\"id\":\"de\",\"ip\":\"198.51.100.9\"}]}"), base)
+        assertEquals("198.51.100.9", ok.dns?.servers?.single()?.ip)
+        assertTrue(!ok.dnsUnavailable)
+    }
 }

@@ -311,14 +311,18 @@ fun T(
     modifier: Modifier = Modifier,
     ltr: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
+    /** متن تا ۷۰٪ کوچک می‌شود تا در همان تعداد خط کامل جا شود (بی «…») */
+    fit: Boolean = false,
 ) {
     val s = tr(text)
+    var scale by remember(s, size) { mutableFloatStateOf(1f) }
     Text(
         s, modifier = modifier,
         maxLines = maxLines,
-        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+        overflow = if (maxLines == Int.MAX_VALUE || (fit && scale > .7f)) TextOverflow.Clip else TextOverflow.Ellipsis,
+        onTextLayout = { r -> if (fit && r.hasVisualOverflow && scale > .7f) scale = (scale - .05f).coerceAtLeast(.7f) },
         style = TextStyle(
-            fontFamily = font, fontWeight = weight, fontSize = size, color = color, shadow = shadow,
+            fontFamily = font, fontWeight = weight, fontSize = if (fit) size * scale else size, color = color, shadow = shadow,
             // جمله‌ی فارسی که با کلمه‌ی لاتین شروع می‌شود (مثل «Amnezia برای …») هم راست‌به‌چپ بماند
             textDirection = when {
                 ltr -> TextDirection.Ltr
@@ -455,7 +459,8 @@ fun DrawScope.neonRing(color: Color, c: Offset, r: Float, w: Float, strength: Fl
 
 // ------------------------------------------------------------------ دکمه‌ی اتصال
 
-enum class VState { OFF, CONNECTING, ON }
+/** حالت اتصال؛ DISCONNECTING: قطع در جریان است (موتور و تونل در حال آزاد شدن)، دکمه تا پایانش لمس نمی‌گیرد */
+enum class VState { OFF, CONNECTING, ON, DISCONNECTING }
 
 // ------------------------------------------------------------------ اجزای مشترک
 

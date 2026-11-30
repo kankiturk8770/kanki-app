@@ -61,8 +61,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "1.45.2"
+        versionCode = 122
+        versionName = "1.46.0"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -144,6 +144,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // QR of the TON payment when Tonkeeper is not on the phone (encoder only, no camera)
+    implementation("com.google.zxing:core:3.5.3")
 
     // فقط برای عکس صفحه‌ها (Shots.kt)؛ داخل فایل نصبی نمی‌رود
     testImplementation(composeBom)

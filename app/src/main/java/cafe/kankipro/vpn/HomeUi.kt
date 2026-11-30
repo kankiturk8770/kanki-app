@@ -20,6 +20,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -77,7 +81,7 @@ data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, v
 }
 
 /** سروری که الان به آن وصل است (کارت زیر دکمه‌ی اتصال) */
-data class ServerChipUi(val flag: String, val country: String, val city: String?, val proto: String)
+data class ServerChipUi(val flag: String, val country: String, val city: String?, val proto: String, val tunnel: Boolean? = null)
 
 /** همه‌ی چیزهایی که صفحه‌ی اتصال نشان می‌دهد */
 data class HomeUi(
@@ -111,6 +115,15 @@ data class HomeUi(
     val accent: Color = K.Gold,
     /** سرور وصل‌شده (null وقتی قطع است یا حالت DNS) */
     val server: ServerChipUi? = null,
+    /** پروتکل فعال برای کارت «سرور انتخابی» (Sweden · Xray) */
+    val cardProto: String? = null,
+    /** نوع لینک Xray سرور انتخابی پیش از اتصال («VLESS») */
+    val cardRoute: String? = null,
+    /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
+    val cardTunnel: Boolean? = null,
+    /** پیام «اشتراک شما DNS ندارد»: هر عدد تازه یک بار ۳ ثانیه دیده می‌شود */
+    val dnsNoticeAt: Long = 0L,
+    val dnsNoticeText: String = "اشتراک شما DNS ندارد",
 )
 
 /** کارهایی که از صفحه‌ی اتصال انجام می‌شود */
@@ -123,13 +136,15 @@ class HomeActions(
     val dismissAlert: () -> Unit = {},
     val retry: () -> Unit = {},
     val dns: DnsActions = DnsActions(),
+    /** کارت «سرور انتخابی»: فهرست کشورهایی که همین پروتکل را دارند */
+    val openPicker: () -> Unit = {},
 )
 
 // ================================================================== قاب اصلی، سربرگ و نوار پایین
 
 /** قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین */
 @Composable
-fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
     ThemeState.animate() // گذر نرم بین تم‌ها
     // ورود محو + لغزش ملایم محتوا هنگام تعویض تب (سبک و ۶۰فریمی)
     val enter = remember { Animatable(1f) }
@@ -138,7 +153,7 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: 
         enter.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
     }
     Column(Modifier.fillMaxSize()) {
-        AppHeader(onRobot, onAccount)
+        AppHeader(onRobot, onAccount, onStore)
         Box(
             Modifier.weight(1f).graphicsLayer {
                 alpha = enter.value
@@ -152,12 +167,14 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: 
 
 /** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، سه دکمه‌ی گرد برجسته (لینک، ربات، گفتگو) در طرف دیگر */
 @Composable
-fun AppHeader(onRobot: () -> Unit, onAccount: () -> Unit) {
+fun AppHeader(onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, top = D.S2, bottom = D.S2), verticalAlignment = Alignment.CenterVertically) {
         Logo3D(34.dp)
         Spacer(Modifier.width(D.S2))
         BrandTitle(15.sp)
         Spacer(Modifier.weight(1f))
+        Box(Modifier.semantics { contentDescription = tr("فروشگاه") }) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
+        Spacer(Modifier.width(D.S3))
         Box(Modifier.guideTarget("robot")) { HeaderIcon(K.Gold, onRobot) { robotHeadIcon(it) } }
         Spacer(Modifier.width(D.S3))
         Box(Modifier.guideTarget("account")) { HeaderIcon(K.Gold, onAccount) { linkIcon(it) } }
@@ -174,6 +191,14 @@ fun HeaderIcon(tint: Color, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit
     ) { Canvas(Modifier.size(22.dp)) { draw(tint) } }
 }
 
+
+/** کیف خرید (فروشگاه و تمدید)، دوتُن */
+fun DrawScope.storeIcon(c: Color) {
+    val u = size.width / 24f
+    drawCircle(c.copy(alpha = .14f), 9f * u, center)
+    iconPath("M5 8.5h14l-1.2 11a1.6 1.6 0 0 1-1.6 1.5H7.8a1.6 1.6 0 0 1-1.6-1.5z", c, 2.1f)
+    iconPath("M9 10.5V7a3 3 0 0 1 6 0v3.5", lerp(c, Color.White, .3f), 2.1f)
+}
 
 /** دو حلقه‌ی زنجیر در هم (لینک اشتراک)، دوتُن */
 fun DrawScope.linkIcon(c: Color) {
@@ -380,6 +405,11 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxSize().guideTarget("protocols"),
                             showDns = ui.dns.hasDns, live = ui.vstate == VState.ON, off = ui.modesOff, onTap = act.tapMode, onLong = act.longMode,
                         )
+                        // «اشتراک شما DNS ندارد»: درست در فضای خالی بین دکمه‌ی اتصال و کارت سرور، روی همه (بی جابه‌جا کردن چیزی)؛
+                        // پهنایش تا لبه‌ی داخلی دکمه‌های مدار، ۳ ثانیه بعد محو می‌شود
+                        val below = ((maxHeight - d) / 2).coerceAtLeast(0.dp)
+                        val inner = (d * ORBIT_DX + ORBIT_PUSH - (ORBIT_MODE * (d / OrbBase)).coerceAtLeast(44.dp) / 2 - 6.dp) * 2
+                        DnsNotice(ui.dnsNoticeAt, ui.dnsNoticeText, Modifier.offset(y = d / 2 + below / 2).widthIn(max = inner.coerceAtLeast(140.dp)))
                     }
                 }
                 Column(
@@ -390,13 +420,17 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     // ۱.۴۵.۱: نوار DNS کانکی درست زیر دکمه‌ی اتصال، با فاصله و جای لمس کامل؛ روشن/خاموش بودنش پیداست.
                     // اشتراکی که DNS ندارد همان نوار باریک «اشتراک شما DNS ندارد» را می‌بیند
                     if (ui.hasAccount && ui.dns.hasDns) DnsBar(ui.mode == KMode.DNS, ui.mode == KMode.DNS && on, ui.vstate != VState.CONNECTING) { act.tapMode(KMode.DNS) }
-                    else if (ui.hasAccount && ui.mode == KMode.DNS) DnsMissingBanner()
                     // کارت سرور: وصل = سرور واقعی با «اتصال پایدار»؛ قطع = سرور انتخابی روی نقشه با «آماده»
                     val pick = ui.pins.firstOrNull { it.selected }
-                    if (on && ui.server != null) ConnectedCard(ui.server, mc)
+                    // کارت «سرور انتخابی»: کشور · پروتکل فعال؛ لمس = فهرست کشورهایی که همین پروتکل را دارند
+                    if (on && ui.server != null) ConnectedCard(ui.server, mc, act.openPicker)
                     else if (ui.hasAccount && pick != null && ui.mode != KMode.DNS) StripCard(
-                        flagEmoji(pick.iso) ?: "🌐", countryName(pick.iso) ?: pick.iso ?: "—", tr("سرور انتخابی"),
+                        flagEmoji(pick.iso) ?: "🌐",
+                        listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { protoTitle(it) }).joinToString(" · "),
+                        listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
                         if (ui.vstate == VState.CONNECTING) "در حال اتصال" else "آماده", K.Gold, selected = false,
+                        onClick = act.openPicker.takeIf { ui.cardProto != null && ui.vstate != VState.CONNECTING },
+                        tunnel = ui.cardTunnel,
                     )
                     if (!ui.hasAccount) {
                         if (ui.loading) Spinner(28.dp) else GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
@@ -437,20 +471,36 @@ private fun DnsBar(selected: Boolean, active: Boolean, enabled: Boolean, onClick
     }
 }
 
-/** نوار باریک «• اشتراک شما DNS ندارد» زیر دکمه‌ی اتصال */
+private const val DNS_NOTICE_MS = 3000L
+
+/**
+ * پیام کوچک DNS (قرص شیشه‌ای) که فقط تا ۳ ثانیه بعد از لحظه‌ی لمس `at` دیده می‌شود و نرم محو می‌شود؛ صفحه‌ای که بعداً
+ * دوباره ساخته شود (برگشت از تب دیگر) پیام کهنه را نشان نمی‌دهد. جایی در چیدمان نمی‌گیرد، پس هیچ دکمه‌ای جابه‌جا نمی‌شود.
+ */
 @Composable
-private fun DnsMissingBanner() {
+private fun DnsNotice(at: Long, text: String, modifier: Modifier = Modifier) {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(at) {
+        val left = DNS_NOTICE_MS - (System.currentTimeMillis() - at)
+        if (at <= 0L || left <= 0L || left > DNS_NOTICE_MS) { show = false; return@LaunchedEffect }
+        show = true
+        delay(left)
+        show = false
+    }
+    val a by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 180 else 450), label = "dnsNotice")
+    if (a <= .01f) return
     val shape = RoundedCornerShape(50)
     Row(
-        Modifier.fillMaxWidth().height(28.dp).clip(shape)
-            .background(K.Warn.copy(alpha = .10f)).border(1.dp, K.Warn.copy(alpha = .35f), shape)
-            .padding(horizontal = D.S3),
+        modifier.alpha(a).clip(shape)
+            .background(Color.Black.copy(alpha = .72f)).border(1.dp, K.Warn.copy(alpha = .55f), shape)
+            .padding(horizontal = D.S3, vertical = 5.dp)
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Dot(K.Warn, 6.dp)
         Spacer(Modifier.width(6.dp))
-        T("اشتراک شما DNS ندارد", size = 11.sp, color = K.Warn, weight = FontWeight.Bold, maxLines = 1)
+        T(text, size = 11.sp, color = K.Text, weight = FontWeight.Bold)
     }
 }
 
@@ -461,7 +511,7 @@ const val ORBIT_DY = 82f / 212f
 
 /** قطر دکمه‌ی هر حالت روی دکمه‌ی پایه و فاصله‌ی اضافه‌ی آن‌ها رو به بیرون (۱.۳۲.۳) */
 val ORBIT_MODE = 54.dp
-val ORBIT_PUSH = 14.dp
+val ORBIT_PUSH = 22.dp
 
 /** «موقعیت شما : ایران» بالای نقشه؛ وقتی وصل است «IP شما : آلمان» (کشور IP خروجی) */
 @Composable
@@ -666,6 +716,7 @@ fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase
             val (title, sub) = when (ui.vstate) {
                 VState.ON -> (if (dnsOn) "DNS فعال" else ui.mode.title) to (if (dnsOn) (ui.dns.activeRoute ?: "DNS") else elapsed(ui.elapsedSec))
                 VState.CONNECTING -> "در حال اتصال" to "لمس برای لغو"
+                VState.DISCONNECTING -> "در حال قطع" to "لحظه‌ای صبر کنید"
                 VState.OFF -> "اتصال" to ui.mode.title
             }
             val lit = on || connecting
@@ -732,16 +783,18 @@ private fun elapsed(s: Long?): String {
 
 /** کارت سرور وصل‌شده: پرچم، کشور و شهر، پروتکل و «اتصال پایدار» */
 @Composable
-private fun ConnectedCard(s: ServerChipUi, c: Color) {
-    StripCard(s.flag, s.country, listOfNotNull(s.city, protoTitle(s.proto)).joinToString(" · "), "اتصال پایدار", c, selected = true)
+private fun ConnectedCard(s: ServerChipUi, c: Color, onClick: () -> Unit) {
+    StripCard(s.flag, s.country + " · " + protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick, tunnel = s.tunnel)
 }
 
 /** کارت باریک سرور زیر دکمه‌ی اتصال: پرچم گرد، کشور، یک خط توضیح و یک برچسب وضعیت با نقطه‌ی نورانی */
 @Composable
-private fun StripCard(flag: String, country: String, sub: String, pill: String, c: Color, selected: Boolean) {
+private fun StripCard(flag: String, country: String, sub: String, pill: String, c: Color, selected: Boolean, onClick: (() -> Unit)? = null, tunnel: Boolean? = null) {
     val shape = RoundedCornerShape(D.RL)
     Row(
         Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow + 4.dp).goldGlass(shape, selected = selected, tint = c)
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = tr("انتخاب سرور"), onClick = onClick) else Modifier)
             .padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -751,8 +804,12 @@ private fun StripCard(flag: String, country: String, sub: String, pill: String, 
         ) { T(flag, size = 19.sp, weight = FontWeight.Normal) }
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
-            T(country, size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1)
-            AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            T(country, size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر («مستقیم» / «تانل»)، کنار شهر یا نوع لینک
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (tunnel != null) { SideTag(if (tunnel) "تانل" else "مستقیم", if (tunnel) K.Gold2 else K.Gold); Spacer(Modifier.width(6.dp)) }
+                AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            }
         }
         val sh = RoundedCornerShape(50)
         Row(
@@ -762,6 +819,17 @@ private fun StripCard(flag: String, country: String, sub: String, pill: String, 
             Dot(c, 6.dp)
             Spacer(Modifier.width(6.dp))
             T(pill, size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1)
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(D.S2))
+            Canvas(Modifier.size(10.dp)) {
+                val w = size.width
+                val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                val x0 = if (rtl) w * .7f else w * .3f
+                val x1 = if (rtl) w * .3f else w * .7f
+                drawLine(K.Sub, Offset(x0, w * .1f), Offset(x1, w * .5f), w * .16f, StrokeCap.Round)
+                drawLine(K.Sub, Offset(x1, w * .5f), Offset(x0, w * .9f), w * .16f, StrokeCap.Round)
+            }
         }
     }
 }

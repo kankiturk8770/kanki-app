@@ -1,0 +1,182 @@
+package cafe.kankipro.vpn
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+/**
+ * API خود برنامه در پنل (`/api/app/…`): فهرست پلن‌ها، تست رایگان یک‌بار برای هر دستگاه، سفارش TON (Tonkeeper)، وضعیت سفارش
+ * (فقط خواندن؛ پرداخت را فقط پنل از روی خود شبکه‌ی TON تأیید می‌کند) و خرید تومانی از راه ربات. همیشه HTTPS با همان
+ * اعتماد و پین پنل (PanelTls)، بی کوکی، جواب‌ها کوچک و با سقف.
+ */
+object AppApi {
+    class Reply(val status: Int, val json: JSONObject)
+
+    data class Plan(val id: Long, val name: String, val gb: Double, val days: Int, val users: Int, val toman: Long, val badge: String)
+
+    data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean)
+
+    data class TonOrder(val orderId: String, val tonAmount: String, val tonNano: String, val wallet: String, val memo: String, val uri: String)
+
+    sealed class Trial {
+        data class Ok(val code: String) : Trial()
+        object AlreadyClaimed : Trial()
+        object Off : Trial()
+        data class Failed(val why: String) : Trial()
+    }
+
+    /** وضعیت یک سفارش: pending، paid (با کد فعال‌سازی) یا expired */
+    data class Status(val status: String, val code: String?)
+
+    private const val MAX_BODY = 256 shl 10
+
+    /** باز کردن اتصال یک آدرس (همیشه PanelTls: فقط HTTPS با اعتماد و پین پنل)؛ تست‌ها یک سرور محلی جایش می‌گذارند */
+    @Volatile internal var opener: (String) -> java.net.HttpURLConnection = { PanelTls.open(it) }
+
+    /** میزبان‌ها به ترتیب: میزبان حساب (اگر هست)، بعد میزبان‌های این نسخه */
+    fun hosts(base: String?): List<String> =
+        (listOfNotNull(base?.let { SubscriptionApi.canon(it) }) + (SubscriptionApi.DEFAULT_HOST?.let { SubscriptionApi.hosts(it) } ?: emptyList()) +
+            listOfNotNull(SubscriptionApi.panelSubBase?.let { SubscriptionApi.canon(it) }?.takeIf { it.startsWith("https://") })).distinct()
+
+    /**
+     * یک درخواست روی اولین میزبانی که جواب HTTP داد (خطای شبکه = میزبان بعدی؛ هر جواب HTTP، حتی ۴۰۹، همان جواب است)
+     */
+    fun call(hosts: List<String>, method: String, path: String, body: JSONObject? = null): Reply {
+        if (hosts.isEmpty()) throw PanelError(PanelError.Kind.NO_HOSTS)
+        var last: Exception? = null
+        var lastReply: Reply? = null
+        for (h in hosts) {
+            try {
+                val c = opener(h.trimEnd('/') + path)
+                try {
+                    c.requestMethod = method
+                    c.connectTimeout = 10_000
+                    c.readTimeout = 15_000
+                    c.useCaches = false
+                    c.setRequestProperty("User-Agent", "KankiVPN-Android")
+                    c.setRequestProperty("Accept", "application/json")
+                    if (body != null) {
+                        val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                        c.doOutput = true
+                        c.setRequestProperty("Content-Type", "application/json")
+                        c.setFixedLengthStreamingMode(bytes.size)
+                        c.outputStream.use { it.write(bytes) }
+                    }
+                    val st = c.responseCode
+                    val stream = if (st in 200..299) c.inputStream else c.errorStream
+                    val text = stream?.use { read(it) } ?: ""
+                    val json = runCatching { JSONObject(text) }.getOrNull()
+                    // میزبانی که این API را ندارد (دامنه‌ی اشتراک یا واسط ایران با پنل قدیمی: ۴۰۴، صفحه‌ی غیر JSON، ۵۰۲…)
+                    // جواب نهایی نیست: میزبان بعدی امتحان می‌شود
+                    if (json == null || st in NOT_HERE) { lastReply = Reply(st, json ?: JSONObject()); continue }
+                    return Reply(st, json)
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        lastReply?.let { return it }
+        throw PanelError.of(last ?: IOException("no host answered"))
+    }
+
+    /** جواب‌هایی که یعنی «این API روی این میزبان نیست / واسط جواب نداد» (۴۰۹ و ۴۰۳ و ۴۰۰ جواب واقعی پنل‌اند) */
+    private val NOT_HERE = setOf(404, 405, 421, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526)
+
+    private fun read(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > MAX_BODY) throw PanelError(PanelError.Kind.PARSE)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    fun catalog(hosts: List<String>): Catalog {
+        val r = call(hosts, "GET", "/api/app/catalog")
+        if (r.status != 200) throw PanelError(PanelError.Kind.HTTP)
+        return parseCatalog(r.json)
+    }
+
+    fun parseCatalog(j: JSONObject): Catalog {
+        val list = j.optJSONArray("plans") ?: JSONArray()
+        val plans = (0 until list.length()).mapNotNull { i ->
+            val p = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = p.optLong("id", 0)
+            val toman = p.optLong("toman", 0)
+            if (id <= 0 || toman <= 0) return@mapNotNull null
+            Plan(id, p.optString("name").take(80), p.optDouble("gb", 0.0), p.optInt("days", 0), p.optInt("users", 1).coerceAtLeast(1), toman, p.optString("badge").take(24))
+        }.take(4)
+        val bot = j.optString("bot_username").takeIf { b -> b.length in 5..32 && b.all { it.isLetterOrDigit() || it == '_' } } ?: ""
+        return Catalog(bot, j.optBoolean("ton_enabled"), j.optBoolean("toman_enabled"), plans, j.optString("apk_url").takeIf { it.startsWith("https://") } ?: "",
+            j.optJSONObject("trial")?.optBoolean("on", true) ?: true)
+    }
+
+    fun trial(hosts: List<String>, deviceId: String): Trial {
+        val r = call(hosts, "POST", "/api/app/trial", JSONObject().put("device_id", deviceId))
+        return when (r.status) {
+            200 -> r.json.optString("activation_code").takeIf { PanelLink.parse(it) is PanelLink.Input.Code }?.let { Trial.Ok(it) } ?: Trial.Failed("bad answer")
+            409 -> Trial.AlreadyClaimed
+            403 -> Trial.Off
+            else -> Trial.Failed("HTTP ${r.status}")
+        }
+    }
+
+    /** سفارش TON: code = تمدید همین اشتراک، null = اشتراک تازه */
+    fun tonOrder(hosts: List<String>, planId: Long, code: String?, discount: String?): TonOrder {
+        val b = JSONObject().put("plan_id", planId)
+        if (code != null) b.put("activation_code", code) else b.put("new_account", true)
+        discount?.trim()?.takeIf { it.isNotEmpty() }?.let { b.put("discount_code", it) }
+        val r = call(hosts, "POST", "/api/app/orders", b)
+        if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })
+        val j = r.json
+        val id = j.optString("order_id").takeIf { s -> s.length == 24 && s.all { it.isLetterOrDigit() } } ?: throw OrderError("bad answer")
+        val wallet = j.optString("wallet_address").takeIf { s -> s.length in 48..80 && s.all { it.isLetterOrDigit() || it in "-_:" } } ?: throw OrderError("bad answer")
+        val nano = j.optString("ton_nano").takeIf { s -> s.isNotEmpty() && s.length <= 24 && s.all { it.isDigit() } } ?: throw OrderError("bad answer")
+        val memo = j.optString("memo").takeIf { s -> s.length in 6..40 && s.all { it.isLetterOrDigit() || it == '-' } } ?: throw OrderError("bad answer")
+        val uri = "ton://transfer/$wallet?amount=$nano&text=$memo"
+        return TonOrder(id, j.optString("ton_amount").takeIf { s -> s.all { it.isDigit() || it == '.' } && s.isNotEmpty() } ?: nano, nano, wallet, memo, uri)
+    }
+
+    class OrderError(val code: String) : IOException(code)
+
+    /** خواندن وضعیت (هیچ‌وقت چیزی را عوض نمی‌کند) */
+    fun status(hosts: List<String>, orderId: String): Status {
+        val r = call(hosts, "GET", "/api/app/orders/$orderId/status")
+        if (r.status != 200) throw OrderError("HTTP ${r.status}")
+        val code = r.json.optString("activation_code").takeIf { PanelLink.parse(it) is PanelLink.Input.Code }
+        return Status(r.json.optString("status"), code)
+    }
+
+    /** خرید تومانی از راه ربات: لینک t.me/<bot>?start=pay_<توکن یک‌بارمصرف> */
+    fun tomanIntent(hosts: List<String>, planId: Long, code: String?): String {
+        val b = JSONObject().put("plan_id", planId)
+        if (code != null) b.put("activation_code", code)
+        val r = call(hosts, "POST", "/api/app/toman-intent", b)
+        if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })
+        return r.json.optString("bot_deep_link").takeIf { validBotLink(it) } ?: throw OrderError("bad answer")
+    }
+
+    /** فقط t.me با شروع pay_ و توکن کوتاه (هیچ لینک دیگری باز نمی‌شود) */
+    fun validBotLink(l: String): Boolean = Regex("^https://t\\.me/[A-Za-z0-9_]{5,32}\\?start=pay_[A-Za-z0-9]{22}$").matches(l)
+}
+
+/** بازگشت از ربات به برنامه: kankivpn://activated?code=<کد فعال‌سازی> */
+object ReturnLink {
+    /** کد فعال‌سازی داخل لینک بازگشت، اگر لینک واقعاً همین شکل است */
+    fun codeOf(uri: android.net.Uri?): String? {
+        if (uri == null || uri.scheme != "kankivpn" || uri.host != "activated") return null
+        val c = runCatching { uri.getQueryParameter("code") }.getOrNull()?.trim() ?: return null
+        return c.takeIf { it.length <= 64 && PanelLink.parse(it) is PanelLink.Input.Code }
+    }
+
+    /** لینکی که برنامه را باز کرد و هنوز پردازش نشده */
+    var pending by mutableStateOf<String?>(null)
+}
