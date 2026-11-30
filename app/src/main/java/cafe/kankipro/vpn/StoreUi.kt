@@ -279,8 +279,12 @@ fun ServerPickerSheet(state: AppState) {
                 Spacer(Modifier.width(D.S3))
                 Column(Modifier.weight(1f)) {
                     T(state.placeName(n), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-                    T(listOfNotNull(protoTitle(p), state.xrayKind(n, p), state.routeLabel(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
+                    T(listOfNotNull(protoTitle(p), state.xrayKind(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
                 }
+                // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر
+                val tun = state.cfgSide(n, p) == "tunnel"
+                SideTag(if (tun) "تانل" else "مستقیم", if (tun) K.Gold2 else K.Gold)
+                Spacer(Modifier.width(D.S2))
                 if (ping != null && ping > 0) T(faDigits(ping.toString()) + " ms", size = 12.sp, color = K.Sub, maxLines = 1)
                 else if (ping != null && ping < 0) T("—", size = 12.sp, color = K.Sub)
             }

@@ -81,7 +81,7 @@ data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, v
 }
 
 /** سروری که الان به آن وصل است (کارت زیر دکمه‌ی اتصال) */
-data class ServerChipUi(val flag: String, val country: String, val city: String?, val proto: String)
+data class ServerChipUi(val flag: String, val country: String, val city: String?, val proto: String, val tunnel: Boolean? = null)
 
 /** همه‌ی چیزهایی که صفحه‌ی اتصال نشان می‌دهد */
 data class HomeUi(
@@ -117,8 +117,10 @@ data class HomeUi(
     val server: ServerChipUi? = null,
     /** پروتکل فعال برای کارت «سرور انتخابی» (Sweden · Xray) */
     val cardProto: String? = null,
-    /** راه سرور انتخابی پیش از اتصال («VLESS · تانل»، «مستقیم») */
+    /** نوع لینک Xray سرور انتخابی پیش از اتصال («VLESS») */
     val cardRoute: String? = null,
+    /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
+    val cardTunnel: Boolean? = null,
     /** پیام «اشتراک شما DNS ندارد»: هر عدد تازه یک بار ۳ ثانیه دیده می‌شود */
     val dnsNotice: Int = 0,
 )
@@ -427,6 +429,7 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                         listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
                         if (ui.vstate == VState.CONNECTING) "در حال اتصال" else "آماده", K.Gold, selected = false,
                         onClick = act.openPicker.takeIf { ui.cardProto != null && ui.vstate != VState.CONNECTING },
+                        tunnel = ui.cardTunnel,
                     )
                     if (!ui.hasAccount) {
                         if (ui.loading) Spinner(28.dp) else GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
@@ -777,12 +780,12 @@ private fun elapsed(s: Long?): String {
 /** کارت سرور وصل‌شده: پرچم، کشور و شهر، پروتکل و «اتصال پایدار» */
 @Composable
 private fun ConnectedCard(s: ServerChipUi, c: Color, onClick: () -> Unit) {
-    StripCard(s.flag, s.country + " · " + protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick)
+    StripCard(s.flag, s.country + " · " + protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick, tunnel = s.tunnel)
 }
 
 /** کارت باریک سرور زیر دکمه‌ی اتصال: پرچم گرد، کشور، یک خط توضیح و یک برچسب وضعیت با نقطه‌ی نورانی */
 @Composable
-private fun StripCard(flag: String, country: String, sub: String, pill: String, c: Color, selected: Boolean, onClick: (() -> Unit)? = null) {
+private fun StripCard(flag: String, country: String, sub: String, pill: String, c: Color, selected: Boolean, onClick: (() -> Unit)? = null, tunnel: Boolean? = null) {
     val shape = RoundedCornerShape(D.RL)
     Row(
         Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow + 4.dp).goldGlass(shape, selected = selected, tint = c)
@@ -797,8 +800,12 @@ private fun StripCard(flag: String, country: String, sub: String, pill: String, 
         ) { T(flag, size = 19.sp, weight = FontWeight.Normal) }
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
-            T(country, size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1)
-            AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            T(country, size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر («مستقیم» / «تانل»)، کنار شهر یا نوع لینک
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (tunnel != null) { SideTag(if (tunnel) "تانل" else "مستقیم", if (tunnel) K.Gold2 else K.Gold); Spacer(Modifier.width(6.dp)) }
+                AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            }
         }
         val sh = RoundedCornerShape(50)
         Row(

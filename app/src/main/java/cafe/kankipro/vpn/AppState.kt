@@ -443,10 +443,6 @@ class AppState private constructor(context: Context) {
         else -> tunnelTag(id)
     }
 
-    /** برچسب راه یک کانفیگ برای کارت و فهرست سرورها: «تانل» / «مستقیم» (یا اسم تانلی که پنل داده)، هیچ‌وقت خالی */
-    fun routeLabel(id: String, p: String): String =
-        cfgTag(id, p) ?: if (cfgSide(id, p) == "tunnel") tr("تانل") else tr("مستقیم")
-
     /** نوع یک لینک Xray («VLESS XHTTP»، «Trojan») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
     fun xrayKind(id: String, p: String): String? {
         if (p != "xray") return null
@@ -858,10 +854,13 @@ class AppState private constructor(context: Context) {
      */
     @Volatile private var holdConnecting = false
 
+    /** «هوشمند»: مهلت دست دادن هر کاندیدا (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه‌ی اتصال دستی برای این‌جا زیاد است) */
+    private val SMART_HANDSHAKE_MS = 6000L
+
     /**
      * «هوشمند» در چهار مرحله (SmartStages): Xray (ضد فیلتر)، Amnezia، Hysteria2، WireGuard. در هر مرحله همه‌ی کاندیداها
-     * هم‌زمان با یک دست دادن واقعی (حداکثر ۱ ثانیه) سنجیده می‌شوند؛ سریع‌ترین سالم برنده است و سنجش بقیه‌ی همان مرحله همان
-     * لحظه لغو می‌شود. برنده وصل می‌شود و یک دانلود کوچک از داخل تونل باید رد شود؛ وگرنه مرحله‌ی بعد. KANKI MIX هرگز.
+     * هم‌زمان (حداکثر ۱ ثانیه) سنجیده می‌شوند؛ اولین با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود و بقیه لغو. وصل یعنی جواب واقعی
+     * از داخل تونل در ۶ ثانیه؛ وگرنه کاندیدای خوب بعدی همان مرحله، بعد مرحله‌ی بعد. KANKI MIX هرگز.
      */
     private suspend fun runSmart() {
         pickMode(KMode.SMART)
@@ -881,14 +880,9 @@ class AppState private constructor(context: Context) {
             smartTotal = stages.size
             smartDone = 0
             if (stages.isEmpty()) { error = "هیچ سروری برای اتصال هوشمند پیدا نشد."; return }
-            for ((i, st) in stages.withIndex()) {
-                if (!wantTry) return
-                val (stage, list) = st
-                smartStatus = trf("سنجش %s…", when (stage) { "xray" -> "Xray"; "amnezia" -> "Amnezia"; "hysteria2" -> "Hysteria2"; else -> "WireGuard" })
-                val won = SmartStages.race(list) { (n, p) -> probe(n, p, store = false) }
-                smartDone = i + 1
-                if (!wantTry) return
-                val (c, ping) = won ?: continue
+            // یک کاندیدا: وصل با مهلت کوتاه دست دادن (۶ ثانیه)؛ «وصل» یعنی جواب واقعی از داخل تونل آمده
+            suspend fun tryOne(c: Pair<String, String>, ping: Long): Boolean {
+                if (!wantTry) return false
                 pings["${c.first}/${c.second}"] = ping
                 val title = "${placeName(c.first)} · ${protoTitle(c.second)}"
                 smartRows.clear()
@@ -897,16 +891,28 @@ class AppState private constructor(context: Context) {
                 smartStatus = trf("اتصال به %s…", title)
                 node = c.first
                 selectProto(c.second)
-                connect(quiet = i < stages.size - 1, chained = true)
-                if (vstate == VState.ON && i < stages.size - 1 && !quickThroughput()) {
-                    smartStatus = trf("%s داده نبرد؛ گزینه‌ی بعدی…", title)
-                    withContext(kotlinx.coroutines.NonCancellable) { VpnEngine.down(ctx) }
-                    vstate = VState.CONNECTING
-                    wantTry = true
-                    continue
-                }
-                if (vstate == VState.ON) { smartStatus = trf("وصل شد: %s", title); return }
+                connect(quiet = true, chained = true, handshakeMs = SMART_HANDSHAKE_MS)
+                if (vstate == VState.ON) { smartStatus = trf("وصل شد: %s", title); return true }
+                vstate = VState.CONNECTING
+                wantTry = true
+                return false
             }
+            // به ترتیب Xray، Amnezia، Hysteria2، WireGuard: اولین سرور با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود؛ اگر مرحله‌ای
+            // جواب خوب نداشت یا وصل نشد، مرحله‌ی بعد. اگر هیچ‌جا پینگ خوب نبود، سریع‌ترین جواب کل سنجش.
+            var fallback: Pair<Pair<String, String>, Long>? = null
+            for ((i, st) in stages.withIndex()) {
+                if (!wantTry) return
+                val (stage, list) = st
+                smartStatus = trf("سنجش %s…", when (stage) { "xray" -> "Xray"; "amnezia" -> "Amnezia"; "hysteria2" -> "Hysteria2"; else -> "WireGuard" })
+                val res = SmartStages.scan(list) { (n, p) -> probe(n, p, store = false) }
+                smartDone = i + 1
+                if (!wantTry) return
+                res.forEach { (c, ms) -> pings["${c.first}/${c.second}"] = ms }
+                val good = res.filter { it.second <= SmartStages.GOOD_PING }
+                res.firstOrNull { it.second > SmartStages.GOOD_PING }?.let { b -> val f = fallback; if (f == null || b.second < f.second) fallback = b }
+                for ((c, ms) in good.take(2)) if (tryOne(c, ms)) return
+            }
+            fallback?.let { (c, ms) -> if (tryOne(c, ms)) return }
             if (wantTry && vstate != VState.ON) error = "هیچ سروری جواب نداد. اینترنت را بررسی کنید."
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1578,7 +1584,7 @@ class AppState private constructor(context: Context) {
      * به سرور و پروتکل فعلی (node، proto) وصل می‌شود. هیچ‌وقت خودش سرور یا پروتکل را عوض نمی‌کند.
      * chained: بخشی از یک زنجیره‌ی امتحان است (لغو کاربر برای کل زنجیره معتبر می‌ماند).
      */
-    suspend fun connect(quiet: Boolean = false, chained: Boolean = false) {
+    suspend fun connect(quiet: Boolean = false, chained: Boolean = false, handshakeMs: Long = 12000) {
         if (!chained) wantTry = true
         if (!wantTry) return
         val a = account ?: return
@@ -1609,7 +1615,7 @@ class AppState private constructor(context: Context) {
                 cfg
             }
             // تا وقتی واقعاً از داخل تونل جواب نیاید، «متصل» نشان داده نمی‌شود
-            val ok = withContext(Dispatchers.IO) { awaitHandshake() }
+            val ok = withContext(Dispatchers.IO) { awaitHandshake(handshakeMs) }
             if (!ok) throw IllegalStateException("no handshake: server did not answer (filtered or down)")
             // کاربر وسط اتصال «قطع» زد
             if (!wantTry) throw IllegalStateException("cancelled")

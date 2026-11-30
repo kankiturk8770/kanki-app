@@ -93,20 +93,26 @@ class UpgradeTest {
     }
 
     @Test
-    fun a_stage_takes_the_fastest_healthy_server_and_cancels_the_rest() = runBlocking {
+    fun a_stage_connects_the_first_good_server_at_once_and_cancels_the_rest() = runBlocking {
         val slowCancelled = AtomicBoolean(false)
-        val won = SmartStages.race(listOf("slow", "fast", "dead")) { s ->
+        val t0 = System.currentTimeMillis()
+        val res = SmartStages.scan(listOf("slow", "fast", "dead", "far")) { s ->
             when (s) {
-                "fast" -> { delay(40); 40L }
+                "fast" -> { delay(40); 90L }
                 "dead" -> { delay(20); null }
-                else -> try { delay(900); 900L } catch (e: CancellationException) { slowCancelled.set(true); throw e }
+                "far" -> { delay(10); 450L }
+                else -> try { delay(900); 60L } catch (e: CancellationException) { slowCancelled.set(true); throw e }
             }
         }
-        assertEquals("fast" to 40L, won)
-        assertTrue("the slower probe is cancelled at once", slowCancelled.get())
-        // nobody healthy within the 1 s handshake window: nothing
-        assertNull(SmartStages.race(listOf("a", "b"), timeoutMs = 100) { delay(500); 1L })
-        assertNull(SmartStages.race(listOf("a")) { -1L })
+        // the first good answer (≤ 300 ms) wins at once; what came before it stays behind it; the rest is cancelled
+        assertEquals(listOf("fast" to 90L, "far" to 450L), res)
+        assertTrue("no waiting for the slow probe", System.currentTimeMillis() - t0 < 600)
+        assertTrue(slowCancelled.get())
+        // only bad pings: every answer, fastest first, after the window
+        assertEquals(listOf("b" to 400L, "a" to 500L), SmartStages.scan(listOf("a", "b")) { s -> if (s == "a") 500L else 400L })
+        // nobody within the 1 s handshake window: nothing
+        assertTrue(SmartStages.scan(listOf("a", "b"), timeoutMs = 100) { delay(500); 1L }.isEmpty())
+        assertTrue(SmartStages.scan(listOf("a")) { -1L }.isEmpty())
     }
 
     @Test

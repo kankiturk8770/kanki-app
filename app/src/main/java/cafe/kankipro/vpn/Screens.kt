@@ -422,10 +422,12 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             val iso = state.isoOfNode(n)
             // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
             ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n),
-                listOfNotNull(state.placeCity(n), state.xrayKind(n, state.proto), state.routeLabel(n, state.proto)).joinToString(" · "), state.proto)
+                listOfNotNull(state.placeCity(n), state.xrayKind(n, state.proto)).joinToString(" · ").ifBlank { null }, state.proto,
+                tunnel = state.cfgSide(n, state.proto) == "tunnel")
         } else null,
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
-        cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> listOfNotNull(state.xrayKind(n, shownProto), state.routeLabel(n, shownProto)).joinToString(" · ") },
+        cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.xrayKind(n, shownProto) },
+        cardTunnel = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.cfgSide(n, shownProto) == "tunnel" },
         dnsNotice = state.dnsNotice,
     )
 
