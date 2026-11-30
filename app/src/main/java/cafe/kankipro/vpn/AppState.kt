@@ -2081,7 +2081,9 @@ class AppState private constructor(context: Context) {
     var tonOrder by mutableStateOf<AppApi.TonOrder?>(null)
     var tonWalletMissing by mutableStateOf(false)
     var trialBusy by mutableStateOf(false)
-    private var pollJob: kotlinx.coroutines.Job? = null
+    private var payWatch: PayWatch? = null
+    /** «بررسی وضعیت پرداخت» در حال خواندن */
+    var payChecking by mutableStateOf(false)
 
     /** فروشگاه از صفحه‌ی ورود (اشتراک تازه)، اطلاعات حساب «تمدید سرویس» یا آیکون فروشگاه خانه */
     fun openStore(renew: Boolean) {
@@ -2142,26 +2144,47 @@ class AppState private constructor(context: Context) {
         else -> "درخواست انجام نشد؛ دوباره امتحان کنید."
     }
 
-    /** خواندن وضعیت هر ۳ ثانیه (حداکثر ۳۰ دقیقه). فقط «paid» از پنل اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند */
+    /**
+     * خواندن وضعیت هر ۳ ثانیه (حداکثر ۳۰ دقیقه) و فوری با برگشتن از Tonkeeper یا دکمه‌ی «بررسی وضعیت پرداخت». فقط «paid» از پنل
+     * اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند
+     */
     private fun pollOrder(orderId: String, renewing: String?) {
-        pollJob?.cancel()
-        pollJob = bg.launch {
-            val end = System.currentTimeMillis() + 30 * 60_000L
-            while (System.currentTimeMillis() < end) {
-                kotlinx.coroutines.delay(3000)
-                val st = runCatching { withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId) } }.getOrNull() ?: continue
-                when (st.status) {
-                    "paid" -> {
-                        tonOrder = null
-                        storeOpen = false
-                        toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
-                        if (renewing != null && renewing == code) refresh() else st.code?.let { login(it) }
-                        return@launch
-                    }
-                    "expired" -> { tonOrder = null; storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."; return@launch }
-                }
+        payWatch?.cancel()
+        payWatch = PayWatch(bg, fetch = { woken ->
+            val manual = woken && payChecking
+            val st = try {
+                withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (manual) storeMsg = PanelError.of(e).persian
+                null
+            } finally {
+                if (manual) payChecking = false
             }
-        }
+            if (manual && st != null && st.status == "pending") toast = tr("پرداخت هنوز روی شبکه دیده نشده؛ چند ثانیه بعد دوباره بررسی می‌شود.")
+            st
+        }, onFinal = { st ->
+            tonOrder = null
+            when (st.status) {
+                "paid" -> {
+                    storeOpen = false
+                    toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
+                    if (renewing != null && renewing == code) refresh() else st.code?.let { login(it) }
+                }
+                else -> storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."
+            }
+        })
+    }
+
+    /** برگشتن به برنامه (onResume): اگر سفارش TON باز است، همین حالا وضعیتش خوانده می‌شود */
+    fun onAppResume() {
+        if (tonOrder != null) payWatch?.wake()
+    }
+
+    /** دکمه‌ی «بررسی وضعیت پرداخت» (لمس‌های پشت‌سرهم یکی حساب می‌شوند) */
+    fun checkPayment() {
+        if (payWatch?.manual() == true) { payChecking = true; storeMsg = null }
     }
 
     /** خرید تومانی: توکن یک‌بارمصرف از پنل و باز کردن ربات تلگرام روی صفحه‌ی پرداخت همان پلن */
@@ -2207,7 +2230,7 @@ class AppState private constructor(context: Context) {
 
     /** بازگشت از ربات بعد از تأیید پرداخت (kankivpn://activated?code=…): همین اشتراک تازه می‌شود، یا کد تازه وارد می‌شود */
     suspend fun ingestReturn(c: String) {
-        pollJob?.cancel()
+        payWatch?.cancel()
         storeOpen = false
         if (loggedIn && c == code) refresh() else login(c)
     }

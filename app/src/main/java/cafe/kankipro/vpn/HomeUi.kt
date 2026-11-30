@@ -173,7 +173,7 @@ fun AppHeader(onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = 
         Spacer(Modifier.width(D.S2))
         BrandTitle(15.sp)
         Spacer(Modifier.weight(1f))
-        Box(Modifier.semantics { contentDescription = tr("فروشگاه") }) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
+        Box(Modifier.semantics { contentDescription = tr("فروشگاه") }.guideTarget("store")) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
         Spacer(Modifier.width(D.S3))
         Box(Modifier.guideTarget("robot")) { HeaderIcon(K.Gold, onRobot) { robotHeadIcon(it) } }
         Spacer(Modifier.width(D.S3))
@@ -423,15 +423,15 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     // کارت سرور: وصل = سرور واقعی با «اتصال پایدار»؛ قطع = سرور انتخابی روی نقشه با «آماده»
                     val pick = ui.pins.firstOrNull { it.selected }
                     // کارت «سرور انتخابی»: کشور · پروتکل فعال؛ لمس = فهرست کشورهایی که همین پروتکل را دارند
-                    if (on && ui.server != null) ConnectedCard(ui.server, mc, act.openPicker)
-                    else if (ui.hasAccount && pick != null && ui.mode != KMode.DNS) StripCard(
+                    if (on && ui.server != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) { ConnectedCard(ui.server, mc, act.openPicker) }
+                    else if (ui.hasAccount && pick != null && ui.mode != KMode.DNS) Box(Modifier.fillMaxWidth().guideTarget("server_card")) { StripCard(
                         flagEmoji(pick.iso) ?: "🌐",
-                        listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { protoTitle(it) }).joinToString(" · "),
+                        listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { if (ui.cardTunnel != null) protoLabel(it) else protoTitle(it) }).joinToString(" · "),
                         listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
                         if (ui.vstate == VState.CONNECTING) "در حال اتصال" else "آماده", K.Gold, selected = false,
                         onClick = act.openPicker.takeIf { ui.cardProto != null && ui.vstate != VState.CONNECTING },
                         tunnel = ui.cardTunnel,
-                    )
+                    ) }
                     if (!ui.hasAccount) {
                         if (ui.loading) Spinner(28.dp) else GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
                     } else {
@@ -784,7 +784,7 @@ private fun elapsed(s: Long?): String {
 /** کارت سرور وصل‌شده: پرچم، کشور و شهر، پروتکل و «اتصال پایدار» */
 @Composable
 private fun ConnectedCard(s: ServerChipUi, c: Color, onClick: () -> Unit) {
-    StripCard(s.flag, s.country + " · " + protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick, tunnel = s.tunnel)
+    StripCard(s.flag, s.country + " · " + if (s.tunnel != null) protoLabel(s.proto) else protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick, tunnel = s.tunnel)
 }
 
 /** کارت باریک سرور زیر دکمه‌ی اتصال: پرچم گرد، کشور، یک خط توضیح و یک برچسب وضعیت با نقطه‌ی نورانی */

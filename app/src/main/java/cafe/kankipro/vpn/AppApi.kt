@@ -19,7 +19,17 @@ object AppApi {
 
     data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean)
 
-    data class TonOrder(val orderId: String, val tonAmount: String, val tonNano: String, val wallet: String, val memo: String, val uri: String)
+    data class TonOrder(
+        val orderId: String, val tonAmount: String, val tonNano: String, val wallet: String, val memo: String, val uri: String,
+        /** نرخ‌هایی که پنل همین سفارش را با آن‌ها قیمت داده (فقط برای نمایش؛ هیچ‌وقت در برنامه حساب نمی‌شوند). null = پنل نفرستاد */
+        val rates: OrderRates? = null,
+    )
+
+    /** amount_toman، usd_amount، usd_toman_rate و ton_usd_rate پاسخ سفارش؛ هر کدام که نیامد یا نامعتبر بود null */
+    data class OrderRates(val amountToman: Long?, val usdAmount: Double?, val usdTomanRate: Long?, val tonUsdRate: Double?) {
+        /** خط نرخ‌ها فقط وقتی هر دو نرخ آمده‌اند */
+        val hasRateLine get() = usdTomanRate != null && tonUsdRate != null
+    }
 
     sealed class Trial {
         data class Ok(val code: String) : Trial()
@@ -142,7 +152,18 @@ object AppApi {
         val nano = j.optString("ton_nano").takeIf { s -> s.isNotEmpty() && s.length <= 24 && s.all { it.isDigit() } } ?: throw OrderError("bad answer")
         val memo = j.optString("memo").takeIf { s -> s.length in 6..40 && s.all { it.isLetterOrDigit() || it == '-' } } ?: throw OrderError("bad answer")
         val uri = "ton://transfer/$wallet?amount=$nano&text=$memo"
-        return TonOrder(id, j.optString("ton_amount").takeIf { s -> s.all { it.isDigit() || it == '.' } && s.isNotEmpty() } ?: nano, nano, wallet, memo, uri)
+        return TonOrder(id, j.optString("ton_amount").takeIf { s -> s.all { it.isDigit() || it == '.' } && s.isNotEmpty() } ?: nano, nano, wallet, memo, uri, orderRates(j))
+    }
+
+    /** نرخ‌های سفارش از پاسخ پنل: فقط عدد مثبت و در بازه‌ی معقول؛ رشته، منفی، NaN یا عدد بزرگ = null (آن بخش پنهان می‌شود) */
+    fun orderRates(j: JSONObject): OrderRates? {
+        fun num(k: String, max: Double): Double? {
+            val v = j.opt(k) as? Number ?: return null
+            return v.toDouble().takeIf { it.isFinite() && it > 0.0 && it <= max }
+        }
+        fun whole(k: String, max: Double): Long? = num(k, max)?.takeIf { it % 1.0 == 0.0 }?.toLong()
+        val r = OrderRates(whole("amount_toman", 1e12), num("usd_amount", 1e7), whole("usd_toman_rate", 1e8), num("ton_usd_rate", 1e5))
+        return r.takeIf { it.amountToman != null || it.usdAmount != null || it.usdTomanRate != null || it.tonUsdRate != null }
     }
 
     class OrderError(val code: String) : IOException(code)

@@ -155,12 +155,20 @@ class UpgradeTest {
     fun english_dates_and_times_have_no_persian() {
         LangState.lang = "en"
         val at = java.time.ZonedDateTime.of(2026, 11, 30, 14, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        assertEquals("30 Nov 2026, 14:05", PanelTime.dateShown(at))
+        assertEquals("30 Nov 2026 · 14:05", PanelTime.dateShown(at))
         val left = PanelTime.remainingShown(System.currentTimeMillis() + 3 * 86_400_000L + 4 * 3_600_000L + 60_000L)
         assertEquals("3 days 4 h", left)
         assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("خرید تومانی از طریق ربات تلگرام") + tr("دریافت تست رایگان")))
         LangState.lang = "fa"
-        assertTrue(PanelTime.dateShown(at).contains("آذر"))
+        // شمسی با رقم لاتین و بی ویرگول فارسی (دیگر «18:31 ,1405 ۹ دی» در متن راست‌به‌چپ نمی‌شود)
+        assertEquals("1405/09/09 · 14:05", PanelTime.dateShown(at))
+        val dey = java.time.ZonedDateTime.of(2026, 12, 30, 18, 31, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals("1405/10/09 · 18:31", PanelTime.dateShown(dey))
+        // برچسب پروتکل کنار برچسب راه: بی پسوند مستقیم / تانل
+        assertEquals(listOf("Amnezia", "Amnezia", "WireGuard", "Xray", "Hysteria2", "KANKI MIX"),
+            listOf("amneziawg", "amneziawg-direct", "wireguard", "xray", "hysteria2", "kankimix").map { protoLabel(it) })
+        assertEquals("Trojan", protoLabel("Trojan (تانل)"))
+        assertEquals("VLESS", protoLabel("VLESS · Direct"))
     }
 
     /** ۱.۴۶: سروری که گوشی نمی‌تواند رویش ثبت شود (سرور هر آدرس ناشناس را رد می‌کند) هیچ‌وقت به موتور داده نمی‌شود */

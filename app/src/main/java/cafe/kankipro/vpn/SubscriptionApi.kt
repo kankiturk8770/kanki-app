@@ -610,20 +610,22 @@ object PanelTime {
         }
     }
 
-    /** تاریخ انقضا برای نمایش: فارسی تقویم شمسی، انگلیسی تقویم میلادی («30 Nov 2026, 14:05»)؛ هیچ ماه فارسی در حالت انگلیسی */
+    /**
+     * تاریخ انقضا برای نمایش، فقط رقم لاتین و چپ‌به‌راست (بی ویرگول فارسی که در متن راست‌به‌چپ جابه‌جا می‌شد):
+     * فارسی تقویم شمسی «1405/10/09 · 18:31»، انگلیسی تقویم میلادی «30 Nov 2026 · 14:05»
+     */
     fun dateShown(at: Long?): String {
         if (at == null) return "—"
         if (!LangState.en) return jalali(at)
         val z = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
-        return java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH).format(z)
+        return java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", java.util.Locale.ENGLISH).format(z)
     }
 
-    private val months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
-
+    /** «1405/10/09 · 18:31» */
     fun jalali(at: Long): String {
         val z = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
         val (jy, jm, jd) = toJalali(z.year, z.monthValue, z.dayOfMonth)
-        return "$jd ${months[jm - 1]} $jy، " + String.format(java.util.Locale.US, "%02d:%02d", z.hour, z.minute)
+        return String.format(java.util.Locale.US, "%04d/%02d/%02d · %02d:%02d", jy, jm, jd, z.hour, z.minute)
     }
 
     private fun toJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {

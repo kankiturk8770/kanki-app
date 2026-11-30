@@ -44,6 +44,13 @@ class StoreFlowTest {
         fun stop() = sock.close()
     }
 
+    /**
+     * kanki-panel's exact `POST /api/app/orders` answer (appapi.rs `order_create`) for 185,000 toman at its cached
+     * 98,765.4 toman/USD and 3.45678 USD/TON: ceil(185000 / 341410.6, 0.001 TON) = 0.542 TON; the rates rounded for showing
+     */
+    private val ORDER = """{"order_id":"AbCdEfGhIjKlMnOpQrStUvWx","ton_amount":"0.542","ton_nano":"542000000","wallet_address":"UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI",""" +
+        """"memo":"KANKI-APP-ABCDEFGH12","tonkeeper_uri":"ton://x","toman":185000,"expires_at":1,"amount_toman":185000,"usd_amount":1.87,"usd_toman_rate":98765,"ton_usd_rate":3.457}"""
+
     private lateinit var subDomain: Mini
     private lateinit var panel: Mini
     private val seen = CopyOnWriteArrayList<String>()
@@ -63,7 +70,7 @@ class StoreFlowTest {
                     val j = JSONObject(body)
                     if (j.optString("discount_code") == "bad") 400 to """{"error":"invalid_discount_code"}"""
                     else if (j.getLong("plan_id") != 12L || !(j.optBoolean("new_account") xor j.has("activation_code"))) 400 to """{"error":"invalid_body"}"""
-                    else 200 to """{"order_id":"AbCdEfGhIjKlMnOpQrStUvWx","ton_amount":"0.925","ton_nano":"925000000","wallet_address":"UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI","memo":"KANKI-APP-ABCDEFGH12","tonkeeper_uri":"ton://x"}"""
+                    else 200 to """$ORDER"""
                 }
                 path.startsWith("/api/app/orders/") && path.endsWith("/status") ->
                     200 to (if (paid) """{"status":"paid","activation_code":"$code"}""" else """{"status":"pending"}""")
@@ -93,7 +100,17 @@ class StoreFlowTest {
         assertEquals(AppApi.Trial.AlreadyClaimed, AppApi.trial(hosts(), "used-device-000000000000"))
 
         val o = AppApi.tonOrder(hosts(), 12, null, "")
-        assertEquals("ton://transfer/UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI?amount=925000000&text=KANKI-APP-ABCDEFGH12", o.uri)
+        assertEquals("ton://transfer/UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI?amount=542000000&text=KANKI-APP-ABCDEFGH12", o.uri)
+        // the panel's own rates, shown as sent (nothing computed here) and consistent with the nanoTON it asked for
+        assertEquals(AppApi.OrderRates(185_000, 1.87, 98_765, 3.457), o.rates)
+        val r = o.rates!!
+        assertEquals(542_000_000L, o.tonNano.toLong())
+        assertTrue(kotlin.math.abs(o.tonAmount.toDouble() - r.usdAmount!! / r.tonUsdRate!!) < 0.002)
+        LangState.lang = "en"
+        assertEquals("USD 98,765 T · TON $3.457", rateLine(r))
+        assertEquals("1.87", usdText(r.usdAmount))
+        LangState.lang = "fa"
+        assertEquals("دلار \u2066۹۸,۷۶۵\u2069 ت · تون‌کوین \u2066$3.457\u2069", rateLine(r))
         assertEquals(AppApi.Status("pending", null), AppApi.status(hosts(), o.orderId))
         paid = true
         assertEquals(AppApi.Status("paid", code), AppApi.status(hosts(), o.orderId))
@@ -112,5 +129,26 @@ class StoreFlowTest {
         assertEquals(404, r.status)
         val e = runCatching { AppApi.catalog(listOf("https://127.0.0.1:${subDomain.port}")) }.exceptionOrNull()
         assertTrue(e is PanelError)
+    }
+
+    @Test
+    fun order_rates_are_only_what_the_panel_sent_and_a_bad_field_hides_its_part() {
+        // an older panel: no rate fields at all → no summary pill and no rate line
+        val none = AppApi.orderRates(JSONObject("""{"ton_amount":"0.5"}"""))
+        assertEquals(null, none)
+        assertEquals(null, rateLine(none))
+        // one rate missing → the line is hidden, the dollar pill stays
+        val half = AppApi.orderRates(JSONObject("""{"usd_amount":1.5,"usd_toman_rate":100000}"""))!!
+        assertEquals(1.5, half.usdAmount!!, 0.0)
+        assertEquals(null, rateLine(half))
+        // strings, negatives, zero, fractions where a whole number belongs, absurd sizes: each dropped on its own
+        val bad = AppApi.orderRates(JSONObject("""{"amount_toman":"185000","usd_amount":-1,"usd_toman_rate":98765.5,"ton_usd_rate":1e9}"""))
+        assertEquals(null, bad)
+        val mixed = AppApi.orderRates(JSONObject("""{"amount_toman":0,"usd_amount":2,"usd_toman_rate":100000,"ton_usd_rate":2}"""))!!
+        assertEquals(AppApi.OrderRates(null, 2.0, 100_000, 2.0), mixed)
+        LangState.lang = "en"
+        assertEquals("USD 100,000 T · TON $2.00", rateLine(mixed))
+        assertEquals("2.00", usdText(2.0))
+        LangState.lang = "fa"
     }
 }

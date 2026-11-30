@@ -160,7 +160,8 @@ fun StoreSheet(state: AppState) {
                     if (cat.tonEnabled) GoldButton("پرداخت با Tonkeeper", Modifier.fillMaxWidth(), loading = state.storeBusy) { state.payTon(sel, discount) }
                     else T("پرداخت با TON فعلاً فعال نیست.", size = 12.sp, color = K.Warn)
                 } else {
-                    TonWaiting(order, state.tonWalletMissing, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" }) {
+                    TonWaiting(order, state.tonWalletMissing, state.payChecking, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" },
+                        onCheck = { state.checkPayment() }) {
                         openUrl(ctx, order.uri)
                     }
                 }
@@ -203,31 +204,94 @@ private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick
     }
 }
 
+/** «1.27» (دو رقم اعشار، همیشه رقم لاتین) */
+fun usdText(v: Double): String = String.format(java.util.Locale.US, "%.2f", v)
+
+/** «3.457» / «2.00»: نرخ TON به دلار با دو تا سه رقم اعشار */
+fun tonUsdText(v: Double): String {
+    val s = String.format(java.util.Locale.US, "%.3f", v)
+    return if (s.endsWith("0")) s.dropLast(1) else s
+}
+
+/** LRI … PDI: عدد لاتین داخل جمله‌ی فارسی جابه‌جا نمی‌شود («$3.457» نه «3.457$») */
+private fun ltrIso(s: String) = "\u2066$s\u2069"
+
 /**
- * سفارش TON در انتظار تأیید روی شبکه. اگر Tonkeeper نصب نیست (یا باز نشد): QR همان پرداخت و کپی یک‌لمسی کیف پول، مبلغ دقیق
- * و کامنت (memo)؛ تأیید فقط از خود پنل می‌آید.
+ * خط کوچک نرخ‌ها، فقط از نرخ‌هایی که پنل برای همین سفارش فرستاد: «دلار ۹۸٬۷۶۵ ت · تون‌کوین $3.457» /
+ * «USD 98,765 T · TON $3.457». null اگر یکی از دو نرخ نیامده (خط پنهان می‌شود).
+ */
+fun rateLine(r: AppApi.OrderRates?): String? {
+    if (r == null || !r.hasRateLine) return null
+    val usd = String.format(java.util.Locale.US, "%,d", r.usdTomanRate ?: return null)
+    val ton = "$" + tonUsdText(r.tonUsdRate ?: return null)
+    return if (LangState.en) "USD $usd T · TON $ton" else "دلار ${ltrIso(faDigits(usd))} ت · تون‌کوین ${ltrIso(ton)}"
+}
+
+/** خلاصه‌ی فشرده‌ی مبلغ: «0.367 TON» با «(~ $1.27)» و زیرش خط نرخ‌ها (هر بخش که پنل نفرستاد پنهان) */
+@Composable
+private fun TonSummary(o: AppApi.TonOrder) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(K.Gold.copy(alpha = .07f)).border(1.dp, K.Gold.copy(alpha = .35f), shape)
+            .padding(horizontal = D.S3, vertical = D.S2),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(o.tonAmount + " TON", size = 20.sp, color = K.Text, weight = FontWeight.Black, font = Poppins, ltr = true, maxLines = 1)
+                o.rates?.usdAmount?.let { usd ->
+                    Spacer(Modifier.width(D.S2))
+                    val pill = RoundedCornerShape(50)
+                    Box(Modifier.clip(pill).background(K.Gold.copy(alpha = .10f)).border(1.dp, K.Gold.copy(alpha = .45f), pill).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                        T("(~ $" + usdText(usd) + ")", size = 12.sp, color = K.Gold, weight = FontWeight.SemiBold, font = Poppins, ltr = true, maxLines = 1)
+                    }
+                }
+            }
+        }
+        rateLine(o.rates)?.let {
+            Spacer(Modifier.height(4.dp))
+            T(it, size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, fit = true)
+        }
+    }
+}
+
+/**
+ * سفارش TON در انتظار تأیید روی شبکه: خلاصه‌ی مبلغ و نرخ‌ها، «باز کردن Tonkeeper»، «بررسی وضعیت پرداخت» و زیرشان QR و کپی برای
+ * پرداخت از دستگاه دیگر (اگر Tonkeeper نصب نیست باز از اول). تأیید فقط از خود پنل می‌آید.
  */
 @Composable
-private fun TonWaiting(o: AppApi.TonOrder, showFallback: Boolean, onCopy: (String) -> Unit, onOpen: () -> Unit) {
+private fun TonWaiting(o: AppApi.TonOrder, walletMissing: Boolean, checking: Boolean, onCopy: (String) -> Unit, onCheck: () -> Unit, onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Spinner(18.dp)
         Spacer(Modifier.width(D.S2))
         T("در انتظار تأیید تراکنش روی شبکه TON…", size = 13.sp, color = K.Text, modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(D.S2))
-    if (showFallback) {
+    TonSummary(o)
+    Spacer(Modifier.height(D.S2))
+    LineButton("باز کردن Tonkeeper", Modifier.fillMaxWidth(), onClick = onOpen)
+    Spacer(Modifier.height(D.S2))
+    LineButton(if (checking) "در حال بررسی…" else "بررسی وضعیت پرداخت", Modifier.fillMaxWidth(), color = K.Sub, onClick = onCheck)
+    var other by remember(o.orderId) { mutableStateOf(walletMissing) }
+    LaunchedEffect(walletMissing) { if (walletMissing) other = true }
+    Row(
+        Modifier.fillMaxWidth().padding(top = D.S2).clip(RoundedCornerShape(10.dp)).clickable { other = !other }.padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T("پرداخت از دستگاه دیگر (QR / کپی)", size = 12.sp, color = K.Gold, weight = FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        T(if (other) "▴" else "▾", size = 12.sp, color = K.Gold, maxLines = 1)
+    }
+    if (other) {
         val qr = remember(o.uri) { qrBitmap(o.uri, 480) }
-        if (qr != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (qr != null) Box(Modifier.fillMaxWidth().padding(vertical = D.S2), contentAlignment = Alignment.Center) {
             Image(qr, contentDescription = tr("QR پرداخت TON"), filterQuality = FilterQuality.None,
-                modifier = Modifier.size(180.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
+                modifier = Modifier.size(168.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
         }
-        Spacer(Modifier.height(D.S2))
         CopyRow("آدرس کیف پول", o.wallet, onCopy)
         CopyRow("مبلغ دقیق", o.tonAmount + " TON", onCopy, copyValue = o.tonAmount)
         CopyRow("کامنت (memo)", o.memo, onCopy)
-        Spacer(Modifier.height(D.S2))
     }
-    LineButton("باز کردن Tonkeeper", Modifier.fillMaxWidth(), onClick = onOpen)
 }
 
 @Composable
@@ -279,7 +343,7 @@ fun ServerPickerSheet(state: AppState) {
                 Spacer(Modifier.width(D.S3))
                 Column(Modifier.weight(1f)) {
                     T(state.placeName(n), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-                    T(listOfNotNull(protoTitle(p), state.xrayKind(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
+                    T(listOfNotNull(protoLabel(p), state.xrayKind(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
                 }
                 // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر
                 val tun = state.cfgSide(n, p) == "tunnel"

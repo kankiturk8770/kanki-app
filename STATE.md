@@ -1,5 +1,17 @@
 # Kanki VPN app — state
 
+## 1.46.0 polish — Tonkeeper rate summary, instant return check, clean protocol labels, expiry, 7-step tour (`main`, with panel 3.77.6)
+- Store (`AppApi.orderRates`, `StoreUi.TonSummary`): `amount_toman`/`usd_amount`/`usd_toman_rate`/`ton_usd_rate` from `POST /api/app/orders`
+  shown as sent (non-positive / string / absurd values dropped; missing rate → line hidden). Card above «باز کردن Tonkeeper»:
+  `<ton> TON (~ $x.xx)` + `دلار … ت · تون‌کوین $…` (LRI/PDI-isolated), then «بررسی وضعیت پرداخت», then a QR / Copy fold.
+- `PayWatch`: one loop reads `/status` every 3 s for 30 min, at once on `MainActivity.onResume` (`AppState.onAppResume`) and on
+  the button (2 s debounce, CAS); reads never overlap; only `paid`/`expired` end it. Toman bot flow and Settings bot row untouched.
+- `protoLabel` (Amnezia, WireGuard, Xray, Hysteria2, KANKI MIX; no Direct/Tunnel/مستقیم/تانل) next to the route badge on the
+  home server card and picker rows. Expiry `1405/10/09 · 18:31` / `30 Nov 2026 · 14:05`. Guide: 7 steps (intro, connect,
+  modes, `server_card`, `dns_bar`, `store`, robot). Tests: `PayWatchTest`, `StoreFlowTest` (panel's exact JSON), `UpgradeTest`.
+- Built here: Android SDK 36 at /opt/android-sdk, `gradle` 8.14.3 (no wrapper jar in repo), Maven Central via Google's mirror
+  init script (repo.maven.apache.org answered 429).
+
 ## 1.46.0 — global map, free trial, Tonkeeper store, toman handover, staged Smart, LTR lock (branch `claude/amade-bash-x46is7`, with panel 3.77)
 - Map (`WorldMap.kt`, `MapView.kt`): all 242 Natural Earth countries; `geoOfIso` = data-centre city table, else the country's
   `LABEL_Y/LABEL_X` (every country, Iran included); `countryName` falls back to the platform's country names. Server pins come

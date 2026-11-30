@@ -117,6 +117,17 @@ fun protoTitle(p: String) = when (p) {
     else -> p
 }
 
+/**
+ * اسم کوتاه پروتکل کنار کشور وقتی برچسب راه («مستقیم» / «تانل») جداگانه دیده می‌شود: بی پسوند Direct / Tunnel / مستقیم / تانل
+ * («Amnezia»، «WireGuard»، «Xray»، «Hysteria2»، «KANKI MIX»)
+ */
+fun protoLabel(p: String): String = when (p) {
+    "amneziawg", "amneziawg-direct" -> "Amnezia"
+    else -> protoTitle(p).replace(ROUTE_SUFFIX, "").trim()
+}
+
+private val ROUTE_SUFFIX = Regex("""\s*[·(\-]?\s*(Direct|Tunnel|مستقیم|تانل)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
+
 fun pingColor(ms: Long) = when {
     ms < 0 -> K.Red
     ms < 90 -> K.Good

@@ -54,6 +54,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** برگشتن از Tonkeeper (یا هر برنامه‌ی دیگر): سفارش TON باز همین حالا بررسی می‌شود، نه در دور ۳ ثانیه‌ی بعد */
+    override fun onResume() {
+        super.onResume()
+        AppState.from(this).onAppResume()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
