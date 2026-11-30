@@ -428,7 +428,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
         cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.xrayKind(n, shownProto) },
         cardTunnel = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.cfgSide(n, shownProto) == "tunnel" },
-        dnsNotice = state.dnsNotice,
+        dnsNoticeAt = state.dnsNoticeAt,
+        dnsNoticeText = state.dnsNoticeText,
     )
 
     HomeContent(

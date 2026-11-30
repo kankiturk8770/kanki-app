@@ -505,6 +505,7 @@ private val EN = mapOf(
     "لینک اشتراک" to "Subscription link",
     // ---- نسخه‌ی ۱.۱۱ (طراحی طلایی)
     "اشتراک شما DNS ندارد" to "Your subscription has no DNS",
+    "DNS کانکی الان در دسترس نیست" to "Kanki DNS is not available right now",
     "DNS وصل نشد؛ مشکلی پیش آمده، با پشتیبانی تماس بگیرید" to "DNS did not connect; something went wrong, please contact support",
     "از ریلی ایران" to "via Iran relay",
     "مستقیم" to "Direct",

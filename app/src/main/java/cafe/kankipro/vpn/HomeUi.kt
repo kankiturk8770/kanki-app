@@ -122,7 +122,8 @@ data class HomeUi(
     /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
     val cardTunnel: Boolean? = null,
     /** پیام «اشتراک شما DNS ندارد»: هر عدد تازه یک بار ۳ ثانیه دیده می‌شود */
-    val dnsNotice: Int = 0,
+    val dnsNoticeAt: Long = 0L,
+    val dnsNoticeText: String = "اشتراک شما DNS ندارد",
 )
 
 /** کارهایی که از صفحه‌ی اتصال انجام می‌شود */
@@ -408,7 +409,7 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                         // پهنایش تا لبه‌ی داخلی دکمه‌های مدار، ۳ ثانیه بعد محو می‌شود
                         val below = ((maxHeight - d) / 2).coerceAtLeast(0.dp)
                         val inner = (d * ORBIT_DX + ORBIT_PUSH - (ORBIT_MODE * (d / OrbBase)).coerceAtLeast(44.dp) / 2 - 6.dp) * 2
-                        DnsNotice(ui.dnsNotice, Modifier.offset(y = d / 2 + below / 2).widthIn(max = inner.coerceAtLeast(140.dp)))
+                        DnsNotice(ui.dnsNoticeAt, ui.dnsNoticeText, Modifier.offset(y = d / 2 + below / 2).widthIn(max = inner.coerceAtLeast(140.dp)))
                     }
                 }
                 Column(
@@ -470,17 +471,20 @@ private fun DnsBar(selected: Boolean, active: Boolean, enabled: Boolean, onClick
     }
 }
 
+private const val DNS_NOTICE_MS = 3000L
+
 /**
- * پیام کوچک «اشتراک شما DNS ندارد» (قرص شیشه‌ای) که هر بار `seq` عوض شود ۳ ثانیه دیده می‌شود و نرم محو می‌شود. جایی در
- * چیدمان نمی‌گیرد (روی همه کشیده می‌شود)، پس هیچ دکمه‌ای جابه‌جا نمی‌شود.
+ * پیام کوچک DNS (قرص شیشه‌ای) که فقط تا ۳ ثانیه بعد از لحظه‌ی لمس `at` دیده می‌شود و نرم محو می‌شود؛ صفحه‌ای که بعداً
+ * دوباره ساخته شود (برگشت از تب دیگر) پیام کهنه را نشان نمی‌دهد. جایی در چیدمان نمی‌گیرد، پس هیچ دکمه‌ای جابه‌جا نمی‌شود.
  */
 @Composable
-private fun DnsNotice(seq: Int, modifier: Modifier = Modifier) {
+private fun DnsNotice(at: Long, text: String, modifier: Modifier = Modifier) {
     var show by remember { mutableStateOf(false) }
-    LaunchedEffect(seq) {
-        if (seq == 0) return@LaunchedEffect
+    LaunchedEffect(at) {
+        val left = DNS_NOTICE_MS - (System.currentTimeMillis() - at)
+        if (at <= 0L || left <= 0L || left > DNS_NOTICE_MS) { show = false; return@LaunchedEffect }
         show = true
-        delay(3000)
+        delay(left)
         show = false
     }
     val a by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 180 else 450), label = "dnsNotice")
@@ -496,7 +500,7 @@ private fun DnsNotice(seq: Int, modifier: Modifier = Modifier) {
     ) {
         Dot(K.Warn, 6.dp)
         Spacer(Modifier.width(6.dp))
-        T("اشتراک شما DNS ندارد", size = 11.sp, color = K.Text, weight = FontWeight.Bold)
+        T(text, size = 11.sp, color = K.Text, weight = FontWeight.Bold)
     }
 }
 

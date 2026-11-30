@@ -108,8 +108,14 @@ class AppState private constructor(context: Context) {
     var filterSheet by mutableStateOf(false)
     /** پیام کوتاه شناور پایین صفحه (۱.۴۱): بعد از ۳ ثانیه خودش محو می‌شود و نقشه را نمی‌پوشاند */
     var toast by mutableStateOf<String?>(null)
-    /** «اشتراک شما DNS ندارد»: هر بار یکی بیشتر می‌شود و صفحه‌ی خانه پیام کوچکش را بین دکمه و کارت سرور ۳ ثانیه نشان می‌دهد */
-    var dnsNotice by mutableStateOf(0)
+    /**
+     * لحظه‌ی (میلی‌ثانیه) آخرین لمس DNS بی DNS: صفحه‌ی خانه پیام کوچکش را فقط تا ۳ ثانیه بعد از همین لحظه نشان می‌دهد؛
+     * برگشتن به صفحه یا ساخته شدن دوباره‌اش آن را دوباره نشان نمی‌دهد (۱.۴۶). فقط لمس کاربر آن را می‌گذارد.
+     */
+    var dnsNoticeAt by mutableStateOf(0L)
+    /** متن همان پیام: DNS در پلن نیست، یا هست و پنل الان سروری برایش ندارد */
+    val dnsNoticeText: String get() = if (account?.dnsUnavailable == true) "DNS کانکی الان در دسترس نیست" else "اشتراک شما DNS ندارد"
+    private fun noteNoDns() { dnsNoticeAt = System.currentTimeMillis() }
 
     /** KANKI MIX: هر بسته‌ی بازی دو بار فرستاده شود (ضد پکت‌لاس)؛ وسط اتصال هم عوض می‌شود */
     var kmixDup by mutableStateOf(prefs.getBoolean("kmixDup", true))
@@ -245,7 +251,7 @@ class AppState private constructor(context: Context) {
                 KMode.SMART -> smartConnect()
                 KMode.GAME -> if (!gameSet) gameSheet = true else launchConnect { connectGame() }
                 KMode.FILTER -> launchConnect { connectFilter() }
-                KMode.DNS -> launchConnect { connectDns() }
+                KMode.DNS -> if (account != null && account?.dns == null) noteNoDns() else launchConnect { connectDns() }
             }
         }
     }
@@ -294,7 +300,7 @@ class AppState private constructor(context: Context) {
             }
             KMode.DNS -> {
                 // دکمه‌ی DNS همیشه دیده می‌شود (۱.۳۲)؛ اشتراکی که DNS ندارد همان لحظه پیامش را می‌گیرد و حالت عوض نمی‌شود
-                if (account != null && account?.dns == null) { dnsNotice++; return }
+                if (account != null && account?.dns == null) { noteNoDns(); return }
                 val wasOther = mode != KMode.DNS && vstate == VState.ON
                 pickMode(m)
                 if (wasOther) launchConnect(reconnect = true) { connectDns() }
@@ -719,11 +725,8 @@ class AppState private constructor(context: Context) {
      * اگر کاربر سرور خاصی انتخاب کرده باشد و جواب بدهد، همان اول است.
      */
     suspend fun connectDns() {
-        val info = account?.dns
-        if (info == null) {
-            dnsNotice++
-            return
-        }
+        // بی DNS (پلن عوض شد یا پنل سروری ندارد): وصل‌کردن دوباره‌ی پس‌زمینه بی‌صدا تمام می‌شود؛ پیام فقط با لمس کاربر می‌آید
+        val info = account?.dns ?: run { if (vstate == VState.CONNECTING) vstate = VState.OFF; return }
         error = null
         vstate = VState.CONNECTING
         try {

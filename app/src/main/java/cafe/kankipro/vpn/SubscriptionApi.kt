@@ -29,6 +29,8 @@ data class Account(
     val notice: AppNotice? = null,
     /** DNS کانکی (رفع تحریم)؛ null یعنی این کاربر DNS ندارد */
     val dns: DnsInfo? = null,
+    /** ۱.۴۶: DNS در پلن هست ولی پنل الان سرور DNS فعالی ندارد (پنل ۳.۷۷.۳ «unavailable» می‌فرستد) */
+    val dnsUnavailable: Boolean = false,
     /** لینک‌های Xray این کاربر (vless:// vmess:// trojan:// ss://) */
     val xray: List<XrayLink> = emptyList(),
     /** خروجی واقعی هر سرور (شناسه‌ی نود ← IP، کشور، شهر) که پنل ۳.۵.۷ به بعد می‌دهد؛ خالی یعنی پنل قدیمی */
@@ -387,6 +389,7 @@ object SubscriptionApi {
             usedGb = usedGb,
             notice = notice(html),
             dns = dataJson(html)?.optJSONObject("dns")?.let { parseDns(it) },
+            dnsUnavailable = dataJson(html)?.optJSONObject("dns")?.optBoolean("unavailable", false) == true,
             xray = dataJson(html)?.optJSONArray("xray")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
                     .map {
