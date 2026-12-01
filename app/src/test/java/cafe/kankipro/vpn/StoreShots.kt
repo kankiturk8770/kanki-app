@@ -26,7 +26,7 @@ abstract class StoreShotsBase : ShotsBase() {
     )
 
     /** step 1 = plans; step 2 = the price card (null quote = still reading) and the two payment cards */
-    protected fun store(name: String, step: Int, quote: AppApi.Quote?, msg: String? = null) {
+    protected fun store(name: String, step: Int, quote: AppApi.Quote?, msg: String? = null, offer: AppApi.Offer? = null) {
         lateinit var st: AppState
         shot(name, "kanki") {
             st = AppState.from(androidx.compose.ui.platform.LocalContext.current)
@@ -36,6 +36,7 @@ abstract class StoreShotsBase : ShotsBase() {
             st.quote = quote
             st.quoteBusy = quote == null && msg == null
             st.quoteMsg = msg
+            st.offer = offer
             st.storeOpen = true
             LoginScreen(st)
         }
@@ -53,6 +54,17 @@ abstract class StoreShotsBase : ShotsBase() {
     }
 
     protected val quote = AppApi.Quote(270_000, 2.70, 100_000, 3.457, "0.781", tonEnabled = true, discountPct = 0)
+    protected val offer get() = AppApi.Offer(15, System.currentTimeMillis() / 1000 + 20 * 3600,
+        mapOf(1L to 161_500L, 2L to 229_500L, 3L to 399_500L, 4L to 578_000L))
+    protected val offerQuote = AppApi.Quote(229_500, 2.30, 100_000, 3.457, "0.664", tonEnabled = true, discountPct = 15)
+
+    /** the robot's offer card on the home screen (the same bubble as its other messages) */
+    protected fun robotOffer(name: String) {
+        val now = System.currentTimeMillis()
+        val a = Account("mahtab87-TEST", "active", "", "", "", "", "", emptyList(), expiresAt = now + 10 * 3_600_000L, limitGb = 2.0, usedGb = 1.2)
+        val alert = robotAlertFor(a, now, null, null, offer = offer)!!
+        shot(name, "kanki") { Frame(KTab.HOME) { HomeContent(home(false, alert = alert), HomeActions()) } }
+    }
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -63,6 +75,9 @@ class StoreShotsSmall : StoreShotsBase() {
     @Test fun s2() = store("store-640-2-pay", 2, quote)
     @Test fun s3() = store("store-640-2-loading", 2, null)
     @Test fun s4() = store("store-640-2-error", 2, null, msg = "پرداخت با TON الان در دسترس نیست؛ کمی بعد دوباره امتحان کنید.")
+    @Test fun s5() = store("store-640-1-offer", 1, null, offer = offer)
+    @Test fun s6() = store("store-640-2-offer", 2, offerQuote, offer = offer)
+    @Test fun s7() = robotOffer("store-640-0-robot-offer")
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -71,4 +86,6 @@ class StoreShotsSmall : StoreShotsBase() {
 class StoreShotsTall : StoreShotsBase() {
     @Test fun t1() = store("store-800-1-plans", 1, null)
     @Test fun t2() = store("store-800-2-pay", 2, quote)
+    @Test fun t3() = store("store-800-1-offer", 1, null, offer = offer)
+    @Test fun t4() = robotOffer("store-800-0-robot-offer")
 }

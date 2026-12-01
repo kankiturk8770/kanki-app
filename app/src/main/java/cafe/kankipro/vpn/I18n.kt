@@ -663,6 +663,11 @@ private val EN = mapOf(
     "دریافت تست رایگان" to "Get Free Trial",
     // ۱.۴۷: دکمه‌ی تست رایگان و فروشگاه دو مرحله‌ای
     "تست رایگان" to "Free trial",
+    "خرید با تخفیف" to "Buy with discount",
+    "فقط تا %d ساعت دیگه" to "only %d more hours",
+    "فقط تا %d روز دیگه" to "only %d more days",
+    "🎁 %d٪ تخفیف روی همه‌ی پلن‌ها! %s ⏳" to "🎁 %d%% off every plan! %s ⏳",
+    "%d٪ تخفیف ویژه‌ی شما روی همه‌ی پلن‌ها" to "Your %d%% discount on every plan",
     "ادامه و انتخاب روش پرداخت" to "Continue to payment",
     "انتخاب روش پرداخت" to "Choose a payment method",
     "بازگشت" to "Back",

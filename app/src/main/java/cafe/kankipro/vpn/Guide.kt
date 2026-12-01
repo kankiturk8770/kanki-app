@@ -320,7 +320,7 @@ data class RobotAlert(
 private const val DAY_MS = 86_400_000L
 
 /** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است) */
-fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, closedNotice: String? = null): RobotAlert? {
+fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, closedNotice: String? = null, offer: AppApi.Offer? = null): RobotAlert? {
     if (error != null) {
         return when {
             // خطای DNS: پیشنهاد وصل شدن به VPN داده نمی‌شود، فقط پشتیبانی
@@ -337,6 +337,7 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, 
     a.notice?.let { n ->
         if (n.id != closedNotice && (n.until == 0L || n.until > now)) return RobotAlert("msg:${n.id}", 0, n.text)
     }
+    offerAlert(a, now, offer)?.let { return it }
     when (a.status.lowercase()) {
         "expired" -> return RobotAlert("expired", 2, "اشتراکت تموم شده 😔 برای ادامه از ربات تمدیدش کن.", "تمدید", "renew")
         "limited" -> return RobotAlert("limited", 2, "حجم اشتراکت تموم شده! با تمدید دوباره وصل می‌شی 🚀", "تمدید", "renew")
@@ -359,6 +360,23 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, 
         return RobotAlert("fewdays", 1, txt, "تمدید", "renew")
     }
     return null
+}
+
+/**
+ * ۱.۴۷: پیشنهاد تخفیف خرید اول وقتی تست رایگان رو به پایان است (نصف حجم یا بیشتر مصرف شده، کمتر از ۲۴ ساعت مانده، یا تمام
+ * شده): «۱۵٪ تخفیف روی همه‌ی پلن‌ها» با زمان باقی‌مانده و دکمه‌ی «خرید با تخفیف». فقط با تخفیفی که پنل برای همین گوشی داده.
+ */
+fun offerAlert(a: Account, now: Long, offer: AppApi.Offer?): RobotAlert? {
+    if (offer == null || !offer.activeAt(now)) return null
+    val status = a.status.lowercase()
+    val limit = a.limitGb
+    val used = a.usedGb
+    val half = limit != null && used != null && limit > 0 && used >= limit * .5
+    val ending = a.expiresAt?.let { it - now <= DAY_MS } ?: false
+    if (!half && !ending && status != "expired" && status != "limited") return null
+    val hours = ((offer.until * 1000 - now + 3_599_999L) / 3_600_000L).coerceAtLeast(1)
+    val left = if (hours <= 48) trf("فقط تا %d ساعت دیگه", hours.toInt()) else trf("فقط تا %d روز دیگه", ((hours + 23) / 24).toInt())
+    return RobotAlert("offer", 0, trf("🎁 %d٪ تخفیف روی همه‌ی پلن‌ها! %s ⏳", offer.pct, left), "خرید با تخفیف", "offer")
 }
 
 /** حباب پیام ربات (روی صفحه‌ی اتصال و راهنمای اول هر تب) */

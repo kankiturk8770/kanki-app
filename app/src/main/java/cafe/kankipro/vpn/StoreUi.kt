@@ -216,6 +216,11 @@ fun StoreSheet(state: AppState) {
                 )
                 Spacer(Modifier.height(D.S3))
             }
+            val offer = state.offer?.takeIf { it.activeAt(System.currentTimeMillis()) }
+            if (offer != null && cat != null) {
+                OfferRibbon(offer)
+                Spacer(Modifier.height(D.S3))
+            }
             when {
                 cat == null && state.storeBusy -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
                 cat == null -> {
@@ -225,7 +230,7 @@ fun StoreSheet(state: AppState) {
                 }
                 sel == null -> T("فعلاً پلنی برای فروش نیست.", size = 13.sp, color = K.Sub)
                 else -> {
-                    cat.plans.forEach { p -> PlanRow(p, p.id == sel.id, enabled = state.tonOrder == null) { pick = p.id } }
+                    cat.plans.forEach { p -> PlanRow(p, p.id == sel.id, enabled = state.tonOrder == null, offerToman = offer?.prices?.get(p.id)) { pick = p.id } }
                     Spacer(Modifier.height(D.S1))
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
@@ -350,6 +355,28 @@ private fun RateRow(label: String, value: String, ltr: Boolean) {
     }
 }
 
+/** ۱.۴۷: نوار باریک تخفیف بالای پلن‌ها: «🎁 ۱۵٪ تخفیف ویژه‌ی شما روی همه‌ی پلن‌ها» و زمان باقی‌مانده */
+@Composable
+private fun OfferRibbon(o: AppApi.Offer) {
+    val shape = RoundedCornerShape(D.RS)
+    val hours = ((o.until * 1000 - System.currentTimeMillis() + 3_599_999L) / 3_600_000L).coerceAtLeast(1)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.horizontalGradient(listOf(K.Gold.copy(alpha = .16f), K.Gold.copy(alpha = .05f))))
+            .border(1.dp, K.Gold.copy(alpha = .45f), shape)
+            .padding(horizontal = D.S3, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T("🎁", size = 18.sp, maxLines = 1)
+        Spacer(Modifier.width(D.S2))
+        Column(Modifier.weight(1f)) {
+            T(trf("%d٪ تخفیف ویژه‌ی شما روی همه‌ی پلن‌ها", o.pct), size = 13.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            T(if (hours <= 48) trf("فقط تا %d ساعت دیگه", hours.toInt()) else trf("فقط تا %d روز دیگه", ((hours + 23) / 24).toInt()),
+                size = 11.sp, color = K.Gold, weight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
 /** یک کارت روش پرداخت: اصلی (سبز پر، Tonkeeper) یا دوم (شیشه‌ی تیره، ربات)؛ عنوان و زیرعنوان کوتاه */
 @Composable
 private fun PayOption(title: String, subtitle: String, primary: Boolean, busy: Boolean, onClick: () -> Unit) {
@@ -368,7 +395,7 @@ private fun PayOption(title: String, subtitle: String, primary: Boolean, busy: B
 }
 
 @Composable
-private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, offerToman: Long? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(D.RM)
     val c = if (selected) K.Gold else K.Gold.copy(alpha = .25f)
     Row(
@@ -388,7 +415,19 @@ private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick
             if (p.badge.isNotBlank()) T(p.badge, size = 11.sp, color = K.Gold, weight = FontWeight.Bold, maxLines = 1)
         }
         Spacer(Modifier.width(D.S2))
-        T(asciiToman(p.toman), size = 13.sp, color = if (selected) K.Gold else K.Text, weight = FontWeight.Black, maxLines = 1)
+        if (offerToman != null) {
+            // ۱.۴۷: قیمت اصلی خط‌خورده بالای قیمت با تخفیف
+            Column(horizontalAlignment = Alignment.End) {
+                androidx.compose.material3.Text(
+                    asciiToman(p.toman), maxLines = 1,
+                    style = TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Normal, fontSize = 11.sp, color = K.Sub,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
+                )
+                T(asciiToman(offerToman), size = 13.sp, color = K.Gold, weight = FontWeight.Black, maxLines = 1)
+            }
+        } else {
+            T(asciiToman(p.toman), size = 13.sp, color = if (selected) K.Gold else K.Text, weight = FontWeight.Black, maxLines = 1)
+        }
     }
 }
 

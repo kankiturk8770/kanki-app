@@ -2090,6 +2090,27 @@ class AppState private constructor(context: Context) {
     var quoteBusy by mutableStateOf(false)
     var quoteMsg by mutableStateOf<String?>(null)
     private var quoteJob: kotlinx.coroutines.Job? = null
+    /** ۱.۴۷: تخفیف خرید اول این گوشی بعد از تست (از پنل)؛ null یعنی ندارد */
+    var offer by mutableStateOf<AppApi.Offer?>(null)
+    private var offerAt = 0L
+
+    /** تخفیف این گوشی را از پنل می‌خواند (حداکثر هر ۱۰ دقیقه یک بار، مگر force) */
+    fun loadOffer(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - offerAt < 10 * 60_000L) return
+        offerAt = now
+        bg.launch {
+            try {
+                offer = withContext(Dispatchers.IO) { AppApi.offer(AppApi.hosts(base), DeviceId.of(ctx)) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // بدون تخفیف همه‌چیز مثل قبل کار می‌کند؛ دفعه‌ی بعد دوباره خوانده می‌شود
+                offerAt = 0L
+                android.util.Log.i("KankiStore", "offer: " + PanelError.of(e).kind.name)
+            }
+        }
+    }
     private var payWatch: PayWatch? = null
     /** «بررسی وضعیت پرداخت» در حال خواندن */
     var payChecking by mutableStateOf(false)
@@ -2102,6 +2123,7 @@ class AppState private constructor(context: Context) {
         storeStep = if (tonOrder != null) 2 else 1
         storeOpen = true
         if (catalog == null && !storeBusy) loadCatalog()
+        loadOffer()
     }
 
     /** مرحله‌ی ۱ → ۲: پلن و کد تخفیف انتخاب شد؛ قیمت لحظه‌ای از پنل خوانده می‌شود */
@@ -2125,7 +2147,7 @@ class AppState private constructor(context: Context) {
         val discount = storeDiscount
         val job = bg.launch {
             try {
-                quote = withContext(Dispatchers.IO) { AppApi.quote(AppApi.hosts(base), p.id, discount) }
+                quote = withContext(Dispatchers.IO) { AppApi.quote(AppApi.hosts(base), p.id, discount, DeviceId.of(ctx)) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AppApi.OrderError) {
@@ -2162,7 +2184,7 @@ class AppState private constructor(context: Context) {
         storeBusy = true; storeMsg = null; tonWalletMissing = false
         bg.launch {
             try {
-                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, storeCode(), discount) }
+                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, storeCode(), discount, DeviceId.of(ctx)) }
                 tonOrder = o
                 val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(o.uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (i.resolveActivity(ctx.packageManager) != null) runCatching { ctx.startActivity(i) }.onFailure { tonWalletMissing = true }
@@ -2240,7 +2262,7 @@ class AppState private constructor(context: Context) {
         storeBusy = true; storeMsg = null
         bg.launch {
             try {
-                val link = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, storeCode()) }
+                val link = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, storeCode(), DeviceId.of(ctx)) }
                 openUrl(ctx, link)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

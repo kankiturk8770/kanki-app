@@ -23,6 +23,14 @@ object AppApi {
      * ۱.۴۷: پیش‌نمایش قیمت مرحله‌ی ۲ فروشگاه (`POST /api/app/quote` پنل ۳.۸۲، فقط خواندنی: سفارشی ساخته نمی‌شود و کد تخفیف
      * مصرف نمی‌شود). همه‌ی اعداد همان‌اند که سفارش همین پلن می‌گیرد؛ هر کدام که نیامد یا بی‌معنی بود null.
      */
+    /**
+     * ۱.۴۷: تخفیف خرید اول این گوشی بعد از تست رایگان (پنل ۳.۸۲.۳: ۱۵٪ از گرفتن تست تا ۲۴ ساعت بعد از پایانش). قیمت هر پلن
+     * با تخفیف را خود پنل می‌دهد؛ برنامه فقط نشان می‌دهد و هیچ‌وقت درصدی به پنل نمی‌فرستد. until به ثانیه.
+     */
+    data class Offer(val pct: Int, val until: Long, val prices: Map<Long, Long>) {
+        fun activeAt(nowMs: Long) = pct > 0 && until * 1000 > nowMs
+    }
+
     data class Quote(val amountToman: Long, val usdAmount: Double?, val usdTomanRate: Long?, val tonUsdRate: Double?, val tonAmount: String?,
                      val tonEnabled: Boolean, val discountPct: Int)
 
@@ -147,8 +155,9 @@ object AppApi {
     }
 
     /** سفارش TON: code = تمدید همین اشتراک، null = اشتراک تازه */
-    fun tonOrder(hosts: List<String>, planId: Long, code: String?, discount: String?): TonOrder {
+    fun tonOrder(hosts: List<String>, planId: Long, code: String?, discount: String?, deviceId: String? = null): TonOrder {
         val b = JSONObject().put("plan_id", planId)
+        deviceId?.let { b.put("device_id", it) }
         if (code != null) b.put("activation_code", code) else b.put("new_account", true)
         discount?.trim()?.takeIf { it.isNotEmpty() }?.let { b.put("discount_code", it) }
         val r = call(hosts, "POST", "/api/app/orders", b)
@@ -176,8 +185,9 @@ object AppApi {
     class OrderError(val code: String) : IOException(code)
 
     /** قیمت لحظه‌ای یک پلن پیش از انتخاب روش پرداخت؛ کد تخفیف نامعتبر → OrderError("invalid_discount_code") */
-    fun quote(hosts: List<String>, planId: Long, discount: String?): Quote {
+    fun quote(hosts: List<String>, planId: Long, discount: String?, deviceId: String? = null): Quote {
         val b = JSONObject().put("plan_id", planId)
+        deviceId?.let { b.put("device_id", it) }
         discount?.trim()?.takeIf { it.isNotEmpty() }?.let { b.put("discount_code", it) }
         val r = call(hosts, "POST", "/api/app/quote", b)
         // پنل پلن نامعلوم را با «unknown_plan» رد می‌کند؛ ۴۰۴ بی‌متن = پنل قدیمی‌تر از ۳.۸۲.۱ که quote ندارد (پرداخت TON
@@ -185,6 +195,30 @@ object AppApi {
         if (r.status == 404) throw OrderError(r.json.optString("error").takeIf { it == "unknown_plan" } ?: "quote_unavailable")
         if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })
         return parseQuote(r.json) ?: throw OrderError("bad answer")
+    }
+
+    /** تخفیف خرید اول این گوشی؛ null وقتی ندارد (یا پنل قدیمی‌تر است) */
+    fun offer(hosts: List<String>, deviceId: String): Offer? {
+        val r = call(hosts, "POST", "/api/app/offer", JSONObject().put("device_id", deviceId))
+        if (r.status != 200) return null
+        return parseOffer(r.json)
+    }
+
+    /** پاسخ offer؛ درصد ۱ تا ۵۰ و قیمت‌های مثبت، وگرنه null (یا آن قیمت نادیده گرفته می‌شود) */
+    fun parseOffer(j: JSONObject): Offer? {
+        val pct = j.optInt("pct", 0).takeIf { it in 1..50 } ?: return null
+        val until = j.optLong("until", 0).takeIf { it > 0 } ?: return null
+        val list = j.optJSONArray("plans")
+        val prices = buildMap {
+            if (list != null) for (i in 0 until list.length()) {
+                val p = list.optJSONObject(i) ?: continue
+                val id = p.optLong("id", 0)
+                val t = p.optLong("offer_toman", 0)
+                val full = p.optLong("toman", 0)
+                if (id > 0 && t in 1..<full) put(id, t)
+            }
+        }
+        return Offer(pct, until, prices)
     }
 
     /** پاسخ quote؛ null وقتی مبلغ تومانی نیامده (بقیه‌ی نرخ‌ها هر کدام نیامد فقط پنهان می‌شود) */
@@ -205,8 +239,9 @@ object AppApi {
     }
 
     /** خرید تومانی از راه ربات: لینک t.me/<bot>?start=pay_<توکن یک‌بارمصرف> */
-    fun tomanIntent(hosts: List<String>, planId: Long, code: String?): String {
+    fun tomanIntent(hosts: List<String>, planId: Long, code: String?, deviceId: String? = null): String {
         val b = JSONObject().put("plan_id", planId)
+        deviceId?.let { b.put("device_id", it) }
         if (code != null) b.put("activation_code", code)
         val r = call(hosts, "POST", "/api/app/toman-intent", b)
         if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })

@@ -135,7 +135,7 @@ fun LoginScreen(state: AppState) {
         // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ متن دکمه کوتاه («تست رایگان») و حجم و
         // زمانش بعد از فعال شدن روی صفحه‌ی اتصال دیده می‌شود. اگر پنل تست را خاموش کرده، دکمه نمی‌آید. قفل یک تست برای
         // هر دستگاه همان `claimTrial` است.
-        LaunchedEffect(Unit) { if (state.catalog == null && !state.storeBusy) state.loadCatalog() }
+        LaunchedEffect(Unit) { if (state.catalog == null && !state.storeBusy) state.loadCatalog(); state.loadOffer() }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.catalog?.trialOn != false) {
                 GoldButton("تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
@@ -351,7 +351,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     LaunchedEffect(Unit) {
         if (state.netName.isBlank()) state.netName = withContext(Dispatchers.IO) { Modes.networkName(ctx) }
     }
-    val alert = robotAlertFor(a, now, state.error, state.errorDetail, state.closedNotice)?.takeIf { it.id !in state.dismissed }
+    LaunchedEffect(Unit) { state.loadOffer() }
+    val alert = robotAlertFor(a, now, state.error, state.errorDetail, state.closedNotice, state.offer)?.takeIf { it.id !in state.dismissed }
 
     val dnsInfo = a?.dns
     // سروری که روی نقشه نشان داده می‌شود: وقتی وصل است همان سرور، وگرنه انتخاب همین حالت
@@ -455,7 +456,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             dns = DnsActions(pickDns = { state.changeDnsPick(it) }),
             alertAction = { id ->
                 when (id) {
-                    "renew" -> state.openStore(renew = true)
+                    "renew", "offer" -> state.openStore(renew = true)
                     "support" -> openSupport(ctx)
                     "smart" -> { state.error = null; state.errorDetail = null; state.pickMode(KMode.SMART); state.smartConnect() }
                 }

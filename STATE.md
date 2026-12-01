@@ -1,5 +1,13 @@
 # Kanki VPN app — state
 
+## 1.48.0 (versionCode 126) — the trial's first-purchase offer: robot card + discounted store (with panel 3.82.3)
+- `AppApi.offer(hosts, deviceId)` / `parseOffer` (`POST /api/app/offer`); `AppState.offer`, `loadOffer()` (home, login, store; ≤ every
+  10 min). Quote / TON order / toman intent send `device_id`; the panel prices (never a percent from the app).
+- Robot: `offerAlert` (Guide.kt) inside `robotAlertFor(…, offer)` after errors and the admin's notice: when the trial is ending (≥ ½
+  volume, < 24 h, or over) «🎁 ۱۵٪ تخفیف روی همه‌ی پلن‌ها! فقط تا N ساعت دیگه ⏳» + «خرید با تخفیف» → `openStore(renew = true)`.
+- Store step 1: `OfferRibbon` + `PlanRow(offerToman)` (struck full price over the panel's offer price); step 2 shows «تخفیف ۱۵٪ اعمال شد».
+- Tests: `StoreFlowTest.the_offer_and_the_robots_card`; shots `store-640-1-offer`, `store-640-2-offer`, `store-*-0-robot-offer`.
+
 ## 1.47.0 (versionCode 125) — clean trial button, centered 2-step store with a live price card (with panel 3.82.1)
 - Login: green button «تست رایگان» (shown unless the panel's catalog says trial off); device lock unchanged (`claimTrial`).
 - `KDialog` (StoreUi): centered in `WindowInsets.safeDrawing` + 16/24 dp, dark backdrop over the K logo, fixed header (بازگشت ·

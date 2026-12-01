@@ -90,6 +90,36 @@ class StoreFlowTest {
     private fun hosts() = listOf("https://127.0.0.1:${subDomain.port}", "https://127.0.0.1:${panel.port}")
 
     /**
+     * 1.47: the device's first-purchase offer (panel 3.82.3 `POST /api/app/offer`): read as sent (a plan's offer price only
+     * when it is below its full price), nothing for 0 % or nonsense; the robot shows it only when the trial is ending
+     * (half the volume used, under a day left, or over) and only while it lasts, with its hours left.
+     */
+    @Test
+    fun the_offer_and_the_robots_card() {
+        val o = AppApi.parseOffer(JSONObject("""{"pct":15,"until":2000000000,"plans":[{"id":1,"toman":190000,"offer_toman":161500},{"id":2,"toman":270000,"offer_toman":229500},{"id":3,"toman":100,"offer_toman":900},{"id":-1,"toman":5,"offer_toman":1}]}"""))!!
+        assertEquals(AppApi.Offer(15, 2000000000L, mapOf(1L to 161500L, 2L to 229500L)), o)
+        for (bad in listOf("""{"pct":0}""", """{"pct":90,"until":2000000000}""", """{"pct":15}""", """{"pct":"x","until":5}"""))
+            assertEquals(bad, null, AppApi.parseOffer(JSONObject(bad)))
+        val now = 1_900_000_000_000L
+        val offer = AppApi.Offer(15, now / 1000 + 20 * 3600, emptyMap())
+        fun acc(used: Double, leftH: Long, status: String = "active") =
+            Account("u", status, "", "", "", "", "", emptyList(), expiresAt = now + leftH * 3_600_000L, limitGb = 2.0, usedGb = used)
+        // a fresh trial: no offer yet (only the usual «days left» reminder of a two-day trial)
+        assertEquals("fewdays", robotAlertFor(acc(0.2, 40), now, null, null, offer = offer)?.id)
+        // half the volume used, or under a day left: the offer, with its hours
+        for (a in listOf(acc(1.0, 40), acc(0.1, 10), acc(2.0, 1, "limited"))) {
+            val al = robotAlertFor(a, now, null, null, offer = offer)!!
+            assertEquals("offer" to "offer", al.id to al.actionId)
+            assertTrue(al.text, al.text.contains("15٪") && al.text.contains("20 ساعت"))
+        }
+        // an offer that ended, or none: the usual renew reminders
+        assertEquals("fewdays", robotAlertFor(acc(0.1, 10), now, null, null, offer = offer.copy(until = now / 1000 - 1))?.id)
+        assertEquals("fewdays", robotAlertFor(acc(0.1, 10), now, null, null)?.id)
+        // a connection error still comes first
+        assertEquals("err:x", robotAlertFor(acc(1.0, 10), now, "x", null, offer = offer)?.id)
+    }
+
+    /**
      * 1.47: step 2 reads the panel's read-only quote (`POST /api/app/quote`, panel 3.82): the toman price after the
      * discount, the live rates and the TON amount exactly as sent; nonsense numbers are dropped; no toman price = no
      * quote. A dead discount code is the panel's own 400 → «کد تخفیف معتبر نیست.»; a panel with the trial off hides
