@@ -661,6 +661,13 @@ private val EN = mapOf(
     "سرورهای %s" to "%s servers",
     "سرور دیگری با این پروتکل نیست." to "No other server has this protocol.",
     "دریافت تست رایگان" to "Get Free Trial",
+    // ۱.۴۷: اندازه‌ی تست رایگان VIP روی دکمه
+    "تست رایگان VIP · %s" to "Free VIP trial · %s",
+    "%d گیگ" to "%d GB",
+    "%s گیگ" to "%s GB",
+    "%d مگ" to "%d MB",
+    "%d روزه" to "%d days",
+    "%d ساعته" to "%d hours",
     "تست رایگان قبلاً روی این دستگاه استفاده شده است" to "Free trial has already been used on this device",
     "تست رایگان فعلاً فعال نیست" to "The free trial isn't available right now",
     "دریافت تست رایگان انجام نشد؛ دوباره امتحان کنید" to "Couldn't get the free trial; please try again",

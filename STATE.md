@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.46.2 (versionCode 124) — the VIP trial's size on the login button (with panel 3.82)
+- The app's free trial is the only VIP trial (the bot's trial is V2Ray + AmneziaWG/WireGuard). `AppApi.Catalog.trialMb/trialHours`
+  from `/api/app/catalog` `trial.quota_mb` (1..10240) / `trial.hours` (1..720), else 0; `AppApi.trialSize` → «2 گیگ · 2 روزه»
+  (ASCII digits, `trf`, English «2 GB · 2 days»). `LoginScreen` loads the catalog once, button «تست رایگان VIP · 2 گیگ · 2 روزه»
+  (plain «دریافت تست رایگان» from an older panel), hidden when `trial.on` is false. Test: `StoreFlowTest.the_trial_size_on_the_button_is_the_panels_own`.
+
 ## 1.46.1 (versionCode 123) — Tonkeeper rate summary, instant return check, clean protocol labels, expiry, 7-step tour (`main`, with panel 3.77.6)
 - Store (`AppApi.orderRates`, `StoreUi.TonSummary`): `amount_toman`/`usd_amount`/`usd_toman_rate`/`ton_usd_rate` from `POST /api/app/orders`
   shown as sent (non-positive / string / absurd values dropped; missing rate → line hidden). Card above «باز کردن Tonkeeper»:

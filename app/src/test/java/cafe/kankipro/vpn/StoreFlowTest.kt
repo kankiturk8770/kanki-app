@@ -89,6 +89,29 @@ class StoreFlowTest {
 
     private fun hosts() = listOf("https://127.0.0.1:${subDomain.port}", "https://127.0.0.1:${panel.port}")
 
+    /**
+     * 1.47: the VIP trial's size comes from the panel's catalog (`trial.quota_mb`, `trial.hours`, panel 3.82: 2048 MB ·
+     * 48 h) and is shown on the button with English digits; nonsense values are dropped (the button keeps its plain
+     * label), and a trial the panel switched off hides the button
+     */
+    @Test
+    fun the_trial_size_on_the_button_is_the_panels_own() {
+        val base = """{"bot_username":"KankiBot","ton_enabled":true,"toman_enabled":true,"plans":[],"""
+        val c = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true,"quota_mb":2048,"hours":48}}"""))
+        assertEquals(Triple(true, 2048, 48), Triple(c.trialOn, c.trialMb, c.trialHours))
+        assertEquals("2 گیگ · 2 روزه", AppApi.trialSize(c.trialMb, c.trialHours))
+        assertEquals("500 مگ · 6 ساعته", AppApi.trialSize(500, 6))
+        assertEquals("1.5 گیگ · 36 ساعته", AppApi.trialSize(1536, 36))
+        for (bad in listOf(""""quota_mb":-5,"hours":48""", """"quota_mb":"lots","hours":48""", """"quota_mb":999999,"hours":48""", """"quota_mb":2048,"hours":0""")) {
+            val x = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true,$bad}}"""))
+            assertEquals(bad, null, AppApi.trialSize(x.trialMb, x.trialHours))
+        }
+        // an older panel sends no size: the plain label; a panel with the trial off: no button
+        val old = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true}}"""))
+        assertEquals(null, AppApi.trialSize(old.trialMb, old.trialHours))
+        assertEquals(false, AppApi.parseCatalog(JSONObject(base + """"trial":{"on":false,"quota_mb":2048,"hours":48}}""")).trialOn)
+    }
+
     @Test
     fun the_store_reaches_the_panel_past_the_subscription_domain() {
         val cat = AppApi.catalog(hosts())

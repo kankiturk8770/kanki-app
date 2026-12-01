@@ -132,9 +132,16 @@ fun LoginScreen(state: AppState) {
 
         Spacer(Modifier.height(14.dp))
         // ۱.۴۶: یک تست رایگان برای هر دستگاه، و خرید اشتراک تازه (Tonkeeper یا تومانی از راه ربات)
+        // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ اندازه‌اش از پنل روی دکمه، و اگر پنل
+        // تست را خاموش کرده دکمه نمی‌آید
+        LaunchedEffect(Unit) { if (state.catalog == null && !state.storeBusy) state.loadCatalog() }
+        val cat = state.catalog
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GoldButton("دریافت تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
-                scope.launch { state.claimTrial() }
+            if (cat?.trialOn != false) {
+                val size = cat?.let { AppApi.trialSize(it.trialMb, it.trialHours) }
+                GoldButton(if (size != null) trf("تست رایگان VIP · %s", size) else "دریافت تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
+                    scope.launch { state.claimTrial() }
+                }
             }
             LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.openStore(renew = false) }
         }

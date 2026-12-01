@@ -17,7 +17,24 @@ object AppApi {
 
     data class Plan(val id: Long, val name: String, val gb: Double, val days: Int, val users: Int, val toman: Long, val badge: String)
 
-    data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean)
+    /** trialMb / trialHours: اندازه‌ی تست رایگان VIP همین برنامه که پنل تعیین می‌کند (۰ = پنل نفرستاد) */
+    data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean,
+                       val trialMb: Int = 0, val trialHours: Int = 0)
+
+    /**
+     * ۱.۴۷: اندازه‌ی تست رایگان برای دکمه، با عدد انگلیسی: «2 گیگ · 2 روزه»، «500 مگ · 6 ساعته»، «1.5 گیگ · 2 روزه».
+     * null وقتی پنل اندازه را نفرستاده (دکمه همان «دریافت تست رایگان» می‌ماند).
+     */
+    fun trialSize(mb: Int, hours: Int): String? {
+        if (mb <= 0 || hours <= 0) return null
+        val vol = when {
+            mb >= 1024 && mb % 1024 == 0 -> trf("%d گیگ", mb / 1024)
+            mb >= 1024 -> trf("%s گیگ", String.format(java.util.Locale.US, "%.1f", mb / 1024.0))
+            else -> trf("%d مگ", mb)
+        }
+        val time = if (hours % 24 == 0) trf("%d روزه", hours / 24) else trf("%d ساعته", hours)
+        return "$vol · $time"
+    }
 
     data class TonOrder(
         val orderId: String, val tonAmount: String, val tonNano: String, val wallet: String, val memo: String, val uri: String,
@@ -125,8 +142,12 @@ object AppApi {
             Plan(id, p.optString("name").take(80), p.optDouble("gb", 0.0), p.optInt("days", 0), p.optInt("users", 1).coerceAtLeast(1), toman, p.optString("badge").take(24))
         }.take(4)
         val bot = j.optString("bot_username").takeIf { b -> b.length in 5..32 && b.all { it.isLetterOrDigit() || it == '_' } } ?: ""
+        val trial = j.optJSONObject("trial")
+        // اندازه‌ای که پنل برای تست VIP برنامه داده؛ عدد بی‌معنی (منفی، خیلی بزرگ، متن) نادیده گرفته می‌شود
+        val mb = trial?.optInt("quota_mb", 0)?.takeIf { it in 1..10240 } ?: 0
+        val hours = trial?.optInt("hours", 0)?.takeIf { it in 1..720 } ?: 0
         return Catalog(bot, j.optBoolean("ton_enabled"), j.optBoolean("toman_enabled"), plans, j.optString("apk_url").takeIf { it.startsWith("https://") } ?: "",
-            j.optJSONObject("trial")?.optBoolean("on", true) ?: true)
+            trial?.optBoolean("on", true) ?: true, mb, hours)
     }
 
     fun trial(hosts: List<String>, deviceId: String): Trial {
