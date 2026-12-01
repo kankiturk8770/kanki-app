@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
@@ -2082,7 +2083,7 @@ class AppState private constructor(context: Context) {
     var tonWalletMissing by mutableStateOf(false)
     var trialBusy by mutableStateOf(false)
     /** ۱.۴۷: فروشگاه دو مرحله دارد: ۱ پلن و کد تخفیف، ۲ قیمت لحظه‌ای و روش پرداخت */
-    var storeStep by mutableStateOf(1)
+    var storeStep by mutableIntStateOf(1)
     var storePlan by mutableStateOf<AppApi.Plan?>(null)
     var storeDiscount by mutableStateOf("")
     var quote by mutableStateOf<AppApi.Quote?>(null)
