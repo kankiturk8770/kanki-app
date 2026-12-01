@@ -132,14 +132,13 @@ fun LoginScreen(state: AppState) {
 
         Spacer(Modifier.height(14.dp))
         // ۱.۴۶: یک تست رایگان برای هر دستگاه، و خرید اشتراک تازه (Tonkeeper یا تومانی از راه ربات)
-        // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ اندازه‌اش از پنل روی دکمه، و اگر پنل
-        // تست را خاموش کرده دکمه نمی‌آید
+        // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ متن دکمه کوتاه («تست رایگان») و حجم و
+        // زمانش بعد از فعال شدن روی صفحه‌ی اتصال دیده می‌شود. اگر پنل تست را خاموش کرده، دکمه نمی‌آید. قفل یک تست برای
+        // هر دستگاه همان `claimTrial` است.
         LaunchedEffect(Unit) { if (state.catalog == null && !state.storeBusy) state.loadCatalog() }
-        val cat = state.catalog
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (cat?.trialOn != false) {
-                val size = cat?.let { AppApi.trialSize(it.trialMb, it.trialHours) }
-                GoldButton(if (size != null) trf("تست رایگان VIP · %s", size) else "دریافت تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
+            if (state.catalog?.trialOn != false) {
+                GoldButton("تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
                     scope.launch { state.claimTrial() }
                 }
             }
@@ -267,7 +266,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     // دکمه‌ی «برگشت» گوشی اول پنل باز را می‌بندد، بعد به تب خانه برمی‌گردد
     androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || state.accountOpen || showSplit || state.gameAppsOpen || state.storeOpen || state.pickerOpen || tab != KTab.HOME) {
         when {
-            state.storeOpen -> state.storeOpen = false
+            state.storeOpen -> state.storeBack()
             state.pickerOpen -> state.pickerOpen = false
             showSplit -> showSplit = false
             state.gameAppsOpen -> state.gameAppsOpen = false

@@ -1,5 +1,14 @@
 # Kanki VPN app — state
 
+## 1.47.0 (versionCode 125) — clean trial button, centered 2-step store with a live price card (with panel 3.82.1)
+- Login: green button «تست رایگان» (shown unless the panel's catalog says trial off); device lock unchanged (`claimTrial`).
+- `KDialog` (StoreUi): centered in `WindowInsets.safeDrawing` + 16/24 dp, dark backdrop over the K logo, fixed header (بازگشت ·
+  title · ✕), scrolling middle, fixed footer. `KSheet` stays for the server picker. Store: step 1 plans + discount + «ادامه و
+  انتخاب روش پرداخت» (`AppState.storeNext`); step 2 `QuoteCard` from `AppApi.quote` (`POST /api/app/quote`, read-only) and two
+  `PayOption` cards (Tonkeeper → `payTon`, toman bot → `payToman`); a pending TON order shows `TonWaiting` on step 2;
+  phone back = `storeBack()`. Store numbers ASCII (`planLine`, `asciiToman` with RLM). Tests: `StoreFlowTest.the_quote_is_read_as_the_panel_sent_it`,
+  `StoreShotsSmall/Tall` (360×640 / 360×800: centred, inside the screen, footer visible; PNGs in app/build/shots).
+
 ## 1.46.2 (versionCode 124) — the VIP trial's size on the login button (with panel 3.82)
 - The app's free trial is the only VIP trial (the bot's trial is V2Ray + AmneziaWG/WireGuard). `AppApi.Catalog.trialMb/trialHours`
   from `/api/app/catalog` `trial.quota_mb` (1..10240) / `trial.hours` (1..720), else 0; `AppApi.trialSize` → «2 گیگ · 2 روزه»

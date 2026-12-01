@@ -17,24 +17,14 @@ object AppApi {
 
     data class Plan(val id: Long, val name: String, val gb: Double, val days: Int, val users: Int, val toman: Long, val badge: String)
 
-    /** trialMb / trialHours: اندازه‌ی تست رایگان VIP همین برنامه که پنل تعیین می‌کند (۰ = پنل نفرستاد) */
-    data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean,
-                       val trialMb: Int = 0, val trialHours: Int = 0)
+    data class Catalog(val bot: String, val tonEnabled: Boolean, val tomanEnabled: Boolean, val plans: List<Plan>, val apkUrl: String, val trialOn: Boolean)
 
     /**
-     * ۱.۴۷: اندازه‌ی تست رایگان برای دکمه، با عدد انگلیسی: «2 گیگ · 2 روزه»، «500 مگ · 6 ساعته»، «1.5 گیگ · 2 روزه».
-     * null وقتی پنل اندازه را نفرستاده (دکمه همان «دریافت تست رایگان» می‌ماند).
+     * ۱.۴۷: پیش‌نمایش قیمت مرحله‌ی ۲ فروشگاه (`POST /api/app/quote` پنل ۳.۸۲، فقط خواندنی: سفارشی ساخته نمی‌شود و کد تخفیف
+     * مصرف نمی‌شود). همه‌ی اعداد همان‌اند که سفارش همین پلن می‌گیرد؛ هر کدام که نیامد یا بی‌معنی بود null.
      */
-    fun trialSize(mb: Int, hours: Int): String? {
-        if (mb <= 0 || hours <= 0) return null
-        val vol = when {
-            mb >= 1024 && mb % 1024 == 0 -> trf("%d گیگ", mb / 1024)
-            mb >= 1024 -> trf("%s گیگ", String.format(java.util.Locale.US, "%.1f", mb / 1024.0))
-            else -> trf("%d مگ", mb)
-        }
-        val time = if (hours % 24 == 0) trf("%d روزه", hours / 24) else trf("%d ساعته", hours)
-        return "$vol · $time"
-    }
+    data class Quote(val amountToman: Long, val usdAmount: Double?, val usdTomanRate: Long?, val tonUsdRate: Double?, val tonAmount: String?,
+                     val tonEnabled: Boolean, val discountPct: Int)
 
     data class TonOrder(
         val orderId: String, val tonAmount: String, val tonNano: String, val wallet: String, val memo: String, val uri: String,
@@ -142,12 +132,8 @@ object AppApi {
             Plan(id, p.optString("name").take(80), p.optDouble("gb", 0.0), p.optInt("days", 0), p.optInt("users", 1).coerceAtLeast(1), toman, p.optString("badge").take(24))
         }.take(4)
         val bot = j.optString("bot_username").takeIf { b -> b.length in 5..32 && b.all { it.isLetterOrDigit() || it == '_' } } ?: ""
-        val trial = j.optJSONObject("trial")
-        // اندازه‌ای که پنل برای تست VIP برنامه داده؛ عدد بی‌معنی (منفی، خیلی بزرگ، متن) نادیده گرفته می‌شود
-        val mb = trial?.optInt("quota_mb", 0)?.takeIf { it in 1..10240 } ?: 0
-        val hours = trial?.optInt("hours", 0)?.takeIf { it in 1..720 } ?: 0
         return Catalog(bot, j.optBoolean("ton_enabled"), j.optBoolean("toman_enabled"), plans, j.optString("apk_url").takeIf { it.startsWith("https://") } ?: "",
-            trial?.optBoolean("on", true) ?: true, mb, hours)
+            j.optJSONObject("trial")?.optBoolean("on", true) ?: true)
     }
 
     fun trial(hosts: List<String>, deviceId: String): Trial {
@@ -188,6 +174,27 @@ object AppApi {
     }
 
     class OrderError(val code: String) : IOException(code)
+
+    /** قیمت لحظه‌ای یک پلن پیش از انتخاب روش پرداخت؛ کد تخفیف نامعتبر → OrderError("invalid_discount_code") */
+    fun quote(hosts: List<String>, planId: Long, discount: String?): Quote {
+        val b = JSONObject().put("plan_id", planId)
+        discount?.trim()?.takeIf { it.isNotEmpty() }?.let { b.put("discount_code", it) }
+        val r = call(hosts, "POST", "/api/app/quote", b)
+        // پنل پلن نامعلوم را با «unknown_plan» رد می‌کند؛ ۴۰۴ بی‌متن = پنل قدیمی‌تر از ۳.۸۲.۱ که quote ندارد (پرداخت TON
+        // همچنان کار می‌کند و نرخ‌ها را با خود سفارش نشان می‌دهد)
+        if (r.status == 404) throw OrderError(r.json.optString("error").takeIf { it == "unknown_plan" } ?: "quote_unavailable")
+        if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })
+        return parseQuote(r.json) ?: throw OrderError("bad answer")
+    }
+
+    /** پاسخ quote؛ null وقتی مبلغ تومانی نیامده (بقیه‌ی نرخ‌ها هر کدام نیامد فقط پنهان می‌شود) */
+    fun parseQuote(j: JSONObject): Quote? {
+        val r = orderRates(j) ?: return null
+        val amount = r.amountToman ?: return null
+        val ton = j.optString("ton_amount").takeIf { s -> s.length in 1..24 && s.all { it.isDigit() || it == '.' } && s.count { it == '.' } <= 1 && s.first() != '.' }
+        val pct = j.optInt("discount_pct", 0).takeIf { it in 0..90 } ?: 0
+        return Quote(amount, r.usdAmount, r.usdTomanRate, r.tonUsdRate, ton, j.optBoolean("ton_enabled", true), pct)
+    }
 
     /** خواندن وضعیت (هیچ‌وقت چیزی را عوض نمی‌کند) */
     fun status(hosts: List<String>, orderId: String): Status {

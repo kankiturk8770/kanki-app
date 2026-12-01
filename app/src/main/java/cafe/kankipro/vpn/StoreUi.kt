@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -93,89 +96,274 @@ fun KSheet(visible: Boolean, title: String, onClose: () -> Unit, content: @Compo
     }
 }
 
-/** «۱۲۵٬۰۰۰ تومان» / «125,000 Toman» */
-fun tomanText(t: Long): String = faDigits(String.format(java.util.Locale.US, "%,d", t)) + " " + tr("تومان")
+/**
+ * ۱.۴۷: پنجره‌ی وسط صفحه برای فروشگاه دو مرحله‌ای: دقیقاً وسط عمودی و افقی، دور از نوار سیستم (safe drawing) و پشتش
+ * پرده‌ی تیره که لوگوی K پس‌زمینه را می‌پوشاند. سربرگ ثابت (بازگشت اختیاری، عنوان، ✕)، میانه‌ی اسکرول‌شونده و پایین
+ * ثابت (دکمه‌ی اصلی همیشه دیده می‌شود، حتی روی گوشی کوتاه). لمس پرده یا ✕ می‌بندد.
+ */
+@Composable
+fun KDialog(
+    visible: Boolean,
+    title: String,
+    onClose: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val mc = K.Gold
+    AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Box(
+            Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xE602060A), Color(0xF5000000))))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+        )
+    }
+    Box(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = D.PagePad, vertical = D.S6),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible,
+            enter = scaleIn(tween(240), initialScale = .94f) + fadeIn(tween(220)),
+            exit = scaleOut(tween(180), targetScale = .96f) + fadeOut(tween(160)),
+        ) {
+            val shape = RoundedCornerShape(D.RX)
+            Column(
+                Modifier.widthIn(max = 440.dp).fillMaxWidth()
+                    .testTag("kdialog")
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .98f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .99f))))
+                    .border(1.dp, Brush.verticalGradient(listOf(mc.copy(alpha = .55f), mc.copy(alpha = .16f), Color.White.copy(alpha = .06f))), shape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                    .padding(start = D.S4, end = D.S4, top = D.S3, bottom = D.S4),
+            ) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) {
+                        val pill = RoundedCornerShape(50)
+                        Row(
+                            Modifier.clip(pill).background(Color.White.copy(alpha = .05f)).border(1.dp, mc.copy(alpha = .3f), pill)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
+                                .padding(horizontal = D.S3, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // پیکان «برگشت» رو به شروع متن: در فارسی به راست، در انگلیسی به چپ
+                            T(if (LangState.en) "‹" else "›", size = 16.sp, color = mc, weight = FontWeight.Black, maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            T("بازگشت", size = 13.sp, color = mc, weight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Spacer(Modifier.width(D.S2))
+                    }
+                    T(title, size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(D.S2))
+                    RoundIcon(D.IconBox, K.Sub, onClick = onClose) {
+                        Canvas(Modifier.size(13.dp)) {
+                            val w = size.width
+                            drawLine(K.Text, Offset(0f, 0f), Offset(w, w), w * .17f, StrokeCap.Round)
+                            drawLine(K.Text, Offset(w, 0f), Offset(0f, w), w * .17f, StrokeCap.Round)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(D.S2))
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+                if (footer != null) {
+                    Spacer(Modifier.height(D.S3))
+                    Column(Modifier.fillMaxWidth().testTag("kdialog-footer")) { footer() }
+                }
+            }
+        }
+    }
+}
 
-/** «۵۰ گیگ · ۳۰ روز · ۲ کاربر» */
+/**
+ * «50 گیگ · 30 روز · 1 کاربر» با رقم لاتین (۱.۴۷: رقم فارسی کنار «·» مثل «۱۰» خوانده می‌شد چون صفر فارسی هم نقطه است)
+ */
 fun planLine(p: AppApi.Plan): String {
     val gb = if (p.gb % 1.0 == 0.0) p.gb.toLong().toString() else p.gb.toString()
     return if (LangState.en) "$gb GB · ${p.days} days · ${p.users} ${if (p.users == 1) "user" else "users"}"
-    else faDigits(gb) + " گیگ · " + faDigits(p.days.toString()) + " روز · " + faDigits(p.users.toString()) + " کاربر"
+    else "$gb گیگ · ${p.days} روز · ${p.users} کاربر"
 }
 
-/** فروشگاه: چهار پلن یکپارچه، تمدید همین اشتراک یا اشتراک تازه، کد تخفیف، Tonkeeper و خرید تومانی از راه ربات */
+/**
+ * فروشگاه دو مرحله‌ای (۱.۴۷) در پنجره‌ی وسط صفحه:
+ * ۱) «خرید اشتراک»: پلن‌ها (با برچسب پرفروش / ویژه)، کد تخفیف اختیاری و «ادامه و انتخاب روش پرداخت»؛
+ * ۲) «انتخاب روش پرداخت»: کارت قیمت لحظه‌ای از پنل (پلن و مبلغ تومانی، نرخ دلار، نرخ TON، مبلغ TON برجسته) و دو کارت
+ *    پرداخت: Tonkeeper (فعال‌سازی خودکار) و تومانی از راه ربات تلگرام. سفارش TON در انتظار همین‌جا پیگیری می‌شود.
+ */
 @Composable
 fun StoreSheet(state: AppState) {
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
     var pick by remember { mutableStateOf<Long?>(null) }
     var discount by remember { mutableStateOf("") }
-    KSheet(state.storeOpen, if (state.storeRenew) "تمدید اشتراک" else "خرید اشتراک", onClose = { state.storeOpen = false }) {
-        if (state.loggedIn) {
-            Segmented(
-                listOf(SegItem("renew", "تمدید اشتراک فعلی"), SegItem("new", "اشتراک تازه")),
-                if (state.storeRenew) "renew" else "new",
-                enabled = state.tonOrder == null,
-                onSelect = { state.storeRenew = it == "renew" },
-            )
-            Spacer(Modifier.height(D.S3))
-        }
-        val cat = state.catalog
-        when {
-            cat == null && state.storeBusy -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-            cat == null -> {
-                T(state.storeMsg ?: "فهرست پلن‌ها دریافت نشد.", size = 13.sp, color = K.Red)
-                Spacer(Modifier.height(D.S2))
-                LineButton("تلاش دوباره", Modifier.fillMaxWidth()) { state.loadCatalog() }
-            }
-            cat.plans.isEmpty() -> T("فعلاً پلنی برای فروش نیست.", size = 13.sp, color = K.Sub)
-            else -> {
-                val sel = cat.plans.firstOrNull { it.id == pick } ?: cat.plans.first()
-                cat.plans.forEach { p -> PlanRow(p, p.id == sel.id, enabled = state.tonOrder == null) { pick = p.id } }
-                Spacer(Modifier.height(D.S2))
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    OutlinedTextField(
-                        value = discount,
-                        onValueChange = { v -> discount = v.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(32) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = state.tonOrder == null,
-                        placeholder = { T("کد تخفیف (اختیاری)", size = 13.sp, color = K.Sub, weight = FontWeight.Normal) },
-                        textStyle = TextStyle(fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = K.Text),
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = K.Gold.copy(alpha = .8f), unfocusedBorderColor = K.Gold.copy(alpha = .25f),
-                            focusedContainerColor = Color(0x33000000), unfocusedContainerColor = Color(0x33000000), cursorColor = K.Gold,
-                        ),
-                    )
-                }
+    val cat = state.catalog
+    val sel = cat?.plans?.let { ps -> ps.firstOrNull { it.id == pick } ?: ps.firstOrNull() }
+    val step2 = state.storeStep == 2
+    KDialog(
+        state.storeOpen,
+        if (step2) "انتخاب روش پرداخت" else if (state.storeRenew) "تمدید اشتراک" else "خرید اشتراک",
+        onClose = { state.storeOpen = false },
+        onBack = if (step2) ({ state.storeBack() }) else null,
+        footer = if (!step2 && sel != null) ({
+            GoldButton("ادامه و انتخاب روش پرداخت", Modifier.fillMaxWidth()) { state.storeNext(sel, discount) }
+        }) else null,
+    ) {
+        if (!step2) {
+            if (state.loggedIn) {
+                Segmented(
+                    listOf(SegItem("renew", "تمدید اشتراک فعلی"), SegItem("new", "اشتراک تازه")),
+                    if (state.storeRenew) "renew" else "new",
+                    enabled = state.tonOrder == null,
+                    onSelect = { state.storeRenew = it == "renew" },
+                )
                 Spacer(Modifier.height(D.S3))
-                // روش ۱: Tonkeeper (شبکه‌ی TON)
-                T("پرداخت مستقیم درون‌برنامه‌ای از طریق کیف پول Tonkeeper (شبکه TON) انجام می‌شود؛ پس از تایید تراکنش روی شبکه، اشتراک شما به صورت خودکار فعال می‌گردد.",
-                    size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
-                Spacer(Modifier.height(D.S2))
-                val order = state.tonOrder
-                if (order == null) {
-                    if (cat.tonEnabled) GoldButton("پرداخت با Tonkeeper", Modifier.fillMaxWidth(), loading = state.storeBusy) { state.payTon(sel, discount) }
-                    else T("پرداخت با TON فعلاً فعال نیست.", size = 12.sp, color = K.Warn)
-                } else {
-                    TonWaiting(order, state.tonWalletMissing, state.payChecking, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" },
-                        onCheck = { state.checkPayment() }) {
-                        openUrl(ctx, order.uri)
+            }
+            when {
+                cat == null && state.storeBusy -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                cat == null -> {
+                    T(state.storeMsg ?: "فهرست پلن‌ها دریافت نشد.", size = 13.sp, color = K.Red)
+                    Spacer(Modifier.height(D.S2))
+                    LineButton("تلاش دوباره", Modifier.fillMaxWidth()) { state.loadCatalog() }
+                }
+                sel == null -> T("فعلاً پلنی برای فروش نیست.", size = 13.sp, color = K.Sub)
+                else -> {
+                    cat.plans.forEach { p -> PlanRow(p, p.id == sel.id, enabled = state.tonOrder == null) { pick = p.id } }
+                    Spacer(Modifier.height(D.S1))
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = discount,
+                            onValueChange = { v -> discount = v.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(32) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            enabled = state.tonOrder == null,
+                            placeholder = { T("کد تخفیف (اختیاری)", size = 13.sp, color = K.Sub, weight = FontWeight.Normal) },
+                            textStyle = TextStyle(fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = K.Text),
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = K.Gold.copy(alpha = .8f), unfocusedBorderColor = K.Gold.copy(alpha = .25f),
+                                focusedContainerColor = Color(0x33000000), unfocusedContainerColor = Color(0x33000000), cursorColor = K.Gold,
+                            ),
+                        )
                     }
                 }
-                Spacer(Modifier.height(D.S3))
-                // روش ۲: تومانی از راه ربات تلگرام
-                if (cat.bot.isNotEmpty() && cat.tomanEnabled) {
-                    LineButton("خرید تومانی از طریق ربات تلگرام", Modifier.fillMaxWidth()) { state.payToman(sel) }
+            }
+        } else {
+            val plan = state.storePlan ?: sel
+            val order = state.tonOrder
+            if (order != null) {
+                TonWaiting(order, state.tonWalletMissing, state.payChecking, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" },
+                    onCheck = { state.checkPayment() }) {
+                    openUrl(ctx, order.uri)
                 }
-                state.storeMsg?.let {
+            } else if (plan != null && cat != null) {
+                QuoteCard(plan, state.quote, state.quoteBusy, state.quoteMsg) { state.loadQuote() }
+                Spacer(Modifier.height(D.S3))
+                if (cat.tonEnabled && state.quote?.tonEnabled != false) {
+                    PayOption("پرداخت با Tonkeeper (شبکه TON)", "فعال‌سازی خودکار و فوری داخل اپلیکیشن", primary = true, busy = state.storeBusy) {
+                        state.payTon(plan, state.storeDiscount)
+                    }
+                } else {
+                    T("پرداخت با TON فعلاً فعال نیست.", size = 12.sp, color = K.Warn)
+                }
+                if (cat.bot.isNotEmpty() && cat.tomanEnabled) {
                     Spacer(Modifier.height(D.S2))
-                    T(it, size = 13.sp, color = K.Red)
+                    PayOption("پرداخت تومانی (از طریق ربات تلگرام)",
+                        "پرداخت ریالی فعلاً به‌صورت آنی از طریق ربات تلگرام انجام می‌شود؛ درگاه مستقیم داخل اپ به‌زودی فعال خواهد شد.",
+                        primary = false, busy = false) { state.payToman(plan) }
                 }
             }
         }
+        state.storeMsg?.let {
+            Spacer(Modifier.height(D.S2))
+            T(it, size = 13.sp, color = K.Red)
+        }
+    }
+}
+
+/**
+ * کارت قیمت مرحله‌ی ۲، از پاسخ فقط‌خواندنی quote پنل: پلن و مبلغ تومانی، نرخ لحظه‌ای دلار و تون‌کوین و مبلغ قابل پرداخت با TON
+ * (برجسته). همه‌ی اعداد لاتین؛ هر نرخی که نیامد پنهان. در حال خواندن: چرخنده؛ خطا: پیام و «تلاش دوباره».
+ */
+@Composable
+private fun QuoteCard(plan: AppApi.Plan, q: AppApi.Quote?, busy: Boolean, msg: String?, onRetry: () -> Unit) {
+    val shape = RoundedCornerShape(D.RM)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Color.Black.copy(alpha = .28f)).border(1.dp, K.Gold.copy(alpha = .28f), shape)
+            .padding(horizontal = D.S3, vertical = D.S3),
+    ) {
+        T("پلن انتخابی", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(planLine(plan), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(D.S2))
+            T(asciiToman(q?.amountToman ?: plan.toman), size = 14.sp, color = K.Gold, weight = FontWeight.Black, maxLines = 1)
+        }
+        if (q != null && q.discountPct > 0) T(trf("تخفیف %d٪ اعمال شد", q.discountPct), size = 11.sp, color = K.Gold, weight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.height(D.S2))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(K.Gold.copy(alpha = .14f)))
+        Spacer(Modifier.height(D.S2))
+        when {
+            q != null -> {
+                q.usdTomanRate?.let { RateRow("نرخ لحظه‌ای دلار", asciiToman(it), ltr = false) }
+                q.tonUsdRate?.let { RateRow("نرخ لحظه‌ای تون‌کوین", "1 TON = $" + tonUsdText(it), ltr = true) }
+                q.tonAmount?.let { ton ->
+                    Spacer(Modifier.height(D.S2))
+                    val hl = RoundedCornerShape(D.RS)
+                    Row(
+                        Modifier.fillMaxWidth().clip(hl).background(K.Gold.copy(alpha = .10f)).border(1.dp, K.Gold.copy(alpha = .5f), hl)
+                            .padding(horizontal = D.S3, vertical = D.S2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T("مبلغ قابل پرداخت با TON", size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(D.S2))
+                        Column(horizontalAlignment = Alignment.End) {
+                            T("$ton TON", size = 19.sp, color = K.Gold, weight = FontWeight.Black, font = Poppins, ltr = true, maxLines = 1)
+                            q.usdAmount?.let { T("~ $" + usdText(it), size = 11.sp, color = K.Sub, weight = FontWeight.SemiBold, font = Poppins, ltr = true, maxLines = 1) }
+                        }
+                    }
+                }
+            }
+            msg != null && !busy -> {
+                T(msg.ifBlank { "نرخ لحظه‌ای دریافت نشد." }, size = 12.sp, color = K.Red)
+                Spacer(Modifier.height(D.S2))
+                LineButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = onRetry)
+            }
+            else -> Row(Modifier.fillMaxWidth().heightIn(min = 72.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Spinner(18.dp)
+                Spacer(Modifier.width(D.S2))
+                T("در حال دریافت نرخ لحظه‌ای…", size = 12.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * «270,000 تومان» با رقم لاتین در هر دو زبان (پلن‌ها، کارت قیمت و نرخ‌ها). در فارسی با علامت راست‌به‌چپ (RLM) شروع می‌شود
+ * تا عدد همیشه سمت راست «تومان» بنشیند، حتی وقتی متن با رقم شروع شده است.
+ */
+fun asciiToman(v: Long): String = if (LangState.en) tomanRateText(v) + " Toman" else "\u200F" + tomanRateText(v) + " تومان"
+
+@Composable
+private fun RateRow(label: String, value: String, ltr: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        T(label, size = 12.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(D.S2))
+        T(value, size = 13.sp, color = K.Text, weight = FontWeight.Bold, font = if (ltr) Poppins else Vazir, ltr = ltr, maxLines = 1)
+    }
+}
+
+/** یک کارت روش پرداخت: اصلی (سبز پر، Tonkeeper) یا دوم (شیشه‌ی تیره، ربات)؛ عنوان و زیرعنوان کوتاه */
+@Composable
+private fun PayOption(title: String, subtitle: String, primary: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(D.RL)
+    val base = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+    Column(
+        (if (primary) base.goldFill(shape, enabled = !busy) else base.goldGlass(shape))
+            .pressable(enabled = !busy, onClick = onClick)
+            .padding(horizontal = D.S4, vertical = D.S3),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        T(if (busy) "لطفاً صبر کنید…" else title, size = 15.sp, color = if (primary) K.OnGold else K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+        Spacer(Modifier.height(2.dp))
+        T(subtitle, size = 11.5.sp, color = if (primary) K.OnGold.copy(alpha = .78f) else K.Sub, weight = FontWeight.Normal)
     }
 }
 
@@ -200,7 +388,7 @@ private fun PlanRow(p: AppApi.Plan, selected: Boolean, enabled: Boolean, onClick
             if (p.badge.isNotBlank()) T(p.badge, size = 11.sp, color = K.Gold, weight = FontWeight.Bold, maxLines = 1)
         }
         Spacer(Modifier.width(D.S2))
-        T(tomanText(p.toman), size = 13.sp, color = if (selected) K.Gold else K.Text, weight = FontWeight.Black, maxLines = 1)
+        T(asciiToman(p.toman), size = 13.sp, color = if (selected) K.Gold else K.Text, weight = FontWeight.Black, maxLines = 1)
     }
 }
 

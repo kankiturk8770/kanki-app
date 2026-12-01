@@ -2081,6 +2081,14 @@ class AppState private constructor(context: Context) {
     var tonOrder by mutableStateOf<AppApi.TonOrder?>(null)
     var tonWalletMissing by mutableStateOf(false)
     var trialBusy by mutableStateOf(false)
+    /** ۱.۴۷: فروشگاه دو مرحله دارد: ۱ پلن و کد تخفیف، ۲ قیمت لحظه‌ای و روش پرداخت */
+    var storeStep by mutableStateOf(1)
+    var storePlan by mutableStateOf<AppApi.Plan?>(null)
+    var storeDiscount by mutableStateOf("")
+    var quote by mutableStateOf<AppApi.Quote?>(null)
+    var quoteBusy by mutableStateOf(false)
+    var quoteMsg by mutableStateOf<String?>(null)
+    private var quoteJob: kotlinx.coroutines.Job? = null
     private var payWatch: PayWatch? = null
     /** «بررسی وضعیت پرداخت» در حال خواندن */
     var payChecking by mutableStateOf(false)
@@ -2089,8 +2097,45 @@ class AppState private constructor(context: Context) {
     fun openStore(renew: Boolean) {
         storeRenew = renew && loggedIn
         storeMsg = null
+        // سفارش TON در انتظار: همان مرحله‌ی پرداخت؛ وگرنه از انتخاب پلن
+        storeStep = if (tonOrder != null) 2 else 1
         storeOpen = true
         if (catalog == null && !storeBusy) loadCatalog()
+    }
+
+    /** مرحله‌ی ۱ → ۲: پلن و کد تخفیف انتخاب شد؛ قیمت لحظه‌ای از پنل خوانده می‌شود */
+    fun storeNext(plan: AppApi.Plan, discount: String) {
+        storePlan = plan
+        storeDiscount = discount.trim()
+        storeMsg = null
+        storeStep = 2
+        loadQuote()
+    }
+
+    /** «بازگشت» و دکمه‌ی برگشت گوشی: از مرحله‌ی ۲ به ۱ (سفارش TON در انتظار سر جایش می‌ماند)، از مرحله‌ی ۱ بستن */
+    fun storeBack() {
+        if (storeStep == 2) { storeStep = 1; storeMsg = null } else storeOpen = false
+    }
+
+    fun loadQuote() {
+        val p = storePlan ?: return
+        quoteJob?.cancel()
+        quote = null; quoteMsg = null; quoteBusy = true
+        val discount = storeDiscount
+        val job = bg.launch {
+            try {
+                quote = withContext(Dispatchers.IO) { AppApi.quote(AppApi.hosts(base), p.id, discount) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AppApi.OrderError) {
+                quoteMsg = orderErrorText(e.code)
+            } catch (e: Exception) {
+                quoteMsg = PanelError.of(e).persian
+            }
+        }
+        quoteJob = job
+        // فقط درخواست آخر «در حال خواندن» را خاموش می‌کند (درخواست لغوشده‌ی قبلی نه)
+        job.invokeOnCompletion { if (quoteJob === job) quoteBusy = false }
     }
 
     fun loadCatalog() {
@@ -2137,6 +2182,7 @@ class AppState private constructor(context: Context) {
     private fun orderErrorText(code: String): String = when (code) {
         "ton_unavailable", "rate_unavailable" -> "پرداخت با TON الان در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
         "invalid_discount_code" -> "کد تخفیف معتبر نیست."
+        "quote_unavailable" -> "نرخ لحظه‌ای دریافت نشد."
         "unknown_activation_code" -> "این اشتراک پیدا نشد؛ یک بار خارج و دوباره وارد شوید."
         "sales_closed" -> "فروش موقتاً بسته است."
         "bot_unavailable" -> "ربات فعلاً در دسترس نیست؛ کمی بعد دوباره امتحان کنید."

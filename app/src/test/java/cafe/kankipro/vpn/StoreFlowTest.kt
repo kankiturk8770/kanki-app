@@ -90,26 +90,21 @@ class StoreFlowTest {
     private fun hosts() = listOf("https://127.0.0.1:${subDomain.port}", "https://127.0.0.1:${panel.port}")
 
     /**
-     * 1.47: the VIP trial's size comes from the panel's catalog (`trial.quota_mb`, `trial.hours`, panel 3.82: 2048 MB ·
-     * 48 h) and is shown on the button with English digits; nonsense values are dropped (the button keeps its plain
-     * label), and a trial the panel switched off hides the button
+     * 1.47: step 2 reads the panel's read-only quote (`POST /api/app/quote`, panel 3.82): the toman price after the
+     * discount, the live rates and the TON amount exactly as sent; nonsense numbers are dropped; no toman price = no
+     * quote. A dead discount code is the panel's own 400 → «کد تخفیف معتبر نیست.»; a panel with the trial off hides
+     * the login's trial button.
      */
     @Test
-    fun the_trial_size_on_the_button_is_the_panels_own() {
+    fun the_quote_is_read_as_the_panel_sent_it() {
+        val q = AppApi.parseQuote(JSONObject("""{"plan_id":12,"amount_toman":243000,"discount_pct":10,"usd_amount":2.43,"usd_toman_rate":100000,"ton_usd_rate":2.0,"ton_amount":"1.215","ton_enabled":true}"""))!!
+        assertEquals(AppApi.Quote(243000, 2.43, 100000, 2.0, "1.215", true, 10), q)
+        val bad = AppApi.parseQuote(JSONObject("""{"amount_toman":243000,"usd_toman_rate":-5,"ton_usd_rate":"x","ton_amount":"1.2.3","discount_pct":500,"ton_enabled":false}"""))!!
+        assertEquals(AppApi.Quote(243000, null, null, null, null, false, 0), bad)
+        assertEquals(null, AppApi.parseQuote(JSONObject("""{"usd_toman_rate":100000,"ton_amount":"1.2"}""")))
         val base = """{"bot_username":"KankiBot","ton_enabled":true,"toman_enabled":true,"plans":[],"""
-        val c = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true,"quota_mb":2048,"hours":48}}"""))
-        assertEquals(Triple(true, 2048, 48), Triple(c.trialOn, c.trialMb, c.trialHours))
-        assertEquals("2 گیگ · 2 روزه", AppApi.trialSize(c.trialMb, c.trialHours))
-        assertEquals("500 مگ · 6 ساعته", AppApi.trialSize(500, 6))
-        assertEquals("1.5 گیگ · 36 ساعته", AppApi.trialSize(1536, 36))
-        for (bad in listOf(""""quota_mb":-5,"hours":48""", """"quota_mb":"lots","hours":48""", """"quota_mb":999999,"hours":48""", """"quota_mb":2048,"hours":0""")) {
-            val x = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true,$bad}}"""))
-            assertEquals(bad, null, AppApi.trialSize(x.trialMb, x.trialHours))
-        }
-        // an older panel sends no size: the plain label; a panel with the trial off: no button
-        val old = AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true}}"""))
-        assertEquals(null, AppApi.trialSize(old.trialMb, old.trialHours))
         assertEquals(false, AppApi.parseCatalog(JSONObject(base + """"trial":{"on":false,"quota_mb":2048,"hours":48}}""")).trialOn)
+        assertEquals(true, AppApi.parseCatalog(JSONObject(base + """"trial":{"on":true}}""")).trialOn)
     }
 
     @Test
