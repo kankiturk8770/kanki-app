@@ -1,6 +1,6 @@
 # Kanki VPN app — state
 
-## 1.46.0 polish — Tonkeeper rate summary, instant return check, clean protocol labels, expiry, 7-step tour (`main`, with panel 3.77.6)
+## 1.46.1 (versionCode 123) — Tonkeeper rate summary, instant return check, clean protocol labels, expiry, 7-step tour (`main`, with panel 3.77.6)
 - Store (`AppApi.orderRates`, `StoreUi.TonSummary`): `amount_toman`/`usd_amount`/`usd_toman_rate`/`ton_usd_rate` from `POST /api/app/orders`
   shown as sent (non-positive / string / absurd values dropped; missing rate → line hidden). Card above «باز کردن Tonkeeper»:
   `<ton> TON (~ $x.xx)` + `دلار … ت · تون‌کوین $…` (LRI/PDI-isolated), then «بررسی وضعیت پرداخت», then a QR / Copy fold.
