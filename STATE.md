@@ -1,5 +1,14 @@
 # Kanki VPN app — state
 
+## Windows 1.4.0 — Subscription tab + secure store, no trial (with Android 1.50 / panel 3.84.1)
+- UI: `SubPage` (crown emblem, `SubRing` thin rings, connections, `code` row), `LineIcons` (nav_home/globe/crown/sliders, 1.75
+  stroke), `NavTab` lens (no solid block), `GlassPill`; speed test and the account sheet removed; sign out in Settings.
+- Store: `Store.cs` (2 steps, TON waiting view, `CheckPurchase` every 5 s while active + on `Activated`, `DoneSheet`); opens only
+  `BotLink`/`TonLink`-shaped links. Service: `internal/store` (parsers, `Diff`, `Decide`, `Pending`), `sub.AppCall` (one host at a
+  time), `core/purchase.go` (`StoreCatalog/Quote/Ton/Toman/Check/Cancel`, `storeMu` TryLock), IPC `store_*` + `code`.
+- Not ported on purpose: free trial, first-purchase offer (trial-bound). Still behind Android: green Kanki Glass themes
+  (Windows has yellow/crimson), Kanki DNS mode. Build here: /opt/dotnet 8 (`dotnet build -c Release`), Go via GOTOOLCHAIN=auto.
+
 ## 1.50.0 (versionCode 128) — toman purchase confirmed in-app, no return link (with panel 3.84.0)
 - `Purchase.kt`: `SubSnapshot` (remaining GB / expiry / active), `PurchaseDiff.changed` (ACTIVATED / RENEWED / null),
   `PurchaseAction.of` (signed in: Refresh or OtherAccount, never Login over it; signed out: Login only a valid code),
