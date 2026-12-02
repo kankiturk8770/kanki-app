@@ -198,7 +198,7 @@ private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
                 T("سلام، من کانکی‌ام", size = 20.sp, color = K.Gold, weight = FontWeight.Black, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(D.S3))
-            GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ اتصال، حالت‌ها، گیمینگ، سرورها، تست سرعت و تنظیمات؛ کمتر از یه دقیقه.")
+            GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ اتصال، حالت‌ها، گیمینگ، سرورها، اشتراک و تنظیمات؛ کمتر از یه دقیقه.")
             Spacer(Modifier.height(D.S5))
             GoldButton("آره، نشونم بده", Modifier.fillMaxWidth()) { onAnswer(true) }
             Spacer(Modifier.height(D.S1))

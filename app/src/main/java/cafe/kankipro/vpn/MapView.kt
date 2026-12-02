@@ -135,6 +135,8 @@ object GeoLookup {
     }
 
     /** شبکه‌ی VPN یا شبکه‌ی اصلی (وای‌فای/دیتا) که اینترنت دارد */
+    // allNetworks: the only synchronous way to see the phone's real (non-VPN) network while the app's own VPN is up
+    @Suppress("DEPRECATION")
     private fun network(ctx: Context, vpn: Boolean): Network? = runCatching {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
         cm.allNetworks.firstOrNull { n ->

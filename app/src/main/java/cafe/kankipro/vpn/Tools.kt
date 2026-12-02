@@ -195,12 +195,6 @@ object RealPing {
         }
     }.getOrNull()
 
-    /** پینگ و جیتر برای تست سرعت */    /** یک بار گرم‌کردن، سپس کمترین زمان از چند تلاش */
-    fun measure(tries: Int = 4): Long? {
-        once()
-        val r = (1..tries).mapNotNull { once() }
-        return r.minOrNull()
-    }
 }
 
 

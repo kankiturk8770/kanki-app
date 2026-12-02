@@ -263,7 +263,7 @@ fun StoreSheet(state: AppState) {
                 QuoteCard(plan, state.quote, state.quoteBusy, state.quoteMsg) { state.loadQuote() }
                 Spacer(Modifier.height(D.S3))
                 if (cat.tonEnabled && state.quote?.tonEnabled != false) {
-                    PayOption("پرداخت با Tonkeeper (شبکه TON)", "فعال‌سازی خودکار و فوری داخل اپلیکیشن", primary = true, busy = state.storeBusy) {
+                    PayOption("پرداخت با Tonkeeper", primary = true, busy = state.storeBusy) {
                         state.payTon(plan, state.storeDiscount)
                     }
                 } else {
@@ -271,10 +271,11 @@ fun StoreSheet(state: AppState) {
                 }
                 if (cat.bot.isNotEmpty() && cat.tomanEnabled) {
                     Spacer(Modifier.height(D.S2))
-                    PayOption("پرداخت تومانی (از طریق ربات تلگرام)",
-                        "پرداخت ریالی فعلاً به‌صورت آنی از طریق ربات تلگرام انجام می‌شود؛ درگاه مستقیم داخل اپ به‌زودی فعال خواهد شد.",
-                        primary = false, busy = false) { state.payToman(plan) }
+                    PayOption("پرداخت تومانی (ربات تلگرام)", primary = false, busy = false) { state.payToman(plan) }
                 }
+                Spacer(Modifier.height(D.S3))
+                T("پرداخت TON آنی است · پرداخت ریالی فعلاً از طریق ربات تلگرام انجام می‌شود.", size = 11.sp, color = K.Sub,
+                    weight = FontWeight.Normal, modifier = Modifier.fillMaxWidth().padding(horizontal = D.S2))
             }
         }
         state.storeMsg?.let {
@@ -377,20 +378,18 @@ private fun OfferRibbon(o: AppApi.Offer) {
     }
 }
 
-/** یک کارت روش پرداخت: اصلی (سبز پر، Tonkeeper) یا دوم (شیشه‌ی تیره، ربات)؛ عنوان و زیرعنوان کوتاه */
+/** یک دکمه‌ی روش پرداخت، یک‌خطی و بی زیرعنوان: اصلی (سبز پر، Tonkeeper) یا دوم (شیشه‌ی تیره، ربات) */
 @Composable
-private fun PayOption(title: String, subtitle: String, primary: Boolean, busy: Boolean, onClick: () -> Unit) {
+private fun PayOption(title: String, primary: Boolean, busy: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(D.RL)
-    val base = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-    Column(
+    val base = Modifier.fillMaxWidth().height(D.BtnH + 4.dp)
+    Box(
         (if (primary) base.goldFill(shape, enabled = !busy) else base.goldGlass(shape))
             .pressable(enabled = !busy, onClick = onClick)
-            .padding(horizontal = D.S4, vertical = D.S3),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = D.S4),
+        contentAlignment = Alignment.Center,
     ) {
         T(if (busy) "لطفاً صبر کنید…" else title, size = 15.sp, color = if (primary) K.OnGold else K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-        Spacer(Modifier.height(2.dp))
-        T(subtitle, size = 11.5.sp, color = if (primary) K.OnGold.copy(alpha = .78f) else K.Sub, weight = FontWeight.Normal)
     }
 }
 

@@ -1,5 +1,13 @@
 # Kanki VPN app — state
 
+## 1.49.0 (versionCode 127) — Subscription tab, Speed Test / My Internet removed, new nav icons, one-line pay buttons (with panel 3.83.0)
+- Removed `SpeedUi.kt`, `Speed.kt` (`SpeedEngine`, `Aim`, `UdpSeries`), `NetCheck.kt`, `SpeedTest.kt`, the AppState speed/net section and their I18n keys;
+  the UDP packet series the gaming probe needs now lives privately in `Probe.series`. `KTab` = HOME, SERVERS, SUB, SETTINGS.
+- `SubTab.kt`: `subTabUi(Account, now)` (pure; GB ring = left/limit, time ring = left/(expires − `Account.createdAt`, from panel
+  `created_ts`, else 30 d); < 1 day → hours) + `SubscriptionContent` (status pill, two rings, `اتصال همزمان`, `تمدید اشتراک`, بروزرسانی ·
+  کپی کد · پشتیبانی). `copyCode` copies the activation code (also in the account sheet; `subLink` removed). Test `SubTabTest`.
+- `navIcon` redrawn (uniform 1.8 stroke, duotone); idle tabs `NavIdle` cool gray. Store step 2: `PayOption(title)` single line + footnote.
+
 ## 1.48.0 (versionCode 126) — the trial's first-purchase offer: robot card + discounted store (with panel 3.82.3)
 - `AppApi.offer(hosts, deviceId)` / `parseOffer` (`POST /api/app/offer`); `AppState.offer`, `loadOffer()` (home, login, store; ≤ every
   10 min). Quote / TON order / toman intent send `device_id`; the panel prices (never a percent from the app).

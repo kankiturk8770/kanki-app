@@ -100,6 +100,8 @@ object Modes {
 
 
     /** اسم شبکه‌ی فعلی برای حافظه‌ی اپراتور: «wifi» یا کد اپراتور موبایل (مثل 43235 ایرانسل) */
+    // allNetworks: the only synchronous way to see the phone's real (non-VPN) network while the app's own VPN is up
+    @Suppress("DEPRECATION")
     fun networkKey(ctx: Context): String = runCatching {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
         val caps = cm?.allNetworks?.mapNotNull { cm.getNetworkCapabilities(it) }

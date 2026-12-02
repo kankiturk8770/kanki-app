@@ -374,7 +374,7 @@ private fun arcControl(a: Offset, b: Offset, lift: Float, h: Float): Offset {
 
 private fun arcPath(a: Offset, b: Offset, lift: Float, h: Float): Path {
     val m = arcControl(a, b, lift, h)
-    return Path().apply { moveTo(a.x, a.y); quadraticBezierTo(m.x, m.y, b.x, b.y) }
+    return Path().apply { moveTo(a.x, a.y); quadraticTo(m.x, m.y, b.x, b.y) }
 }
 
 /**

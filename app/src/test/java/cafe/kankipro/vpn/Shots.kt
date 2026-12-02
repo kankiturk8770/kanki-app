@@ -194,34 +194,11 @@ abstract class ShotsBase {
     protected fun pgServers(): @Composable () -> Unit = {
         Frame(KTab.SERVERS) { ServersContent(cards(), PingAllUi(finished = true, total = 9, done = 9, udp = 8, tcp = 1), null, ServersActions()) }
     }
-    protected fun pgSpeed(): @Composable () -> Unit = {
-        Frame(KTab.TEST) {
-            SpeedContent(sampleSpeed(), section = "speed", history = sampleHistory())
-        }
+    protected fun pgSub(): @Composable () -> Unit = {
+        val now = System.currentTimeMillis()
+        val a = account.copy(connections = "0 / 3", createdAt = now - 7L * 86_400_000)
+        Frame(KTab.SUB) { SubscriptionContent(subTabUi(a, now), false, SubTabActions()) }
     }
-    protected fun sampleSpeed() = SpeedUi(
-        phase = "done", down = 20.5, up = 5.24, downPeak = 23.1, upPeak = 5.9, ping = 258.0, jitter = 10.4, loss = 0.0,
-        loadedDown = 271.0, loadedUp = 261.0, udpTarget = "Cloudflare DNS", server = "Cloudflare", colo = "LHR", ip = "185.12.34.56",
-        isp = "Example Hosting Ltd", where = "London، بریتانیا", viaVpn = true, vpnPlace = "بریتانیا", usedBytes = 46_000_000,
-        pingPts = listOf(255f, 262f, 249f, 271f, 258f, 252f, 266f, 259f, 254f, 263f),
-        downPts = listOf(0f, 1f, 3f, 6f, 12f, 15f, 17f, 18f, 18.5f, 19f, 19.4f, 20f, 21f, 22.5f, 21f, 20.6f, 23f),
-        upPts = listOf(0f, .8f, 1.6f, 2f, 1.2f, 2.1f, 2.2f, 2.5f, 3f, 4.6f, 5.2f, 5.3f, 5.1f, 5.4f),
-    )
-    protected fun sampleHistory() = listOf(
-        SpeedRecord(1_763_500_000_000, "vpn", "بریتانیا", 20.5, 5.24, 258.0, 10.4, 0.0, 271.0, 261.0, "Cloudflare"),
-        SpeedRecord(1_763_490_000_000, "direct", null, 38.2, 9.1, 41.0, 6.0, 0.0, 120.0, 90.0, "Irancell · Tehran"),
-    )
-    protected fun sampleNet() = NetUi(
-        done = true, step = 7, bypass = true,
-        info = NetCheck.Info("cell", "Irancell", true, true, false, listOf("10.0.0.1"), 1500, false, 30000, 8000, null),
-        meta = SpeedEngine.Meta("5.120.10.20", "Iran Cell Service and Communication Company", 44244, "Tehran", "IR", ""),
-        timing = NetCheck.Timing(42, 38, 81, 47, "104.16.1.1", "TLSv1.3"),
-        targets = NetCheck.TARGETS.mapIndexed { i, t -> NetCheck.TargetResult(t, if (i == 2) null else listOf(48L, 92L, 0L, 12L, 15L)[i], 3) },
-        udp = listOf(UdpRow("Cloudflare DNS · 1.1.1.1", 52, 4, 0.0), UdpRow("Google DNS · 8.8.8.8", 61, 9, 4.0), UdpRow("Germany · KANKI MIX", 88, 5, 0.0)),
-        sites = NetCheck.SITES.mapIndexed { i, s -> NetCheck.SiteResult(s, listOf("ok", "dns", "tls", "tls", "tcp", "dns", "ok", "cert", "ok", "ok")[i], if (i in listOf(0, 6, 8, 9)) 180L else null) },
-        speed = SpeedUi(phase = "done", down = 38.2, up = 9.1, downPeak = 44.0, upPeak = 10.2, ping = 41.0, jitter = 6.0, loss = 0.0, loadedDown = 120.0, loadedUp = 90.0, server = "Irancell · Tehran",
-            downPts = listOf(0f, 8f, 20f, 31f, 36f, 39f, 40f, 38f, 41f, 42f), upPts = listOf(0f, 3f, 6f, 8f, 9f, 9.4f, 9.1f)),
-    )
     protected fun pgSettings(): @Composable () -> Unit = {
         Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, "fa", 2, "1.18.1"), null, SettingsActions(), {}) }
     }
@@ -290,7 +267,7 @@ abstract class ShotsBase {
         "02-home-on" to pgHomeOn(),
         "03-home-smart" to pgHomeSmart(),
         "04-servers" to pgServers(),
-        "05-speed" to pgSpeed(),
+        "05-sub" to pgSub(),
         "06-settings" to pgSettings(),
         "07-account" to pgAccount(),
         "08-gaming" to pgGame(),
@@ -455,22 +432,20 @@ class ShotsTall : ShotsBase() {
 @Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
 class Shots : ShotsBase() {
     @Test fun l01() = shot("kanki-00-login", "kanki") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
-    // ۱.۴۱: اسپلش، ورود کد، پاپ‌آپ‌های گیمینگ و ضد فیلتر (فهرست و تنظیمات)، تست سرعت و «اینترنت من» با تم Vulcanico
+    // ۱.۴۱: اسپلش، ورود کد، پاپ‌آپ‌های گیمینگ و ضد فیلتر (فهرست و تنظیمات)، تب اشتراک با تم Vulcanico
     @Test fun v01() = shot("vulcan-00-login", "vulcan") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
     @Test fun v02() = shot("vulcan-09-intro", "vulcan", pgIntro())
     @Test fun v03() = shot("vulcan-08-gaming", "vulcan", pgGame())
     @Test fun v05() = shot("vulcan-08c-gaming-settings", "vulcan", pgGame(settings = true))
     @Test fun v06() = shot("vulcan-10-filter", "vulcan", pgFilter())
     @Test fun v07() = shot("vulcan-10b-filter-settings", "vulcan", pgFilter(settings = true))
-    @Test fun v08() = shot("vulcan-05-speed", "vulcan", pgSpeed())
-    @Test fun v09() = shot("vulcan-05b-net", "vulcan") { Frame(KTab.TEST) { SpeedContent(SpeedUi(), net = sampleNet(), section = "net") } }
-    @Test fun v10() = shot("vulcan-05c-speed-idle", "vulcan") { Frame(KTab.TEST) { SpeedContent(SpeedUi()) } }
+    @Test fun v08() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun l02() = shot("malt-00-login", "malt") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
     @Test fun g01() = shot("malt-01-home-off", "malt", pgHomeOff())
     @Test fun g02() = shot("malt-02-home-on", "malt", pgHomeOn())
     @Test fun g03() = shot("malt-03-home-smart", "malt", pgHomeSmart())
     @Test fun g04() = shot("malt-04-servers", "malt", pgServers())
-    @Test fun g05() = shot("malt-05-speed", "malt", pgSpeed())
+    @Test fun g05() = shot("malt-05-sub", "malt", pgSub())
     @Test fun g06() = shot("malt-06-settings", "malt", pgSettings())
     @Test fun g07() = shot("malt-07-account", "malt", pgAccount())
     @Test fun g08() = shot("malt-08-gaming", "malt", pgGame())
@@ -481,7 +456,7 @@ class Shots : ShotsBase() {
     @Test fun m02() = shot("kanki-02-home-on", "kanki", pgHomeOn())
     @Test fun m03() = shot("kanki-03-home-smart", "kanki", pgHomeSmart())
     @Test fun m04() = shot("kanki-04-servers", "kanki", pgServers())
-    @Test fun m05() = shot("kanki-05-speed", "kanki", pgSpeed())
+    @Test fun m05() = shot("kanki-05-sub", "kanki", pgSub())
     @Test fun m06() = shot("kanki-06-settings", "kanki", pgSettings())
     @Test fun m07() = shot("kanki-07-account", "kanki", pgAccount())
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
@@ -493,7 +468,7 @@ class Shots : ShotsBase() {
     @Test fun y02() = shot("vulcan-02-home-on", "vulcan", pgHomeOn())
     @Test fun y03() = shot("vulcan-03-home-smart", "vulcan", pgHomeSmart())
     @Test fun y04() = shot("vulcan-04-servers", "vulcan", pgServers())
-    @Test fun y05() = shot("vulcan-05-speed", "vulcan", pgSpeed())
+    @Test fun y05() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun y06() = shot("vulcan-06-settings", "vulcan", pgSettings())
     @Test fun y07() = shot("vulcan-07-account", "vulcan", pgAccount())
     @Test fun y08() = shot("vulcan-08-gaming", "vulcan", pgGame())
@@ -543,32 +518,10 @@ class Shots : ShotsBase() {
     @Test fun n02() = shot("cyber-02-home-on", "cyber", pgHomeOn())
     @Test fun n03() = shot("cyber-03-home-smart", "cyber", pgHomeSmart())
     @Test fun n04() = shot("cyber-04-servers", "cyber", pgServers())
-    @Test fun n05() = shot("cyber-05-speed", "cyber", pgSpeed())
+    @Test fun n05() = shot("cyber-05-sub", "cyber", pgSub())
     @Test fun n06() = shot("cyber-06-settings", "cyber", pgSettings())
     @Test fun n07() = shot("cyber-07-account", "cyber", pgAccount())
     @Test fun n08() = shot("cyber-08-gaming", "cyber", pgGame())
     @Test fun n09() = shot("cyber-09-intro", "cyber", pgIntro())
 
 }
-
-/** تب تست سرعت روی صفحه‌ی بلند (تا همه‌ی کارت‌ها در یک عکس دیده شوند) */
-@RunWith(AndroidJUnit4::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w393dp-h2400dp-xxhdpi")
-class ShotsSpeedLong : ShotsBase() {
-    @Test fun s01() = shot("speed-long-kanki-1-speed", "kanki", pgSpeed())
-    @Test fun s02() = shot("speed-long-kanki-2-net", "kanki") { Frame(KTab.TEST) { SpeedContent(SpeedUi(), net = sampleNet(), section = "net") } }
-    @Test fun s03() = shot("speed-long-malt-2-net", "malt") { Frame(KTab.TEST) { SpeedContent(SpeedUi(), net = sampleNet(), section = "net") } }
-    @Test fun s04() = shot("speed-long-kanki-3-running", "kanki") {
-        Frame(KTab.TEST) { SpeedContent(sampleSpeed().copy(running = true, phase = "up", up = null, upPeak = null, loadedUp = null, live = 3.4), section = "speed") }
-    }
-    @Test fun s05() = shot("speed-long-kanki-4-net-running", "kanki") {
-        Frame(KTab.TEST) { SpeedContent(SpeedUi(), net = NetUi(running = true, step = 3, info = sampleNet().info, meta = sampleNet().meta, timing = sampleNet().timing), section = "net") }
-    }
-    @Test fun s06() = shot("speed-long-kanki-5-empty", "kanki") { Frame(KTab.TEST) { SpeedContent(SpeedUi(), section = "speed") } }
-    @Test fun s07() {
-        LangState.lang = "en"
-        try { shotEn("speed-long-cyber-6-net-en", "cyber") { Frame(KTab.TEST) { SpeedContent(SpeedUi(), net = sampleNet(), section = "net") } } } finally { LangState.lang = "fa" }
-    }
-}
-

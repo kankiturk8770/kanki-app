@@ -64,7 +64,7 @@ import kotlin.math.sin
 
 // صفحه‌ی اتصال (خانه) با طراحی طلایی. فقط ظاهر است؛ داده‌ها از AppState در Screens.kt می‌آیند.
 
-enum class KTab(val title: String) { HOME("خانه"), SERVERS("سرورها"), TEST("تست سرعت"), SETTINGS("تنظیمات") }
+enum class KTab(val title: String) { HOME("خانه"), SERVERS("سرورها"), SUB("اشتراک"), SETTINGS("تنظیمات") }
 
 /** اطلاعات خلاصه‌ی اشتراک برای نوار پایین صفحه‌ی اتصال (فقط عدد)؛ usedFrac: سهم مصرف‌شده از حجم (null = نامحدود) */
 data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, val usedFrac: Float? = null, val usedGb: String? = null) {
@@ -296,8 +296,8 @@ fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             KTab.entries.forEachIndexed { i, t ->
                 val sel = t == current
-                val c by animateColorAsState(if (sel) lerp(ac, Color.White, .12f) else K.Sub.copy(alpha = .85f), tween(260), label = "navC")
-                val ids = listOf("nav_home", "nav_servers", "nav_test", "nav_settings")
+                val c by animateColorAsState(if (sel) lerp(ac, Color.White, .12f) else NavIdle, tween(260), label = "navC")
+                val ids = listOf("nav_home", "nav_servers", "nav_sub", "nav_settings")
                 val lift by animateFloatAsState(if (sel) 1f else 0f, spring(dampingRatio = .45f, stiffness = 380f), label = "lift")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(lensShape)
@@ -321,7 +321,7 @@ fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
                         navIcon(i, c, lift)
                     }
                     Spacer(Modifier.height(3.dp))
-                    T(t.title, size = 11.sp, color = c, weight = if (sel) FontWeight.Black else FontWeight.Bold, maxLines = 1)
+                    T(t.title, size = 11.sp, color = if (sel) lerp(c, Color.White, .35f) else c, weight = if (sel) FontWeight.Black else FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }

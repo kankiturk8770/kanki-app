@@ -89,10 +89,10 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
             // ستاره‌ی چهارپر بزرگ و یک ستاره‌ی کوچک (درخشش)
             fun star(cx: Float, cy: Float, r: Float) = Path().apply {
                 moveTo(cx, cy - r)
-                quadraticBezierTo(cx + r * .16f, cy - r * .16f, cx + r, cy)
-                quadraticBezierTo(cx + r * .16f, cy + r * .16f, cx, cy + r)
-                quadraticBezierTo(cx - r * .16f, cy + r * .16f, cx - r, cy)
-                quadraticBezierTo(cx - r * .16f, cy - r * .16f, cx, cy - r)
+                quadraticTo(cx + r * .16f, cy - r * .16f, cx + r, cy)
+                quadraticTo(cx + r * .16f, cy + r * .16f, cx, cy + r)
+                quadraticTo(cx - r * .16f, cy + r * .16f, cx - r, cy)
+                quadraticTo(cx - r * .16f, cy - r * .16f, cx, cy - r)
                 close()
             }
             drawPath(star(w * .42f, w * .42f, w * .36f), c)
@@ -126,9 +126,9 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
                 val cx = w * .5f
                 val rocket = Path().apply {
                     moveTo(cx, w * .25f)
-                    quadraticBezierTo(cx + w * .10f, w * .34f, cx + w * .08f, w * .58f)
+                    quadraticTo(cx + w * .10f, w * .34f, cx + w * .08f, w * .58f)
                     lineTo(cx - w * .08f, w * .58f)
-                    quadraticBezierTo(cx - w * .10f, w * .34f, cx, w * .25f)
+                    quadraticTo(cx - w * .10f, w * .34f, cx, w * .25f)
                     close()
                 }
                 drawPath(rocket, c)

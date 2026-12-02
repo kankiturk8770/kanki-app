@@ -135,7 +135,40 @@ object Probe {
     }
 
     /**
-     * سری پینگ UDP برای تست سرعت: count بسته‌ی پینگ KANKI MIX (هر کدام یک بار، بدون فرستادن دوباره) با gapMs فاصله؛
+     * سری بسته‌های UDP: هر بسته فقط یک بار فرستاده می‌شود و اگر تا waitMs جواب نیامد گم‌شده حساب می‌شود (پکت‌لاس واقعی).
+     * make: یک بسته‌ی تازه و تابعی که جواب همان بسته را می‌شناسد (جواب دیر بسته‌ی قبلی قاطی نمی‌شود).
+     */
+    private fun series(
+        s: DatagramSocket, to: InetSocketAddress, count: Int, gapMs: Long, waitMs: Int = 1000,
+        make: () -> Pair<ByteArray, (ByteArray) -> Boolean>,
+    ): List<Long?> {
+        val out = ArrayList<Long?>(count)
+        val buf = ByteArray(2048)
+        repeat(count) { i ->
+            val (pkt, ok) = make()
+            val t0 = System.nanoTime()
+            s.send(DatagramPacket(pkt, pkt.size, to))
+            var got: Long? = null
+            val end = t0 + waitMs * 1_000_000L
+            while (got == null) {
+                val left = ((end - System.nanoTime()) / 1_000_000L).toInt()
+                if (left <= 0) break
+                s.soTimeout = left
+                val dp = DatagramPacket(buf, buf.size)
+                try { s.receive(dp) } catch (e: SocketTimeoutException) { break }
+                // زمان رسیدن همان لحظه‌ی دریافت است، نه بعد از بررسی جواب: باز کردن جواب دست‌دادن WireGuard (دو X25519) روی گوشی
+                // صدها میلی‌ثانیه طول می‌کشید و پینگ و لرزش WireGuard/AmneziaWG را غلط نشان می‌داد (۱.۴۲.۱)
+                val at = System.nanoTime()
+                if (ok(buf.copyOf(dp.length))) got = ((at - t0) / 1_000_000L).coerceAtLeast(1)
+            }
+            out.add(got)
+            if (i < count - 1) Thread.sleep(gapMs)
+        }
+        return out
+    }
+
+    /**
+     * سری پینگ UDP برای سنجش گیمینگ: count بسته‌ی پینگ KANKI MIX (هر کدام یک بار، بدون فرستادن دوباره) با gapMs فاصله؛
      * هر عنصر زمان رفت و برگشت یا null برای بسته‌ی گم‌شده (پکت‌لاس واقعی).
      */
     fun kmixSeries(net: Network?, cfg: String, count: Int, gapMs: Long): List<Long?>? {
@@ -144,7 +177,7 @@ object Probe {
         val to = InetSocketAddress(ip, u.port)
         return runCatching {
             udp(net).use { s ->
-                UdpSeries.run(s, to, count, gapMs) {
+                series(s, to, count, gapMs) {
                     val h = KmixHello.ping(u.key)
                     h.packet to { p: ByteArray -> KmixHello.isPong(p, h) }
                 }
@@ -163,7 +196,7 @@ object Probe {
         val to = InetSocketAddress(ip, w.port)
         return runCatching {
             udp(net).use { s ->
-                UdpSeries.run(s, to, count, gapMs) {
+                series(s, to, count, gapMs) {
                     val h = w.hello()
                     // بسته‌های زباله‌ی Amnezia جدا و پیش از دست‌دادن می‌روند (سرور جوابشان را نمی‌دهد)
                     for (j in h.junk) runCatching { s.send(DatagramPacket(j, j.size, to)) }

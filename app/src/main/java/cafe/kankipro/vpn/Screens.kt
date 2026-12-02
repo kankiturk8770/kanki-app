@@ -33,7 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// اتصال صفحه‌ها (HomeUi، ServersUi، SpeedUi، SettingsUi) به وضعیت برنامه (AppState) و کارهای اندرویدی
+// اتصال صفحه‌ها (HomeUi، ServersUi، SubTab، SettingsUi) به وضعیت برنامه (AppState) و کارهای اندرویدی
 
 /** نسخه‌ی برنامه؛ مستقیم از خود اپ خوانده می‌شود تا همیشه با build.gradle.kts یکی باشد */
 @Suppress("DEPRECATION")
@@ -48,6 +48,13 @@ fun openBot(ctx: Context) = openUrl(ctx, BOT_URL)
 fun openSupport(ctx: Context) = openUrl(ctx, SUPPORT_URL)
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, tr(msg), Toast.LENGTH_SHORT).show()
+
+/** کپی کد فعال‌سازی (VIP فقط با کد وارد می‌شود؛ هیچ‌وقت لینک اشتراک) */
+fun copyCode(ctx: Context, clip: androidx.compose.ui.platform.ClipboardManager, code: String?) {
+    if (code.isNullOrBlank()) { toast(ctx, "کدی برای کپی نیست"); return }
+    clip.setText(AnnotatedString(code))
+    toast(ctx, "کد فعال‌سازی کپی شد")
+}
 
 // ================================================================== ورود
 
@@ -172,7 +179,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             Guide.asking = true
         }
     }
-    // وقتی آموزش در حال اجراست، ربات خودش تب و پنل هر قدم را باز می‌کند (سرورها، تست سرعت، پنل گیمینگ…)
+    // وقتی آموزش در حال اجراست، ربات خودش تب و پنل هر قدم را باز می‌کند (سرورها، پنل گیمینگ…)
     var guideSheet by remember { mutableStateOf(false) }
     LaunchedEffect(Guide.step) {
         val st = Guide.current
@@ -196,34 +203,14 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
         when (tab) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
             KTab.SERVERS -> ServersTab(state)
-            KTab.TEST -> SpeedContent(
-                // زیرعنوان همیشه وضعیت واقعی اتصال (نه فقط لحظه‌ی شروع تست)
-                state.speed.copy(
-                    live = state.speedLive,
-                    viaVpn = if (state.speed.running) state.speed.viaVpn else state.vstate == VState.ON,
-                    vpnPlace = if (state.speed.running) state.speed.vpnPlace else if (state.vstate == VState.ON) state.node?.let { n -> (countryName(state.isoOfNode(n)) ?: state.placeName(n)) + " · " + protoTitle(state.proto) } else null,
-                ),
-                net = state.netCheck.let { n -> n.speed?.let { s -> n.copy(speed = if (s.running) s.copy(live = state.speedLive) else s) } ?: n },
-                section = state.speedSection,
-                history = state.speedHistory,
-                tip = if (state.tipsSeen["test"] == true) null else RobotAlert("tip_test", 0, "«تست سرعت» از همان مسیری که وصلی می‌سنجد؛ «اینترنت من» اینترنت خود گوشی را بیرون از VPN بررسی می‌کند. تست حجم مصرف می‌کنه، پس زیاد تکرارش نکن 😉"),
-                act = SpeedActions(
-                    start = { state.runSpeedTest() },
-                    section = { state.speedSection = it },
-                    mode = { state.setSpeedMode(it) },
-                    pick = { state.setSpeedPick(it) },
-                    netStart = { state.runNetCheck() },
-                    netSpeed = { state.setNetSpeed(it) },
-                    share = { text ->
-                        runCatching {
-                            ctx.startActivity(
-                                Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), tr("اشتراک‌گذاری نتیجه"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
-                    clearHistory = { state.clearSpeedHistory() },
-                    closeTip = { state.markTip("test") },
+            KTab.SUB -> SubscriptionContent(
+                state.account?.let { subTabUi(it, System.currentTimeMillis()) },
+                refreshing = state.loading,
+                act = SubTabActions(
+                    renew = { state.openStore(renew = true) },
+                    refresh = { scope.launch { state.refresh(); toast(ctx, "اطلاعات بروز شد") } },
+                    copyCode = { copyCode(ctx, clip, state.code) },
+                    support = { openSupport(ctx) },
                 ),
             )
             KTab.SETTINGS -> SettingsContent(
@@ -284,7 +271,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
         AccountActions(
             close = { state.accountOpen = false },
             refresh = { scope.launch { state.refresh(); toast(ctx, "اطلاعات بروز شد") } },
-            copy = { clip.setText(AnnotatedString(state.subLink)); toast(ctx, "لینک اشتراک کپی شد") },
+            copy = { copyCode(ctx, clip, state.code) },
             renew = { state.accountOpen = false; state.openStore(renew = true) },
             support = { openSupport(ctx) },
         ),

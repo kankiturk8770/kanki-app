@@ -348,7 +348,7 @@ fun AccountSheet(visible: Boolean, a: Account?, act: AccountActions) {
                     Spacer(Modifier.height(D.S2))
                     Row(horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                         SmallLine("بروزرسانی", Modifier.weight(1f), onClick = act.refresh)
-                        SmallLine("کپی سابلینک", Modifier.weight(1f), onClick = act.copy)
+                        SmallLine("کپی کد", Modifier.weight(1f), onClick = act.copy)
                         SmallLine("پشتیبانی", Modifier.weight(1f), onClick = act.support)
                     }
                     Spacer(Modifier.height(D.S1))

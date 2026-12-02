@@ -249,7 +249,7 @@ object D {
     val RX = 26.dp
     /** ارتفاع دکمه‌ی اصلی هر صفحه (تست دوباره، تمدید سرویس، …) */
     val BtnH = 48.dp
-    /** ارتفاع دکمه‌های کوچک (دوباره، بروزرسانی، کپی سابلینک، …) */
+    /** ارتفاع دکمه‌های کوچک (دوباره، بروزرسانی، کپی کد، …) */
     val BtnS = 36.dp
     /** حاشیه‌ی کناری همه‌ی صفحه‌ها */
     val PagePad = 16.dp
@@ -746,37 +746,37 @@ fun DrawScope.iconPath(d: String, c: Color, stroke: Float = 2f, fill: Brush? = n
     }
 }
 
-/** آیکون‌های نوار پایین (۱.۲۹): خطی و دوتُن؛ fill (۰..۱) تب انتخاب‌شده را پر می‌کند */
+/** رنگ تب‌های انتخاب‌نشده‌ی نوار پایین: خاکستری سرد و کم‌رنگ، یکسان در همه‌ی تم‌ها */
+val NavIdle = Color(0xFF8A93A3)
+
+/**
+ * آیکون‌های نوار پایین (۱.۴۹): یک دسته‌ی هماهنگ، خطی و گرد با ضخامت یکسان (۱.۸ روی شبکه‌ی ۲۴) و ته‌رنگ دوتُن.
+ * fill (۰..۱) تب انتخاب‌شده را پررنگ‌تر پر می‌کند. ۰ خانه، ۱ سرورها، ۲ اشتراک، ۳ تنظیمات.
+ */
 fun DrawScope.navIcon(kind: Int, c: Color, fill: Float = 0f) {
-    val f = Brush.verticalGradient(listOf(c.copy(alpha = .15f + .40f * fill), c.copy(alpha = .04f + .16f * fill)), endY = size.height)
-    val u = size.width / 24f
+    val f = Brush.verticalGradient(listOf(c.copy(alpha = .12f + .30f * fill), c.copy(alpha = .03f + .12f * fill)), endY = size.height)
+    val w = 1.8f
     when (kind) {
-        0 -> { // خانه: سقف، بدنه و در
-            iconPath("M4.5 10.2V19a1.8 1.8 0 0 0 1.8 1.8h11.4a1.8 1.8 0 0 0 1.8-1.8v-8.8", c, 1.9f, f)
-            iconPath("M2.6 11.4 12 3.3l9.4 8.1", c, 2.1f)
-            drawRoundRect(c.copy(alpha = .55f + .45f * fill), Offset(9.7f * u, 14f * u), Size(4.6f * u, 6.8f * u), CornerRadius(1.3f * u))
+        0 -> { // خانه: سقف گرد و در
+            iconPath("M4 10.4 12 4l8 6.4V19a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19z", c, w, f)
+            iconPath("M9.6 20.8v-5a1.2 1.2 0 0 1 1.2-1.2h2.4a1.2 1.2 0 0 1 1.2 1.2v5", c, w)
         }
         1 -> { // سرورها: کره با نصف‌النهار و مدار
-            iconPath("M12 2.8a9.2 9.2 0 1 0 0 18.4a9.2 9.2 0 1 0 0-18.4z", c, 1.9f, f)
-            iconPath("M12 2.8c-2.6 2.5-3.9 5.6-3.9 9.2s1.3 6.7 3.9 9.2c2.6-2.5 3.9-5.6 3.9-9.2S14.6 5.3 12 2.8z", c, 1.5f)
-            iconPath("M3.2 9h17.6M3.2 15h17.6", c, 1.5f)
+            iconPath("M12 3.4a8.6 8.6 0 1 0 0 17.2a8.6 8.6 0 1 0 0-17.2z", c, w, f)
+            iconPath("M12 3.4c-2.3 2.3-3.5 5.2-3.5 8.6s1.2 6.3 3.5 8.6c2.3-2.3 3.5-5.2 3.5-8.6S14.3 5.7 12 3.4z", c, w)
+            iconPath("M3.8 12h16.4", c, w)
         }
-        2 -> { // تست سرعت: سرعت‌سنج با درجه‌ها و عقربه
-            iconPath("M4.4 18.6a9 9 0 1 1 15.2 0", c, 2f)
-            iconPath("M4.4 18.6a9 9 0 1 1 15.2 0z", Color.Transparent, 0f, f)
-            for (a in listOf(-150f, -120f, -90f, -60f, -30f)) {
-                val r = Math.toRadians(a.toDouble())
-                val o = Offset(12f * u, 13f * u)
-                drawLine(c.copy(alpha = .7f), o + Offset(6.2f * u * cos(r).toFloat(), 6.2f * u * sin(r).toFloat()), o + Offset(7.4f * u * cos(r).toFloat(), 7.4f * u * sin(r).toFloat()), 1.3f * u, StrokeCap.Round)
-            }
-            drawLine(c, Offset(12f * u, 13f * u), Offset(16.4f * u, 8.4f * u), 2.1f * u, StrokeCap.Round)
-            drawCircle(c, 2f * u, Offset(12f * u, 13f * u))
+        2 -> { // اشتراک: کارت حساب با حلقه‌ی مانده و دو خط
+            iconPath("M3.5 7a2.2 2.2 0 0 1 2.2-2.2h12.6A2.2 2.2 0 0 1 20.5 7v10a2.2 2.2 0 0 1-2.2 2.2H5.7A2.2 2.2 0 0 1 3.5 17z", c, w, f)
+            iconPath("M8.6 9.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2z", c, w)
+            iconPath("M13.6 10.2h3.6M13.6 13.8h2.4", c, w)
         }
         else -> { // تنظیمات: سه کشویی با دستگیره‌ی دوتُن
-            for ((y, k) in listOf(6f to 15.5f, 12f to 8.5f, 18f to 13.5f)) {
-                drawLine(c.copy(alpha = .75f), Offset(3f * u, y * u), Offset(21f * u, y * u), 1.9f * u, StrokeCap.Round)
-                drawCircle(lerp(K.Panel.copy(alpha = 1f), c, .25f + .45f * fill), 2.7f * u, Offset(k * u, y * u))
-                drawCircle(c, 2.7f * u, Offset(k * u, y * u), style = Stroke(1.8f * u))
+            val u = size.width / 24f
+            for ((y, k) in listOf(6.5f to 15f, 12f to 9f, 17.5f to 13.5f)) {
+                iconPath("M4 ${y}h16", c.copy(alpha = .8f), w)
+                drawCircle(lerp(K.Panel.copy(alpha = 1f), c, .15f + .45f * fill), 2.4f * u, Offset(k * u, y * u))
+                drawCircle(c, 2.4f * u, Offset(k * u, y * u), style = Stroke(w * u))
             }
         }
     }
@@ -792,8 +792,8 @@ fun DrawScope.miniIcon(kind: String, c: Color) {
         "shield" -> {
             val p = Path().apply {
                 moveTo(w * .5f, w * .08f); lineTo(w * .86f, w * .22f); lineTo(w * .86f, w * .50f)
-                quadraticBezierTo(w * .86f, w * .78f, w * .5f, w * .94f)
-                quadraticBezierTo(w * .14f, w * .78f, w * .14f, w * .50f); lineTo(w * .14f, w * .22f); close()
+                quadraticTo(w * .86f, w * .78f, w * .5f, w * .94f)
+                quadraticTo(w * .14f, w * .78f, w * .14f, w * .50f); lineTo(w * .14f, w * .22f); close()
             }
             drawPath(p, c, style = Stroke(sw, join = StrokeJoin.Round))
             drawLine(c, Offset(w * .36f, w * .52f), Offset(w * .47f, w * .63f), sw, cap = StrokeCap.Round)
@@ -820,9 +820,9 @@ fun DrawScope.miniIcon(kind: String, c: Color) {
         }
         "spark" -> { // ستاره‌ی چهارپر (انتخاب هوشمند)
             val p = Path().apply {
-                moveTo(w * .5f, w * .04f); quadraticBezierTo(w * .56f, w * .44f, w * .96f, w * .5f)
-                quadraticBezierTo(w * .56f, w * .56f, w * .5f, w * .96f); quadraticBezierTo(w * .44f, w * .56f, w * .04f, w * .5f)
-                quadraticBezierTo(w * .44f, w * .44f, w * .5f, w * .04f); close()
+                moveTo(w * .5f, w * .04f); quadraticTo(w * .56f, w * .44f, w * .96f, w * .5f)
+                quadraticTo(w * .56f, w * .56f, w * .5f, w * .96f); quadraticTo(w * .44f, w * .56f, w * .04f, w * .5f)
+                quadraticTo(w * .44f, w * .44f, w * .5f, w * .04f); close()
             }
             drawPath(p, c)
             drawCircle(c, w * .08f, Offset(w * .84f, w * .16f))
@@ -929,7 +929,7 @@ fun DrawScope.settingIcon(kind: String, c: Color) {
                 val end = rim(388f)
                 lineTo(end.x, end.y)
                 val start = rim(62f)
-                quadraticBezierTo(14.6f * u, 14.4f * u, start.x, start.y)
+                quadraticTo(14.6f * u, 14.4f * u, start.x, start.y)
             }
             drawPath(body, c, style = st)
             drawCircle(c, 1.25f * u, pt(7.8f, 10.2f))
@@ -947,8 +947,8 @@ fun DrawScope.settingIcon(kind: String, c: Color) {
         "kill" -> { // سپر با دکمه‌ی پاور (کیل‌سوییچ)
             val shield = Path().apply {
                 moveTo(12f * u, 2.5f * u); lineTo(20f * u, 5.5f * u); lineTo(20f * u, 11.5f * u)
-                quadraticBezierTo(20f * u, 18f * u, 12f * u, 21.5f * u)
-                quadraticBezierTo(4f * u, 18f * u, 4f * u, 11.5f * u)
+                quadraticTo(20f * u, 18f * u, 12f * u, 21.5f * u)
+                quadraticTo(4f * u, 18f * u, 4f * u, 11.5f * u)
                 lineTo(4f * u, 5.5f * u); close()
             }
             drawPath(shield, c, style = st)
@@ -964,7 +964,7 @@ fun DrawScope.settingIcon(kind: String, c: Color) {
             drawArc(c, 180f, 180f, false, topLeft = pt(4f, 3.5f), size = Size(16f * u, 16f * u), style = st)
             drawRoundRect(c, topLeft = pt(2.8f, 11f), size = Size(4.4f * u, 6.6f * u), cornerRadius = CornerRadius(2f * u))
             drawRoundRect(c, topLeft = pt(16.8f, 11f), size = Size(4.4f * u, 6.6f * u), cornerRadius = CornerRadius(2f * u))
-            val mic = Path().apply { moveTo(19f * u, 17.6f * u); quadraticBezierTo(19f * u, 20.8f * u, 14.5f * u, 20.8f * u) }
+            val mic = Path().apply { moveTo(19f * u, 17.6f * u); quadraticTo(19f * u, 20.8f * u, 14.5f * u, 20.8f * u) }
             drawPath(mic, c, style = st)
             drawCircle(c, 1.3f * u, pt(13.2f, 20.8f))
         }

@@ -22,6 +22,8 @@ data class Account(
     val configs: List<ConfigLink>,
     /** زمان انقضا (میلی‌ثانیه)؛ null یعنی نامحدود */
     val expiresAt: Long? = null,
+    /** زمان ساخت اشتراک (میلی‌ثانیه، created_ts پنل)؛ برای سهم زمان مانده در تب اشتراک */
+    val createdAt: Long? = null,
     /** کل حجم و حجم مصرفی به گیگابایت (اگر پنل داده باشد) */
     val limitGb: Double? = null,
     val usedGb: Double? = null,
@@ -385,6 +387,7 @@ object SubscriptionApi {
             expiry = if (expiresAt != null) PanelTime.jalali(expiresAt) else "—",
             configs = configs,
             expiresAt = expiresAt,
+            createdAt = d0?.optLong("created_ts", 0L)?.takeIf { it > 946684800L }?.times(1000),
             limitGb = limitGb,
             usedGb = usedGb,
             notice = notice(html),
