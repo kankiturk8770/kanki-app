@@ -18,16 +18,10 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- top bar (HomeUi.kt AppHeader): the K shield and KANKI VPN on one side, the account button (the link
-                 icon) on the other -->
+            <!-- top bar (HomeUi.kt AppHeader): the K shield and KANKI VPN; 1.50: no account button (the subscription has
+                 its own tab) -->
             <DockPanel Grid.Row="0" Margin="16,8,16,4">
                 <k:Logo3D DockPanel.Dock="Left" Width="30" Height="30" Margin="0,0,8,0"/>
-                <Button x:Name="AccountBtn" DockPanel.Dock="Right" Style="{StaticResource Plain}" Width="36" Height="36"
-                        Click="Account_Click" ToolTip="{k:T 'Account'}">
-                    <k:Glass CornerRadius="12">
-                        <k:KIcon Kind="link" Width="20" Height="20" Fill="{DynamicResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </k:Glass>
-                </Button>
                 <TextBlock Text="KANKI VPN" FontFamily="{StaticResource Brand}" FontSize="15"
                            Foreground="{DynamicResource Primary}" FlowDirection="LeftToRight" VerticalAlignment="Center"
                            HorizontalAlignment="Left">
@@ -208,7 +202,7 @@
                         </k:Glass>
 
                         <!-- data left, days left, status; under it the data used (HomeUi.kt UsageStrip) -->
-                        <Button Style="{StaticResource Plain}" Click="Account_Click" Margin="0,8,0,0">
+                        <Button Style="{StaticResource Plain}" Click="OpenSub_Click" Margin="0,8,0,0">
                             <k:Glass>
                                 <StackPanel>
                                     <Grid Height="34" Margin="12,0">
@@ -294,134 +288,121 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ============================== Speed test (SpeedUi.kt SpeedContent) -->
-                <ScrollViewer x:Name="SpeedPage" Visibility="Collapsed" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="16,4,16,16">
-                        <TextBlock Text="{k:T 'Speed test'}" FontSize="20" FontWeight="Black" Foreground="{DynamicResource Text}"/>
-                        <TextBlock x:Name="SpeedWhere" FontSize="12" Foreground="{DynamicResource Muted}"/>
-                        <k:Glass CornerRadius="20" Padding="12" Margin="0,12,0,0">
-                            <StackPanel>
-                                <UniformGrid Columns="3" Margin="-4,0">
-                                    <Border x:Name="ChipPing" CornerRadius="99" Height="32" Margin="4,0" BorderThickness="1">
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Grid Width="14" Height="14" VerticalAlignment="Center">
-                                                <k:KIcon x:Name="ChipPingMark" Kind="dot" Width="6" Height="6"/>
-                                                <k:Spinner x:Name="ChipPingSpin" Width="11" Height="11" Visibility="Collapsed"/>
-                                            </Grid>
-                                            <TextBlock x:Name="ChipPingText" Text="{k:T 'Ping'}" FontSize="11" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                <!-- ============================== Subscription (SubTab.kt): one glass card (crown emblem, two thin rings,
+                     connections and the activation code), then renew and three low pills; centred in the page height -->
+                <ScrollViewer x:Name="SubPage" Visibility="Collapsed" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                    <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+                        <StackPanel VerticalAlignment="Center" Margin="16,8,16,16">
+                            <k:Glass CornerRadius="26" Padding="16">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Grid DockPanel.Dock="Left" Width="46" Height="46" Margin="0,0,12,0">
+                                            <Ellipse Margin="1">
+                                                <Ellipse.Fill>
+                                                    <RadialGradientBrush>
+                                                        <GradientStop Color="{DynamicResource CPrimary}" Offset="0"/>
+                                                        <GradientStop Color="Transparent" Offset="1"/>
+                                                    </RadialGradientBrush>
+                                                </Ellipse.Fill>
+                                                <Ellipse.Opacity>0.3</Ellipse.Opacity>
+                                            </Ellipse>
+                                            <Ellipse Margin="4" Fill="#73000000" Stroke="{DynamicResource Primary}" StrokeThickness="1.5"/>
+                                            <k:KIcon Kind="crown" Width="22" Height="22" Fill="{DynamicResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Grid>
+                                        <Border x:Name="SubStatusPill" DockPanel.Dock="Right" CornerRadius="99" Padding="10,4" VerticalAlignment="Center" BorderThickness="1">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse x:Name="SubStatusDot" Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="SubStatus" FontSize="11.5" FontWeight="Bold"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock x:Name="SubUser" FontFamily="{StaticResource Poppins}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Text}"
+                                                       FlowDirection="LeftToRight" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+                                            <Border HorizontalAlignment="Left" CornerRadius="99" Padding="8,1" Margin="0,2,0,0" BorderThickness="1"
+                                                    BorderBrush="{DynamicResource PrimaryLine}" Background="{DynamicResource PrimarySoft}">
+                                                <TextBlock Text="{k:T 'VIP subscription'}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Primary}"/>
+                                            </Border>
                                         </StackPanel>
-                                    </Border>
-                                    <Border x:Name="ChipDown" CornerRadius="99" Height="32" Margin="4,0" BorderThickness="1">
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Grid Width="14" Height="14" VerticalAlignment="Center">
-                                                <k:KIcon x:Name="ChipDownMark" Kind="dot" Width="6" Height="6"/>
-                                                <k:Spinner x:Name="ChipDownSpin" Width="11" Height="11" Visibility="Collapsed"/>
+                                    </DockPanel>
+                                    <UniformGrid Columns="2" Margin="0,20,0,0">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <Grid Width="124" Height="124">
+                                                <k:SubRing x:Name="GbRing"/>
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock x:Name="GbValue" FontFamily="{StaticResource Poppins}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Text}"
+                                                               FlowDirection="LeftToRight" HorizontalAlignment="Center"/>
+                                                    <TextBlock x:Name="GbUnit" FontFamily="{StaticResource Poppins}" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                                                </StackPanel>
                                             </Grid>
-                                            <TextBlock x:Name="ChipDownText" Text="{k:T 'Download'}" FontSize="11" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{k:T 'Data left'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                                            <TextBlock x:Name="GbFoot" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
                                         </StackPanel>
-                                    </Border>
-                                    <Border x:Name="ChipUp" CornerRadius="99" Height="32" Margin="4,0" BorderThickness="1">
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Grid Width="14" Height="14" VerticalAlignment="Center">
-                                                <k:KIcon x:Name="ChipUpMark" Kind="dot" Width="6" Height="6"/>
-                                                <k:Spinner x:Name="ChipUpSpin" Width="11" Height="11" Visibility="Collapsed"/>
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <Grid Width="124" Height="124">
+                                                <k:SubRing x:Name="TimeRing"/>
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock x:Name="TimeValue" FontFamily="{StaticResource Poppins}" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Text}"
+                                                               FlowDirection="LeftToRight" HorizontalAlignment="Center"/>
+                                                    <TextBlock x:Name="TimeUnit" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                                                </StackPanel>
                                             </Grid>
-                                            <TextBlock x:Name="ChipUpText" Text="{k:T 'Upload'}" FontSize="11" FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{k:T 'Time left'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                                            <TextBlock x:Name="TimeFoot" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
                                         </StackPanel>
-                                    </Border>
-                                </UniformGrid>
-                                <Grid Height="232">
-                                    <k:SpeedGauge x:Name="Gauge"/>
-                                    <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
-                                        <TextBlock x:Name="GaugeValue" Text="0.0" FontSize="40" FontWeight="Bold" FontFamily="{StaticResource Poppins}"
-                                                   Foreground="{DynamicResource Text}" HorizontalAlignment="Center" FlowDirection="LeftToRight">
-                                            <TextBlock.Effect><DropShadowEffect x:Name="GaugeGlow" ShadowDepth="0" BlurRadius="7" Opacity="0.75"/></TextBlock.Effect>
-                                        </TextBlock>
-                                        <TextBlock x:Name="GaugeLabel" FontSize="12" HorizontalAlignment="Center"/>
+                                    </UniformGrid>
+                                    <Rectangle Height="1" Margin="0,20,0,8">
+                                        <Rectangle.Fill>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                <GradientStop Color="Transparent" Offset="0"/>
+                                                <GradientStop Color="#1AFFFFFF" Offset="0.3"/>
+                                                <GradientStop Color="{DynamicResource CPrimary}" Offset="0.5"/>
+                                                <GradientStop Color="#1AFFFFFF" Offset="0.7"/>
+                                                <GradientStop Color="Transparent" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Rectangle.Fill>
+                                    </Rectangle>
+                                    <DockPanel MinHeight="38">
+                                        <k:KIcon DockPanel.Dock="Left" Kind="devices" Width="16" Height="16" Fill="{DynamicResource Primary}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SubConn" DockPanel.Dock="Right" FontFamily="{StaticResource Poppins}" FontSize="14" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Text}" FlowDirection="LeftToRight" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{k:T 'Connections at once'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel MinHeight="38">
+                                        <k:KIcon DockPanel.Dock="Left" Kind="key" Width="16" Height="16" Fill="{DynamicResource Primary}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Click="CopyCode_Click" ToolTip="{k:T 'Copy code'}" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" Margin="4,2">
+                                                <k:KIcon Kind="copy" Width="15" Height="15" Fill="{DynamicResource Primary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="SubCode" FontFamily="Consolas" FontSize="13" Foreground="{DynamicResource Text}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock Text="{k:T 'Activation code'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </k:Glass>
+                            <Button Style="{StaticResource BigButton}" Content="{k:T 'Renew subscription'}" Margin="0,16,0,0" Click="Renew_Click"/>
+                            <UniformGrid Columns="3" Margin="-4,12,-4,0">
+                                <Button x:Name="SubRefreshBtn" Style="{StaticResource GlassPill}" Margin="4,0" Click="Refresh_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <k:KIcon Kind="refresh" Width="16" Height="16" Fill="{DynamicResource Primary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{k:T 'Refresh'}" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                </Grid>
-                                <UniformGrid Columns="2" Margin="-4,12,-4,0">
-                                    <Border CornerRadius="16" Height="52" Margin="4,0" Padding="12,0" Background="{DynamicResource PanelSoft}"
-                                            BorderThickness="1" BorderBrush="{DynamicResource PrimaryHair}">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border x:Name="SpDownIconBox" Width="28" Height="28" CornerRadius="8">
-                                                <k:KIcon x:Name="SpDownIcon" Kind="down" Width="14" Height="14"/>
-                                            </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{k:T 'Download'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
-                                                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Left">
-                                                    <TextBlock x:Name="SpDown" Text="–" FontSize="16" FontWeight="Bold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Text}"/>
-                                                    <TextBlock x:Name="SpDownUnit" FontSize="10" FontWeight="SemiBold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Muted}"
-                                                               Margin="3,0,0,3" VerticalAlignment="Bottom"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border CornerRadius="16" Height="52" Margin="4,0" Padding="12,0" Background="{DynamicResource PanelSoft}"
-                                            BorderThickness="1" BorderBrush="{DynamicResource PrimaryHair}">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border x:Name="SpUpIconBox" Width="28" Height="28" CornerRadius="8">
-                                                <k:KIcon x:Name="SpUpIcon" Kind="up" Width="14" Height="14"/>
-                                            </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{k:T 'Upload'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
-                                                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Left">
-                                                    <TextBlock x:Name="SpUp" Text="–" FontSize="16" FontWeight="Bold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Text}"/>
-                                                    <TextBlock x:Name="SpUpUnit" FontSize="10" FontWeight="SemiBold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Muted}"
-                                                               Margin="3,0,0,3" VerticalAlignment="Bottom"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                </UniformGrid>
-                                <UniformGrid Columns="2" Margin="-4,8,-4,0">
-                                    <Border CornerRadius="16" Height="52" Margin="4,0" Padding="12,0" Background="{DynamicResource PanelSoft}"
-                                            BorderThickness="1" BorderBrush="{DynamicResource PrimaryHair}">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border x:Name="SpPingIconBox" Width="28" Height="28" CornerRadius="8">
-                                                <k:KIcon x:Name="SpPingIcon" Kind="ping" Width="14" Height="14"/>
-                                            </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{k:T 'Ping'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
-                                                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Left">
-                                                    <TextBlock x:Name="SpPing" Text="–" FontSize="16" FontWeight="Bold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Text}"/>
-                                                    <TextBlock x:Name="SpPingUnit" FontSize="10" FontWeight="SemiBold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Muted}"
-                                                               Margin="3,0,0,3" VerticalAlignment="Bottom"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                    <Border CornerRadius="16" Height="52" Margin="4,0" Padding="12,0" Background="{DynamicResource PanelSoft}"
-                                            BorderThickness="1" BorderBrush="{DynamicResource PrimaryHair}">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border x:Name="SpJitterIconBox" Width="28" Height="28" CornerRadius="8">
-                                                <k:KIcon x:Name="SpJitterIcon" Kind="clock" Width="14" Height="14"/>
-                                            </Border>
-                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{k:T 'Jitter'}" FontSize="11" Foreground="{DynamicResource Muted}"/>
-                                                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight" HorizontalAlignment="Left">
-                                                    <TextBlock x:Name="SpJitter" Text="–" FontSize="16" FontWeight="Bold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Text}"/>
-                                                    <TextBlock x:Name="SpJitterUnit" FontSize="10" FontWeight="SemiBold" FontFamily="{StaticResource Poppins}" Foreground="{DynamicResource Muted}"
-                                                               Margin="3,0,0,3" VerticalAlignment="Bottom"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                </UniformGrid>
-                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                    <k:KIcon x:Name="SpLossDot" Kind="status" Width="10" Height="10" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="SpLoss" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Text}" Margin="8,0,0,0"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                    <k:KIcon Kind="status" Width="10" Height="10" VerticalAlignment="Center" Fill="{DynamicResource Connected}"/>
-                                    <TextBlock Text="{k:T 'Test server:'}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,0,4,0"/>
-                                    <TextBlock Text="Cloudflare" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
-                                </StackPanel>
-                                <Button x:Name="SpeedBtn" Style="{StaticResource BigButton}" Content="{k:T 'Start test'}" Margin="0,16,0,0" Click="Speed_Click"/>
-                                <TextBlock x:Name="SpUsed" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
-                            </StackPanel>
-                        </k:Glass>
-                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource GlassPill}" Margin="4,0" Click="CopyCode_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <k:KIcon Kind="copy" Width="16" Height="16" Fill="{DynamicResource Primary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{k:T 'Copy code'}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource GlassPill}" Margin="4,0" Click="Support_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <k:KIcon Kind="headset" Width="16" Height="16" Fill="{DynamicResource Primary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{k:T 'Support'}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </UniformGrid>
+                            <TextBlock x:Name="SubMsg" Style="{StaticResource Small}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Grid>
                 </ScrollViewer>
 
                 <!-- ============================== Settings -->
@@ -551,13 +532,12 @@
                         <TextBlock Style="{StaticResource Section}" Text="{k:T 'Account and support'}"/>
                         <k:Glass CornerRadius="20" Padding="12">
                             <StackPanel>
-                                <Button Style="{StaticResource Plain}" Click="Account_Click">
+                                <Button Style="{StaticResource Plain}" Click="SignOut_Click">
                                     <DockPanel MinHeight="52">
-                                        <k:SettingIcon DockPanel.Dock="Left" Kind="user" Tint="Primary" Margin="0,0,12,0"/>
-                                        <Path DockPanel.Dock="Right" Data="M0,0 L5,5 L0,10" Stroke="{DynamicResource Primary}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                                        <k:SettingIcon DockPanel.Dock="Left" Kind="logout" Tint="Danger" Margin="0,0,12,0"/>
                                         <StackPanel>
-                                            <TextBlock Text="{k:T 'Account'}" FontWeight="Bold"/>
-                                            <TextBlock x:Name="AccountSub" Style="{StaticResource Small}"/>
+                                            <TextBlock Text="{k:T 'Sign out'}" FontWeight="Bold" Foreground="{DynamicResource Danger}"/>
+                                            <TextBlock x:Name="AccountSub" Style="{StaticResource Small}" FlowDirection="LeftToRight" HorizontalAlignment="Left"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
@@ -594,94 +574,32 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ============================== account sheet (over Home, like Android) -->
-                <Grid x:Name="AccountSheet" Visibility="Collapsed" Panel.ZIndex="10" Background="#CC000000" MouseLeftButtonUp="Sheet_Backdrop">
-                    <k:Glass x:Name="AccountCard" CornerRadius="20" VerticalAlignment="Center" Margin="16,0" Padding="16" RenderTransformOrigin="0.5,0.5">
-                        <StackPanel>
-                            <DockPanel>
-                                <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="22" Margin="0,0,12,0" Background="{DynamicResource AvatarFill}" BorderThickness="1" BorderBrush="{DynamicResource Gold55}">
-                                    <k:KIcon Kind="account" Width="20" Height="20" Fill="{DynamicResource Primary}"/>
-                                </Border>
-                                <Border x:Name="AccStatusPill" DockPanel.Dock="Right" CornerRadius="99" Padding="12,4" VerticalAlignment="Center" BorderThickness="1">
-                                    <TextBlock x:Name="AccStatus" FontSize="12" FontWeight="Bold"/>
-                                </Border>
-                                <StackPanel>
-                                    <TextBlock x:Name="AccUser" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Left"/>
-                                    <TextBlock Text="{k:T 'Account details'}" Style="{StaticResource Small}" HorizontalAlignment="Left"/>
-                                </StackPanel>
-                            </DockPanel>
-                            <Grid Margin="0,16,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition/>
-                                    <RowDefinition/>
-                                    <RowDefinition/>
-                                    <RowDefinition/>
-                                    <RowDefinition/>
-                                    <RowDefinition/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Text="{k:T 'Data remaining'}" Style="{StaticResource Small}" FontSize="13"/>
-                                <TextBlock x:Name="AccLeft" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" FlowDirection="LeftToRight"/>
-                                <Grid Grid.Row="1" Grid.ColumnSpan="2" Height="5" Margin="0,8,0,8">
-                                    <Border CornerRadius="2.5" Background="{DynamicResource WhiteTrack}"/>
-                                    <Border x:Name="AccBar" CornerRadius="2.5" HorizontalAlignment="Left" Width="0"/>
-                                </Grid>
-                                <TextBlock Grid.Row="2" Text="{k:T 'Used'}" Style="{StaticResource Small}" FontSize="13" Margin="0,4"/>
-                                <TextBlock x:Name="AccUsed" Grid.Row="2" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" FlowDirection="LeftToRight" Margin="0,4"/>
-                                <TextBlock Grid.Row="3" Text="{k:T 'Time remaining'}" Style="{StaticResource Small}" FontSize="13" Margin="0,4"/>
-                                <TextBlock x:Name="AccTime" Grid.Row="3" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,4"/>
-                                <TextBlock Grid.Row="4" Text="{k:T 'Expires'}" Style="{StaticResource Small}" FontSize="13" Margin="0,4"/>
-                                <TextBlock x:Name="AccExpiry" Grid.Row="4" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,4"/>
-                                <TextBlock Grid.Row="5" Text="{k:T 'Connections at once'}" Style="{StaticResource Small}" FontSize="13" Margin="0,4"/>
-                                <TextBlock x:Name="AccConn" Grid.Row="5" Grid.Column="1" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,4"/>
-                            </Grid>
-                            <Button Style="{StaticResource BigButton}" Content="{k:T 'Renew service'}" Margin="0,16,0,0" Click="Renew_Click"/>
-                            <UniformGrid Columns="3" Margin="-4,8,-4,0">
-                                <Button Style="{StaticResource SmallLine}" Content="{k:T 'Refresh'}" Margin="4,0" Click="Refresh_Click"/>
-                                <Button Style="{StaticResource SmallLine}" Content="{k:T 'Copy sub link'}" Margin="4,0" Click="CopySub_Click"/>
-                                <Button Style="{StaticResource SmallLine}" Content="{k:T 'Support'}" Margin="4,0" Click="Renew_Click"/>
-                            </UniformGrid>
-                            <TextBlock x:Name="AccMsg" Style="{StaticResource Small}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-                            <UniformGrid Columns="2" Margin="0,4,0,0">
-                                <Button Style="{StaticResource Plain}" Click="SignOut_Click" MinHeight="36">
-                                    <TextBlock Text="{k:T 'Sign out'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Danger}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Button>
-                                <Button Style="{StaticResource Plain}" Click="CloseSheet_Click" MinHeight="36">
-                                    <TextBlock Text="{k:T 'Close'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Button>
-                            </UniformGrid>
-                        </StackPanel>
-                    </k:Glass>
-                </Grid>
             </Grid>
 
-            <!-- bottom bar (HomeUi.kt BottomBar): glass bar, the chosen tab filled with the theme's gradient -->
+            <!-- bottom bar (HomeUi.kt BottomBar): glass bar; 1.50: خانه · سرورها · اشتراک · تنظیمات with one outline icon set -->
             <k:Glass x:Name="NavBar" Grid.Row="2" Margin="12,8,12,8" CornerRadius="20" Padding="4">
                 <UniformGrid Columns="4">
                     <RadioButton x:Name="TabHome" Style="{StaticResource NavTab}" IsChecked="True" Checked="Tab_Checked">
                         <StackPanel>
-                            <k:KIcon Kind="home" Width="20" Height="20" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <k:KIcon Kind="nav_home" Width="22" Height="22" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                             <TextBlock Text="{k:T 'Home'}" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="NoWrap"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="TabServers" Style="{StaticResource NavTab}" Checked="Tab_Checked">
                         <StackPanel>
-                            <k:KIcon Kind="globe" Width="20" Height="20" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <k:KIcon Kind="nav_globe" Width="22" Height="22" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                             <TextBlock Text="{k:T 'Servers'}" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="NoWrap"/>
                         </StackPanel>
                     </RadioButton>
-                    <RadioButton x:Name="TabSpeed" Style="{StaticResource NavTab}" Checked="Tab_Checked">
+                    <RadioButton x:Name="TabSub" Style="{StaticResource NavTab}" Checked="Tab_Checked">
                         <StackPanel>
-                            <k:KIcon Kind="gauge" Width="20" Height="20" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
-                            <TextBlock Text="{k:T 'Speed test'}" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="NoWrap"/>
+                            <k:KIcon Kind="nav_crown" Width="22" Height="22" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <TextBlock Text="{k:T 'Subscription'}" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="NoWrap"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="TabSettings" Style="{StaticResource NavTab}" Checked="Tab_Checked">
                         <StackPanel>
-                            <k:KIcon Kind="sliders" Width="20" Height="20" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                            <k:KIcon Kind="nav_sliders" Width="22" Height="22" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                             <TextBlock Text="{k:T 'Settings'}" HorizontalAlignment="Center" Margin="0,4,0,0" TextWrapping="NoWrap"/>
                         </StackPanel>
                     </RadioButton>

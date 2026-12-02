@@ -61,19 +61,22 @@ type Server struct {
 
 // Account is what the page says about the user.
 type Account struct {
-	Base     string   `json:"base"`
-	Code     string   `json:"code,omitempty"`
-	Username string   `json:"username"`
-	Status   string   `json:"status"`
-	Expires  int64    `json:"expires"` // unix seconds; 0 = never
-	LimitGB  float64  `json:"limit_gb"`
-	UsedGB   float64  `json:"used_gb"`
-	Notice   string   `json:"notice,omitempty"`
-	Support  string   `json:"support,omitempty"`
-	MaxConn  int      `json:"max_conn,omitempty"`
-	Servers  []Server `json:"servers"`
-	SubBase  string   `json:"sub_base,omitempty"`
-	Fetched  int64    `json:"fetched"`
+	Base     string  `json:"base"`
+	Code     string  `json:"code,omitempty"`
+	Username string  `json:"username"`
+	Status   string  `json:"status"`
+	Expires  int64   `json:"expires"` // unix seconds; 0 = never
+	LimitGB  float64 `json:"limit_gb"`
+	UsedGB   float64 `json:"used_gb"`
+	Notice   string  `json:"notice,omitempty"`
+	Support  string  `json:"support,omitempty"`
+	MaxConn  int     `json:"max_conn,omitempty"`
+	// connections in use now and when the account was made (the app's subscription page: «0 / 3» and the time ring)
+	Online  int      `json:"online"`
+	Created int64    `json:"created,omitempty"`
+	Servers []Server `json:"servers"`
+	SubBase string   `json:"sub_base,omitempty"`
+	Fetched int64    `json:"fetched"`
 }
 
 // Normalize takes a full link or just the code and gives (panel address, code). A bare code or a hashed
@@ -574,6 +577,8 @@ type pageData struct {
 	LimitGB *float64 `json:"limit_gb"`
 	UsedGB  *float64 `json:"used_gb"`
 	Expires *int64   `json:"expires_ts"`
+	Created *int64   `json:"created_ts"`
+	Online  *int     `json:"online"`
 	Nodes   []struct {
 		ID      string   `json:"id"`
 		Name    string   `json:"name"`
@@ -656,6 +661,12 @@ func Parse(page, base string) (*Account, error) {
 	}
 	if a.Expires == 0 && data.Expires != nil && *data.Expires > 0 {
 		a.Expires = *data.Expires
+	}
+	if data.Created != nil && *data.Created > 946684800 {
+		a.Created = *data.Created
+	}
+	if data.Online != nil && *data.Online >= 0 && *data.Online < 100000 {
+		a.Online = *data.Online
 	}
 	exits := map[string]exit{}
 	via := map[string]map[string]string{}

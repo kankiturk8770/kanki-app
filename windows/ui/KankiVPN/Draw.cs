@@ -428,6 +428,7 @@ namespace KankiVPN
 
         public static void Paint(DrawingContext dc, string kind, Color c, double w)
         {
+            if (LineIcons.Paint(dc, kind, c, w)) return;
             var b = Solid(c);
             var cen = new Point(w / 2, w / 2);
             switch (kind)
@@ -994,6 +995,122 @@ namespace KankiVPN
                 Circle(dc, A(col, (1 - q) * .35), b, 3);
                 Circle(dc, A(White, 1 - q), b, 1.2);
             }
+        }
+    }
+
+    /// <summary>
+    /// 1.50: the outline icon set shared with Android (Ui.kt navIcon, SubTab.kt glyphs): the same paths on a 24 grid, one
+    /// stroke of exactly 1.75 at any size, round caps and joins, never a filled block. Bottom bar: nav_home, nav_globe,
+    /// nav_crown, nav_sliders; subscription page: crown, copy, refresh, key, devices, check.
+    /// </summary>
+    public static class LineIcons
+    {
+        static readonly Dictionary<string, Geometry> cache = new();
+
+        static Geometry G(string d)
+        {
+            lock (cache)
+            {
+                if (cache.TryGetValue(d, out var g)) return g;
+                g = Geometry.Parse(d);
+                g.Freeze();
+                cache[d] = g;
+                return g;
+            }
+        }
+
+        static void Svg(DrawingContext dc, Pen pen, double w, params string[] paths)
+        {
+            dc.PushTransform(new ScaleTransform(w / 24, w / 24));
+            // the pen is set in grid units so that it is exactly 1.75 on screen after the scale
+            foreach (var d in paths) dc.DrawGeometry(null, pen, G(d));
+            dc.Pop();
+        }
+
+        public static bool Paint(DrawingContext dc, string kind, Color c, double w)
+        {
+            var u = w / 24;
+            var pen = Pen(c, 1.75 / u, true, true);
+            var b = Solid(c);
+            switch (kind)
+            {
+                case "nav_home":
+                    Svg(dc, pen, w, "M 4.2,10.6 L 12,4.2 L 19.8,10.6 L 19.8,18.8 A 2,2 0 0 1 17.8,20.8 L 6.2,20.8 A 2,2 0 0 1 4.2,18.8 Z",
+                        "M 10,20.8 L 10,16.2 A 2,2 0 0 1 14,16.2 L 14,20.8");
+                    return true;
+                case "nav_globe":
+                    Svg(dc, pen, w, "M 12,3.5 A 8.5,8.5 0 1 0 12,20.5 A 8.5,8.5 0 1 0 12,3.5 Z",
+                        "M 12,3.5 C 9.8,5.8 8.7,8.6 8.7,12 C 8.7,15.4 9.8,18.2 12,20.5 C 14.2,18.2 15.3,15.4 15.3,12 C 15.3,8.6 14.2,5.8 12,3.5 Z",
+                        "M 4.2,9 L 19.8,9 M 4.2,15 L 19.8,15");
+                    return true;
+                case "nav_crown":
+                case "crown":
+                    Svg(dc, pen, w, "M 4.2,16.6 L 3.4,8.4 L 8.3,12 L 12,5.6 L 15.7,12 L 20.6,8.4 L 19.8,16.6 Z", "M 5.2,19.8 L 18.8,19.8");
+                    foreach (var (x, y) in new[] { (3.4, 7.4), (12.0, 4.4), (20.6, 7.4) }) Circle(dc, b, new Point(x * u, y * u), .95 * u);
+                    return true;
+                case "nav_sliders":
+                    Svg(dc, pen, w, "M 4,6.5 L 12.8,6.5 M 17.2,6.5 L 20,6.5", "M 4,12 L 6.3,12 M 10.7,12 L 20,12", "M 4,17.5 L 10.8,17.5 M 15.2,17.5 L 20,17.5");
+                    foreach (var (x, y) in new[] { (15.0, 6.5), (8.5, 12.0), (13.0, 17.5) }) dc.DrawEllipse(null, Pen(c, 1.75, true, true), new Point(x * u, y * u), 2.2 * u, 2.2 * u);
+                    return true;
+                case "copy":
+                    Svg(dc, pen, w, "M 9,8.2 A 1.8,1.8 0 0 1 10.8,6.4 L 18.2,6.4 A 1.8,1.8 0 0 1 20,8.2 L 20,18.2 A 1.8,1.8 0 0 1 18.2,20 L 10.8,20 A 1.8,1.8 0 0 1 9,18.2 Z",
+                        "M 15,4 L 6.2,4 A 2.2,2.2 0 0 0 4,6.2 L 4,15");
+                    return true;
+                case "refresh":
+                    Svg(dc, pen, w, "M 19.5,12 A 7.5,7.5 0 1 1 17.3,6.7", "M 19.6,4.2 L 19.6,8.6 L 15.2,8.6");
+                    return true;
+                case "key":
+                    Svg(dc, pen, w, "M 8,8.2 A 4,4 0 1 0 8,16.2 A 4,4 0 1 0 8,8.2 Z", "M 12,12.2 L 20.5,12.2 M 17.5,12.2 L 17.5,15.2 M 20.2,12.2 L 20.2,14.4");
+                    return true;
+                case "devices":
+                    Svg(dc, pen, w, "M 3.5,6.5 A 1.8,1.8 0 0 1 5.3,4.7 L 15.7,4.7 A 1.8,1.8 0 0 1 17.5,6.5 L 17.5,13.3 L 3.5,13.3 Z", "M 2.5,16.5 L 17.5,16.5",
+                        "M 18,9.5 L 20.2,9.5 A 1.3,1.3 0 0 1 21.5,10.8 L 21.5,18.2 A 1.3,1.3 0 0 1 20.2,19.5 L 18,19.5 Z");
+                    return true;
+                case "headset":
+                    Svg(dc, pen, w, "M 4.5,12.5 L 4.5,11.5 A 7.5,7.5 0 0 1 19.5,11.5 L 19.5,12.5",
+                        "M 4.5,12.8 A 1.6,1.6 0 0 1 6.1,11.2 L 6.9,11.2 L 6.9,16.8 L 6.1,16.8 A 1.6,1.6 0 0 1 4.5,15.2 Z",
+                        "M 19.5,12.8 A 1.6,1.6 0 0 0 17.9,11.2 L 17.1,11.2 L 17.1,16.8 L 17.9,16.8 A 1.6,1.6 0 0 0 19.5,15.2 Z",
+                        "M 17.4,17 C 17.4,18.9 15.5,20 13,20");
+                    return true;
+                case "tick":
+                    Svg(dc, pen, w, "M 7,12.4 L 10.2,15.6 L 17.2,8.6");
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 1.50: the subscription page's ring (SubTab.kt Gauge): a 6.5 track (#18FFFFFF), the arc of what is left from the top,
+    /// clockwise, with round caps and a soft neon glow under it. <see cref="Frac"/> 0..1 (animate it from the page).
+    /// </summary>
+    public sealed class SubRing : Drawn
+    {
+        public static readonly DependencyProperty FracProperty = DependencyProperty.Register(nameof(Frac), typeof(double), typeof(SubRing),
+            new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(nameof(Tone), typeof(string), typeof(SubRing),
+            new FrameworkPropertyMetadata("Primary", FrameworkPropertyMetadataOptions.AffectsRender));
+
+        public double Frac { get => (double)GetValue(FracProperty); set => SetValue(FracProperty, value); }
+        /// <summary>"Primary", "Warn" or "Danger"</summary>
+        public string Tone { get => (string)GetValue(ToneProperty); set => SetValue(ToneProperty, value); }
+
+        public SubRing() => FlowDirection = FlowDirection.LeftToRight;
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            var s = Math.Min(RenderSize.Width, RenderSize.Height);
+            const double sw = 6.5;
+            var r = s / 2 - sw / 2 - 6;
+            var c = new Point(RenderSize.Width / 2, RenderSize.Height / 2);
+            dc.DrawEllipse(null, Pen(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF), sw), c, r, r);
+            var f = Math.Clamp(Frac, 0, 1);
+            if (f * 360 < .5) return;
+            var col = Tone switch { "Danger" => P.Danger, "Warn" => P.Warn, _ => P.Gold };
+            var sweep = Math.Min(f * 360, 359.9);
+            Arc(dc, Pen(A(col, .07), sw * 3.2, true), c, r, -90, sweep);
+            Arc(dc, Pen(A(col, .16), sw * 1.9, true), c, r, -90, sweep);
+            Arc(dc, Pen(new LinearGradientBrush(Lerp(col, Colors.White, .2), Lerp(col, P.GoldLight, .4), 45), sw, true), c, r, -90, sweep);
         }
     }
 }

@@ -276,6 +276,17 @@ func (m *Manager) SubLink() (string, error) {
 	return base + "/sub/" + a.Code, nil
 }
 
+// Code is the signed-in account's activation code (the app's «copy code»; a VIP account signs in with it, never a link).
+func (m *Manager) Code() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.saved.Account
+	if a == nil || a.Code == "" {
+		return "", errors.New("no subscription yet")
+	}
+	return a.Code, nil
+}
+
 // Logout forgets the subscription and disconnects.
 func (m *Manager) Logout() {
 	m.Disconnect()

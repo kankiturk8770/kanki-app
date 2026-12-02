@@ -152,6 +152,12 @@ func Do(req Request, m *core.Manager, log *logx.Log, version string) Response {
 			return fail(err)
 		}
 		return ok(l)
+	case "code":
+		c, err := m.Code()
+		if err != nil {
+			return fail(err)
+		}
+		return ok(c)
 	case "ping":
 		return ok(m.Ping(args.Servers))
 	case "game_score":

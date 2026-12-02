@@ -205,7 +205,7 @@ namespace KankiVPN
                 Theme.Apply(theme);
                 foreach (var size in new[] { (460, 880) })
                 {
-                    foreach (var page in new[] { "login", "home-off", "home-on", "servers", "speed", "settings", "account" })
+                    foreach (var page in new[] { "login", "home-off", "home-on", "servers", "sub", "settings" })
                     {
                         var w = new MainWindow(null, new Prefs()) { Width = size.Item1, Height = size.Item2, ShowInTaskbar = false };
                         w.WindowStartupLocation = WindowStartupLocation.Manual;

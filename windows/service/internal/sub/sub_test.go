@@ -34,7 +34,7 @@ const page = `<!doctype html><html><head><style>h3{}</style></head><body>
 </section>
 </main>
 <script id="data" type="application/json">{"sub_base":"https://s9.example.com:2053/","app_msg":{"id":"1","text":" hello "},
-"support":"https://t.me/kanki","max_conn":2,
+"support":"https://t.me/kanki","max_conn":2,"online":1,"created_ts":1793958432,
 "nodes":[{"id":"local","name":"GERMANY-GAMING","exit_cc":"de","exit_city":"Frankfurt","exit_lat":50.1,"exit_lon":8.7,"mtun":"mtun://K@1.2.3.4:5000?ip=10.79.0.2/16"},{"id":"n3","exit_cc":"FI","mtun":null}],
 "xray":[{"name":"KANKI-XRAY Reality","link":"vless://id@de1.example.net:443?security=reality","exit_cc":"DE"},{"name":"vm","link":"vmess://abc"}]}</script>
 </body></html>`
@@ -72,6 +72,9 @@ func TestParse(t *testing.T) {
 	}
 	if v := byProto["vless"]; v.Link == "" || v.Country != "DE" || v.Name != "KANKI-XRAY Reality" {
 		t.Fatalf("vless: %+v", v)
+	}
+	if a.Online != 1 || a.Created != 1793958432 {
+		t.Fatalf("online %d created %d", a.Online, a.Created)
 	}
 	if a.Support != "https://t.me/kanki" || a.MaxConn != 2 {
 		t.Fatalf("account: %+v", a)

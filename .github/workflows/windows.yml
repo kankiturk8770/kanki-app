@@ -39,7 +39,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      VERSION: "1.3.8"
+      VERSION: "1.4.0"
       # the same core versions as the Android app (build.yml)
       XRAY_VERSION: v26.3.27
       HY_VERSION: v2.12.3
@@ -132,7 +132,7 @@ jobs:
           $p = Start-Process -FilePath dist\KankiVPN.exe -ArgumentList '--shot', "$PWD\shots" -PassThru -Wait
           if (Test-Path shots\crash.log) { Get-Content shots\crash.log }
           $n = (Get-ChildItem shots -Filter *.png).Count
-          if ($n -ne 28) { throw "expected 28 screenshots, got $n (exit $($p.ExitCode))" }
+          if ($n -ne 24) { throw "expected 24 screenshots, got $n (exit $($p.ExitCode))" }
 
       # همه‌ی عکس‌ها در شاخه‌ی shots-windows (مثل shots اندروید)، برای مقایسه‌ی کنار هم با اندروید
       - name: عکس‌ها در شاخه‌ی shots-windows

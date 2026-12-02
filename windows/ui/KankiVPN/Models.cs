@@ -28,6 +28,8 @@ namespace KankiVPN
         [JsonPropertyName("notice")] public string? Notice { get; set; }
         [JsonPropertyName("support")] public string? Support { get; set; }
         [JsonPropertyName("max_conn")] public int MaxConn { get; set; }
+        [JsonPropertyName("online")] public int Online { get; set; }
+        [JsonPropertyName("created")] public long Created { get; set; }
         // Go sends an empty list as null
         [JsonPropertyName("servers")] public List<Server> Servers { get => servers; set => servers = value ?? new(); }
         List<Server> servers = new();

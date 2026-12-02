@@ -38,7 +38,6 @@ namespace KankiVPN
         string? openCountry;
         FrameworkElement? lastPage;
         int tick;
-        CancellationTokenSource? speedCts;
 
         public bool Quitting { get; set; }
 
@@ -47,8 +46,6 @@ namespace KankiVPN
             this.pipe = pipe;
             this.prefs = prefs;
             InitializeComponent();
-            // in code, not XAML: the obfuscated build could not bind it on the drawn card
-            AccountCard.MouseLeftButtonUp += Sheet_Card;
             // gaming route (in code too, like the card above)
             (prefs.GameRoute == "direct" ? RouteDirect : prefs.GameRoute == "tunnel" ? RouteTunnel : RouteAuto).IsChecked = true;
             foreach (var (rb, key) in new[] { (RouteAuto, "auto"), (RouteDirect, "direct"), (RouteTunnel, "tunnel") })
@@ -63,9 +60,6 @@ namespace KankiVPN
                 default: ModeSmart.IsChecked = true; break;
             }
             BuildThemeCards();
-            SetGauge(0, "");
-            SpeedPhase("", false);
-            SpeedTiles(null);
             ConnectBtn.MouseLeftButtonUp += (_, e) => { if (ConnectBtn.IsEnabled) Connect_Click(ConnectBtn, e); };
             ConnectBtn.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space && ConnectBtn.IsEnabled) Connect_Click(ConnectBtn, e); };
             Theme.Changed += () => { ModeColors(); if (IsLoaded) ShowStatus(); };
@@ -193,14 +187,12 @@ namespace KankiVPN
         {
             var login = account == null;
             NavBar.Visibility = login ? Visibility.Collapsed : Visibility.Visible;
-            AccountBtn.Visibility = login ? Visibility.Hidden : Visibility.Visible;
             LoginPage.Visibility = login ? Visibility.Visible : Visibility.Collapsed;
             HomePage.Visibility = !login && TabHome.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             ServersPage.Visibility = !login && TabServers.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            SpeedPage.Visibility = !login && TabSpeed.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            SubPage.Visibility = !login && TabSub.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             SettingsPage.Visibility = !login && TabSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            if (login) AccountSheet.Visibility = Visibility.Collapsed;
-            var shown = new FrameworkElement[] { LoginPage, HomePage, ServersPage, SpeedPage, SettingsPage }.FirstOrDefault(x => x.Visibility == Visibility.Visible);
+            var shown = new FrameworkElement[] { LoginPage, HomePage, ServersPage, SubPage, SettingsPage }.FirstOrDefault(x => x.Visibility == Visibility.Visible);
             if (shown != null && shown != lastPage) Enter(shown);
             lastPage = shown;
             Backdrop.Calm = login;
@@ -222,7 +214,7 @@ namespace KankiVPN
             switch (page)
             {
                 case "servers": TabServers.IsChecked = true; break;
-                case "speed": TabSpeed.IsChecked = true; break;
+                case "sub": TabSub.IsChecked = true; break;
                 case "settings": TabSettings.IsChecked = true; break;
                 default: TabHome.IsChecked = true; break;
             }
@@ -811,97 +803,153 @@ namespace KankiVPN
             }, DispatcherPriority.Loaded);
             AccountSub.Text = account.Username;
 
-            AccUser.Text = account.Username;
-            AccStatus.Text = StatusText.Text;
-            AccLeft.Text = left < 0 ? Strings.T("Unlimited") : left.ToString("0.00", CultureInfo.InvariantCulture) + " GB";
-            AccUsed.Text = account.UsedGb.ToString("0.00", CultureInfo.InvariantCulture) + " GB";
-            AccTime.Text = Jalali.Remaining(account.Expires);
-            AccExpiry.Text = account.Expires > 0 ? Jalali.Date(account.Expires) : "—";
-            AccConn.Text = account.MaxConn > 0 ? Jalali.Fa(account.MaxConn.ToString()) : "—";
-            // SettingsUi.kt AccountSheet: the bar is the data left, red under 10%, amber under 25%
-            var frac = left < 0 ? 1 : Math.Clamp(left / Math.Max(0.01, account.LimitGb), 0, 1);
-            var barCol = frac < .1 ? Theme.P.Danger : frac < .25 ? Theme.P.Warn : Theme.P.Connected;
-            AccBar.Background = new LinearGradientBrush(Gfx.A(barCol, .65), barCol, 0);
-            AccBar.Dispatcher.InvokeAsync(() =>
-            {
-                if (AccBar.Parent is FrameworkElement f) AccBar.Width = f.ActualWidth * Math.Max(.02, frac);
-            }, DispatcherPriority.Loaded);
-            var pill = active ? Theme.P.Connected : Theme.P.Danger;
-            AccStatusPill.Background = Gfx.Solid(Gfx.A(pill, .10));
-            AccStatusPill.BorderBrush = Gfx.Solid(Gfx.A(pill, .7));
-            AccStatus.Foreground = Gfx.Solid(pill);
+            ShowSub();
 
             if (!string.IsNullOrEmpty(account.Notice)) ModeHint.Text = account.Notice;
             FillServers();
             ShowStatus();
         }
 
-        void Account_Click(object sender, RoutedEventArgs e)
+        /// <summary>
+        /// 1.50 SubTab.kt: the subscription page. Two thin rings (data left of the limit; time left of the period from the
+        /// account's creation, else 30 days), the status pill, connections «now / most» and the activation code (cut
+        /// short; the copy is always the whole code). English digits only.
+        /// </summary>
+        void ShowSub()
         {
             if (account == null) return;
-            AccMsg.Text = "";
-            ShowSheet();
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var active = account.Status == "Active" || account.Status == "";
+            SubUser.Text = string.IsNullOrWhiteSpace(account.Username) ? "KANKI" : account.Username;
+            var pill = active ? Theme.P.Connected : Theme.P.Danger;
+            SubStatus.Text = Strings.T(active ? "Active" : "Expired");
+            SubStatus.Foreground = Gfx.Solid(pill);
+            SubStatusDot.Fill = Gfx.Solid(pill);
+            SubStatusPill.Background = Gfx.Solid(Gfx.A(pill, .10));
+            SubStatusPill.BorderBrush = Gfx.Solid(Gfx.A(pill, .40));
+
+            var unlimited = account.LimitGb <= 0;
+            var left = unlimited ? 0 : Math.Max(0, account.LimitGb - account.UsedGb);
+            var gbFrac = unlimited ? 1 : Math.Clamp(left / account.LimitGb, 0, 1);
+            GbValue.Text = unlimited ? "∞" : Num(left);
+            GbUnit.Text = unlimited ? "" : "GB";
+            GbFoot.Text = unlimited ? Strings.T("Unlimited data") : Strings.T("Used:") + " \u2066" + Num(account.UsedGb) + " GB\u2069";
+            GbRing.Tone = unlimited ? "Primary" : Tone(gbFrac);
+
+            double timeFrac;
+            if (account.Expires <= 0)
+            {
+                TimeValue.Text = "∞";
+                TimeUnit.Text = "";
+                TimeFoot.Text = Strings.T("No expiry date");
+                timeFrac = 1;
+                TimeRing.Tone = "Primary";
+            }
+            else
+            {
+                var rest = Math.Max(0, account.Expires - now);
+                var total = account.Created > 0 && account.Expires > account.Created ? account.Expires - account.Created : 30 * 86400;
+                timeFrac = Math.Clamp((double)rest / total, 0, 1);
+                if (rest > 0 && rest < 86400)
+                {
+                    TimeValue.Text = ((rest + 3599) / 3600).ToString(CultureInfo.InvariantCulture);
+                    TimeUnit.Text = Strings.T("hours");
+                }
+                else
+                {
+                    TimeValue.Text = (rest / 86400).ToString(CultureInfo.InvariantCulture);
+                    TimeUnit.Text = Strings.T("days");
+                }
+                TimeFoot.Text = Strings.T("Expires:") + " \u2066" + Jalali.DateOnly(account.Expires) + "\u2069";
+                TimeRing.Tone = Tone(timeFrac);
+            }
+            Grow(GbRing, gbFrac);
+            Grow(TimeRing, timeFrac);
+            SubConn.Text = account.Online.ToString(CultureInfo.InvariantCulture) + " / " + (account.MaxConn > 0 ? account.MaxConn.ToString(CultureInfo.InvariantCulture) : "∞");
+            _ = ShowCode();
         }
 
-        void CloseSheet_Click(object sender, RoutedEventArgs e) => AccountSheet.Visibility = Visibility.Collapsed;
+        static string Num(double v) => v >= 100 ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.#", CultureInfo.InvariantCulture);
 
-        /// <summary>The account sheet comes in like Android's: the dark backdrop fades in, the card grows from 0.92.</summary>
-        void ShowSheet()
+        /// <summary>Ring colour from what is left: red under 10 %, amber under 25 %, else the theme's.</summary>
+        static string Tone(double f) => f < .10 ? "Danger" : f < .25 ? "Warn" : "Primary";
+
+        static void Grow(SubRing r, double to)
         {
-            AccountSheet.Visibility = Visibility.Visible;
-            if (Clock.Frozen || !SystemParameters.ClientAreaAnimation) return;
-            var ease = new Eased(Gfx.FastOutSlowIn);
-            AccountSheet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-            var sc = new ScaleTransform(.92, .92);
-            AccountCard.RenderTransform = sc;
-            var grow = new DoubleAnimation(.92, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease };
-            sc.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-            sc.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            if (Clock.Frozen || !SystemParameters.ClientAreaAnimation)
+            {
+                r.Frac = to;
+                return;
+            }
+            r.BeginAnimation(SubRing.FracProperty, new DoubleAnimation(0, to, TimeSpan.FromMilliseconds(900)) { EasingFunction = new Eased(Gfx.FastOutSlowIn) });
         }
 
-        /// <summary>A tap on the dark backdrop closes the sheet; a tap on the card does not.</summary>
-        void Sheet_Backdrop(object sender, MouseButtonEventArgs e) => AccountSheet.Visibility = Visibility.Collapsed;
+        /// <summary>The code row: kanki-1-7569… (the service keeps the code; never a subscription link)</summary>
+        async Task ShowCode()
+        {
+            if (pipe == null) return;
+            try
+            {
+                var c = (await pipe.Call("code"))?.GetValue<string>() ?? "";
+                SubCode.Text = c.Length <= 16 ? c : c[..14] + "…";
+            }
+            catch (Exception)
+            {
+                SubCode.Text = "—";
+            }
+        }
 
-        void Sheet_Card(object sender, MouseButtonEventArgs e) => e.Handled = true;
+        void OpenSub_Click(object sender, RoutedEventArgs e)
+        {
+            if (account == null) return;
+            Open("sub");
+        }
 
         async void Refresh_Click(object sender, RoutedEventArgs e)
         {
             if (pipe == null) return;
-            AccMsg.Text = Strings.T("Loading…");
+            SubRefreshBtn.IsEnabled = false;
+            SubMsg.Text = Strings.T("Loading…");
             try
             {
                 account = await pipe.Call<Account>("refresh") ?? account;
-                AccMsg.Text = Strings.T("Updated");
+                SubMsg.Text = Strings.T("Updated");
             }
             catch (Exception ex)
             {
-                AccMsg.Text = ex.Message;
+                SubMsg.Text = ex.Message;
             }
+            SubRefreshBtn.IsEnabled = true;
             ShowAccount();
         }
 
-        async void CopySub_Click(object sender, RoutedEventArgs e)
+        /// <summary>«کپی کد»: the activation code (a VIP account signs in with it; never a subscription link)</summary>
+        async void CopyCode_Click(object sender, RoutedEventArgs e)
         {
             if (pipe == null) return;
             try
             {
-                var link = (await pipe.Call("sublink"))?.GetValue<string>() ?? "";
-                Clipboard.SetText(link);
-                AccMsg.Text = Strings.T("Copied");
+                var c = (await pipe.Call("code"))?.GetValue<string>() ?? "";
+                if (c == "") return;
+                Clipboard.SetText(c);
+                SubMsg.Text = Strings.T("Activation code copied");
             }
             catch (Exception ex)
             {
-                AccMsg.Text = ex.Message;
+                SubMsg.Text = ex.Message;
             }
         }
 
-        void Renew_Click(object sender, RoutedEventArgs e)
+        void Support_Click(object sender, RoutedEventArgs e) => OpenSupport();
+
+        void Renew_Click(object sender, RoutedEventArgs e) => OpenSupport();
+
+        void OpenSupport()
         {
             var url = account?.Support;
             if (string.IsNullOrEmpty(url) || !(url.StartsWith("https://") || url.StartsWith("tg://")))
             {
-                AccMsg.Text = Strings.T("The panel has no support link yet.");
-                ShowSheet();
+                SubMsg.Text = Strings.T("The panel has no support link yet.");
                 return;
             }
             try
@@ -910,7 +958,7 @@ namespace KankiVPN
             }
             catch (Exception ex)
             {
-                AccMsg.Text = ex.Message;
+                SubMsg.Text = ex.Message;
             }
         }
 
@@ -983,124 +1031,8 @@ namespace KankiVPN
             }
             catch (Exception ex)
             {
-                AccMsg.Text = ex.Message;
+                SubMsg.Text = ex.Message;
             }
-        }
-
-        // ================================================================ speed test
-
-        async void Speed_Click(object sender, RoutedEventArgs e)
-        {
-            if (speedCts != null)
-            {
-                speedCts.Cancel();
-                return;
-            }
-            speedCts = new CancellationTokenSource();
-            var ct = speedCts.Token;
-            SpeedBtn.Content = Strings.T("Stop");
-            var sp = new Speed();
-            try
-            {
-                SpDown.Text = SpUp.Text = SpPing.Text = SpJitter.Text = "–";
-                SpeedTiles(null);
-                SpeedPhase("ping", true);
-                SetGauge(0, "ping");
-                var (ping, jitter, lost) = await sp.Latency(10, ct);
-                SpPing.Text = ping < 0 ? "–" : ping.ToString();
-                SpJitter.Text = jitter < 0 ? "–" : jitter.ToString();
-                SpeedTiles(ping < 0 ? null : ping);
-                SpeedLoss(lost * 10);
-                SpeedPhase("down", true);
-                var down = await sp.Download(8, 6, v => Dispatcher.Invoke(() => SetGauge(v, "down")), ct);
-                SpDown.Text = Mbps(down);
-                SpeedPhase("up", true);
-                var up = await sp.Upload(6, 4, v => Dispatcher.Invoke(() => SetGauge(v, "up")), ct);
-                SpUp.Text = Mbps(up);
-                SpeedPhase("done", false);
-                SetGauge(down, "done");
-            }
-            catch (OperationCanceledException)
-            {
-                SpeedPhase("", false);
-            }
-            catch (Exception ex)
-            {
-                SpeedPhase("", false);
-                SpLoss.Text = ex.Message;
-            }
-            SpUsed.Text = Strings.T("Data used by this test:") + " " + (sp.UsedBytes / 1048576.0).ToString("0.00", CultureInfo.InvariantCulture) + " MB";
-            SpeedBtn.Content = Strings.T("Test again");
-            speedCts = null;
-        }
-
-        /// <summary>The three step chips (SpeedUi.kt PhaseChip): spinning while it runs, a tick when done.</summary>
-        void SpeedPhase(string phase, bool running)
-        {
-            var order = new[] { "ping", "down", "up", "done" };
-            var cur = Array.IndexOf(order, phase);
-            foreach (var (key, box, mark, spin, text) in new[]
-            {
-                ("ping", ChipPing, ChipPingMark, ChipPingSpin, ChipPingText),
-                ("down", ChipDown, ChipDownMark, ChipDownSpin, ChipDownText),
-                ("up", ChipUp, ChipUpMark, ChipUpSpin, ChipUpText),
-            })
-            {
-                var me = Array.IndexOf(order, key);
-                var done = cur > me || phase == "done";
-                var active = running && cur == me;
-                var c = active ? Theme.P.Gold : done ? Theme.P.Connected : Gfx.A(Theme.P.Sub, .6);
-                box.Background = Gfx.Solid(Gfx.A(c, .10));
-                box.BorderBrush = Gfx.Solid(Gfx.A(c, .45));
-                text.Foreground = Gfx.Solid(c);
-                spin.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-                mark.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-                mark.Kind = done ? "check" : "dot";
-                mark.Width = mark.Height = done ? 14 : 6;
-                mark.Fill = Gfx.Solid(done ? Theme.P.Connected : c);
-            }
-        }
-
-        /// <summary>The gauge, the big number and the line under it (SpeedUi.kt).</summary>
-        void SetGauge(double value, string phase)
-        {
-            var tint = phase == "up" ? "Accent" : phase == "done" ? "Connected" : "Primary";
-            var c = Glass.TintOf(tint);
-            Gauge.Set(value, tint);
-            GaugeValue.Text = value.ToString("0.0", CultureInfo.InvariantCulture);
-            GaugeGlow.Color = c;
-            GaugeLabel.Foreground = Gfx.Solid(c);
-            GaugeLabel.Text = phase switch
-            {
-                "ping" => Strings.T("Measuring ping…"),
-                "up" => Strings.T("Upload") + " · Mbps",
-                "down" or "done" => Strings.T("Download") + " · Mbps",
-                _ => "Mbps",
-            };
-        }
-
-        /// <summary>The four result tiles' icons and units (SpeedUi.kt ResultTile).</summary>
-        void SpeedTiles(long? ping)
-        {
-            foreach (var (icon, box, c) in new[]
-            {
-                (SpDownIcon, SpDownIconBox, Theme.P.Gold),
-                (SpUpIcon, SpUpIconBox, Theme.P.Accent),
-                (SpPingIcon, SpPingIconBox, ping is { } q ? Orb.PingColor(q) : Theme.P.Sub),
-                (SpJitterIcon, SpJitterIconBox, Theme.P.Sub),
-            })
-            {
-                icon.Fill = Gfx.Solid(c);
-                box.Background = Gfx.Solid(Gfx.A(c, .14));
-            }
-            SpDownUnit.Text = SpUpUnit.Text = "Mbps";
-            SpPingUnit.Text = SpJitterUnit.Text = "ms";
-        }
-
-        void SpeedLoss(int percent)
-        {
-            SpLoss.Text = Strings.T("Lost:") + " " + Jalali.Fa(percent + "%");
-            SpLossDot.Fill = Gfx.Solid(percent == 0 ? Theme.P.Connected : percent < 5 ? Theme.P.Warn : Theme.P.Danger);
         }
 
         // ================================================================ settings
@@ -1334,7 +1266,6 @@ namespace KankiVPN
         protected override void OnClosed(EventArgs e)
         {
             timer.Stop();
-            speedCts?.Cancel();
             base.OnClosed(e);
         }
 
@@ -1351,7 +1282,8 @@ namespace KankiVPN
         {
             account = new Account
             {
-                Username = "mahtab87", Status = "Active", LimitGb = 60, UsedGb = 18, MaxConn = 2, Support = "https://t.me/kanki",
+                Username = "mahtab87", Status = "Active", LimitGb = 60, UsedGb = 18, MaxConn = 3, Online = 0,
+                Created = DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeSeconds(), Support = "https://t.me/kanki",
                 Expires = DateTimeOffset.UtcNow.AddDays(23).AddHours(4).ToUnixTimeSeconds(),
                 Servers = new List<Server>
                 {
@@ -1385,22 +1317,8 @@ namespace KankiVPN
                 (DownText.Text, DownUnit.Text) = Rate(1_350_000);
                 (UpText.Text, UpUnit.Text) = Rate(125_000);
             }
-            if (page == "speed")
-            {
-                SpDown.Text = "48.6";
-                SpUp.Text = "12.3";
-                SpPing.Text = "74";
-                SpJitter.Text = "6";
-                SpeedTiles(74);
-                SpeedLoss(0);
-                SpeedPhase("done", false);
-                SpUsed.Text = Strings.T("Data used by this test:") + " 91.55 MB";
-                SpeedBtn.Content = Strings.T("Test again");
-                SetGauge(48.6, "done");
-            }
             if (page == "login") account = null;
-            Open(page switch { "home-on" or "home-off" or "account" => "home", _ => page });
-            if (page == "account") ShowSheet();
+            Open(page switch { "home-on" or "home-off" => "home", _ => page });
             if (page == "settings") SplitPanel.Visibility = Visibility.Visible;
             ShowStatus();
         }
