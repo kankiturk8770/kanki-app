@@ -1,6 +1,6 @@
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -172,7 +172,7 @@ val fetchAssets by tasks.registering {
             dest.parentFile.mkdirs()
             for (u in urls) {
                 try {
-                    val c = URL(u).openConnection() as HttpURLConnection
+                    val c = URI(u).toURL().openConnection() as HttpURLConnection
                     c.connectTimeout = 15000
                     c.readTimeout = 30000
                     c.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }

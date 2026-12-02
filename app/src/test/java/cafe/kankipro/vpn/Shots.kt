@@ -197,7 +197,7 @@ abstract class ShotsBase {
     protected fun pgSub(): @Composable () -> Unit = {
         val now = System.currentTimeMillis()
         val a = account.copy(connections = "0 / 3", createdAt = now - 7L * 86_400_000)
-        Frame(KTab.SUB) { SubscriptionContent(subTabUi(a, now), false, SubTabActions()) }
+        Frame(KTab.SUB) { SubscriptionContent(subTabUi(a, now), "kanki-1-75693f2a9c1e", false, SubTabActions()) }
     }
     protected fun pgSettings(): @Composable () -> Unit = {
         Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, "fa", 2, "1.18.1"), null, SettingsActions(), {}) }

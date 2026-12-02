@@ -746,37 +746,37 @@ fun DrawScope.iconPath(d: String, c: Color, stroke: Float = 2f, fill: Brush? = n
     }
 }
 
-/** رنگ تب‌های انتخاب‌نشده‌ی نوار پایین: خاکستری سرد و کم‌رنگ، یکسان در همه‌ی تم‌ها */
-val NavIdle = Color(0xFF8A93A3)
+/** رنگ تب‌های انتخاب‌نشده‌ی نوار پایین: خاکستری سرد و نرم، یکسان در همه‌ی تم‌ها */
+val NavIdle = Color(0xFF8E9893)
 
 /**
- * آیکون‌های نوار پایین (۱.۴۹): یک دسته‌ی هماهنگ، خطی و گرد با ضخامت یکسان (۱.۸ روی شبکه‌ی ۲۴) و ته‌رنگ دوتُن.
- * fill (۰..۱) تب انتخاب‌شده را پررنگ‌تر پر می‌کند. ۰ خانه، ۱ سرورها، ۲ اشتراک، ۳ تنظیمات.
+ * آیکون‌های نوار پایین (۱.۴۹.۱): یک دسته‌ی خطی هم‌خانواده، بی هیچ سطح پر؛ ضخامت خط دقیقاً ۱.۷۵dp (هر اندازه‌ای که بوم داشته
+ * باشد)، سر و گوشه‌ی گرد. ۰ خانه، ۱ سرورها (کره)، ۲ اشتراک (تاج VIP سه‌پر)، ۳ تنظیمات (سه کشویی). هاله‌ی تب فعال را BottomBar می‌کشد.
  */
-fun DrawScope.navIcon(kind: Int, c: Color, fill: Float = 0f) {
-    val f = Brush.verticalGradient(listOf(c.copy(alpha = .12f + .30f * fill), c.copy(alpha = .03f + .12f * fill)), endY = size.height)
-    val w = 1.8f
+fun DrawScope.navIcon(kind: Int, c: Color) {
+    val w = 1.75.dp.toPx() / (size.width / 24f)
     when (kind) {
-        0 -> { // خانه: سقف گرد و در
-            iconPath("M4 10.4 12 4l8 6.4V19a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19z", c, w, f)
-            iconPath("M9.6 20.8v-5a1.2 1.2 0 0 1 1.2-1.2h2.4a1.2 1.2 0 0 1 1.2 1.2v5", c, w)
+        0 -> { // خانه: سقف و بدنه‌ی گرد، در باریک
+            iconPath("M4.2 10.6 12 4.2l7.8 6.4v8.2a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2z", c, w)
+            iconPath("M10 20.8v-4.6a2 2 0 0 1 4 0v4.6", c, w)
         }
-        1 -> { // سرورها: کره با نصف‌النهار و مدار
-            iconPath("M12 3.4a8.6 8.6 0 1 0 0 17.2a8.6 8.6 0 1 0 0-17.2z", c, w, f)
-            iconPath("M12 3.4c-2.3 2.3-3.5 5.2-3.5 8.6s1.2 6.3 3.5 8.6c2.3-2.3 3.5-5.2 3.5-8.6S14.3 5.7 12 3.4z", c, w)
-            iconPath("M3.8 12h16.4", c, w)
+        1 -> { // سرورها: کره با نصف‌النهار و دو مدار
+            iconPath("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", c, w)
+            iconPath("M12 3.5c-2.2 2.3-3.3 5.1-3.3 8.5s1.1 6.2 3.3 8.5c2.2-2.3 3.3-5.1 3.3-8.5S14.2 5.8 12 3.5z", c, w)
+            iconPath("M4.2 9h15.6M4.2 15h15.6", c, w)
         }
-        2 -> { // اشتراک: کارت حساب با حلقه‌ی مانده و دو خط
-            iconPath("M3.5 7a2.2 2.2 0 0 1 2.2-2.2h12.6A2.2 2.2 0 0 1 20.5 7v10a2.2 2.2 0 0 1-2.2 2.2H5.7A2.2 2.2 0 0 1 3.5 17z", c, w, f)
-            iconPath("M8.6 9.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2z", c, w)
-            iconPath("M13.6 10.2h3.6M13.6 13.8h2.4", c, w)
-        }
-        else -> { // تنظیمات: سه کشویی با دستگیره‌ی دوتُن
+        2 -> { // اشتراک: تاج VIP سه‌پر با نوار پایین
+            iconPath("M4.2 16.6 3.4 8.4l4.9 3.6L12 5.6l3.7 6.4 4.9-3.6-.8 8.2z", c, w)
+            iconPath("M5.2 19.8h13.6", c, w)
             val u = size.width / 24f
-            for ((y, k) in listOf(6.5f to 15f, 12f to 9f, 17.5f to 13.5f)) {
-                iconPath("M4 ${y}h16", c.copy(alpha = .8f), w)
-                drawCircle(lerp(K.Panel.copy(alpha = 1f), c, .15f + .45f * fill), 2.4f * u, Offset(k * u, y * u))
-                drawCircle(c, 2.4f * u, Offset(k * u, y * u), style = Stroke(w * u))
+            for (x in listOf(3.4f, 12f, 20.6f)) drawCircle(c, .95f * u, Offset(x * u, if (x == 12f) 4.4f * u else 7.4f * u))
+        }
+        else -> { // تنظیمات: سه کشویی؛ خط دور دستگیره قطع می‌شود (دستگیره فقط حلقه است)
+            val u = size.width / 24f
+            val r = 2.2f
+            for ((y, k) in listOf(6.5f to 15f, 12f to 8.5f, 17.5f to 13f)) {
+                iconPath("M4 ${y}h${k - r - 4f}M${k + r} ${y}H20", c, w)
+                drawCircle(c, r * u, Offset(k * u, y * u), style = Stroke(w * u))
             }
         }
     }

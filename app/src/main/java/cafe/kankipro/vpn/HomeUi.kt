@@ -281,7 +281,7 @@ fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
                 }
                 .clip(lensShape)
                 .drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(ac.copy(alpha = .20f), ac.copy(alpha = .07f), ac2.copy(alpha = .12f))))
+                    drawRect(Brush.verticalGradient(listOf(ac.copy(alpha = .11f), ac.copy(alpha = .04f), ac2.copy(alpha = .07f))))
                     // برق مورب ملایم بالای لنز
                     drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = size.height * .45f))
                     // خط نئونی کوتاه پایین لنز
@@ -291,7 +291,7 @@ fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
                         Offset((size.width - w) / 2, size.height - 6.dp.toPx()), Size(w, 2.5.dp.toPx()), CornerRadius(1.25.dp.toPx()),
                     )
                 }
-                .border(1.dp, Brush.linearGradient(listOf(lerp(ac, Color.White, .45f).copy(alpha = .75f), ac.copy(alpha = .25f), ac2.copy(alpha = .6f))), lensShape),
+                .border(1.dp, Brush.linearGradient(listOf(lerp(ac, Color.White, .45f).copy(alpha = .45f), ac.copy(alpha = .14f), ac2.copy(alpha = .35f))), lensShape),
         )
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             KTab.entries.forEachIndexed { i, t ->
@@ -314,11 +314,10 @@ fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
                 ) {
                     Canvas(Modifier.size(22.dp).graphicsLayer {
                         translationY = -1.5.dp.toPx() * lift
-                        scaleX = 1f + .08f * lift; scaleY = 1f + .08f * lift
                     }) {
-                        // درخشش نرم پشت آیکون انتخاب‌شده
-                        if (lift > .01f) drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .30f * lift), Color.Transparent)), size.minDimension * .95f)
-                        navIcon(i, c, lift)
+                        // هاله‌ی نرم سبز پشت آیکون فعال (هرگز سطح پر)
+                        if (lift > .01f) drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .28f * lift), ac.copy(alpha = .08f * lift), Color.Transparent)), size.minDimension * 1.05f)
+                        navIcon(i, c)
                     }
                     Spacer(Modifier.height(3.dp))
                     T(t.title, size = 11.sp, color = if (sel) lerp(c, Color.White, .35f) else c, weight = if (sel) FontWeight.Black else FontWeight.SemiBold, maxLines = 1)

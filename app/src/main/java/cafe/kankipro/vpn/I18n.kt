@@ -542,7 +542,7 @@ private val EN = mapOf(
     // ۱.۴۷: دکمه‌ی تست رایگان و فروشگاه دو مرحله‌ای
     "اشتراک" to "Subscription",
     "اشتراک VIP" to "VIP subscription",
-    "مصرف: %s GB" to "Used: %s GB",
+    "کد فعال‌سازی" to "Activation code",
     "انقضا: %s" to "Expires: %s",
     "بدون تاریخ انقضا" to "No expiry date",
     "حجم نامحدود" to "Unlimited data",

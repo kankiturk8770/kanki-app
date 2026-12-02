@@ -205,6 +205,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             KTab.SERVERS -> ServersTab(state)
             KTab.SUB -> SubscriptionContent(
                 state.account?.let { subTabUi(it, System.currentTimeMillis()) },
+                code = state.code,
                 refreshing = state.loading,
                 act = SubTabActions(
                     renew = { state.openStore(renew = true) },

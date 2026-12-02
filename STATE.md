@@ -6,7 +6,10 @@
 - `SubTab.kt`: `subTabUi(Account, now)` (pure; GB ring = left/limit, time ring = left/(expires − `Account.createdAt`, from panel
   `created_ts`, else 30 d); < 1 day → hours) + `SubscriptionContent` (status pill, two rings, `اتصال همزمان`, `تمدید اشتراک`, بروزرسانی ·
   کپی کد · پشتیبانی). `copyCode` copies the activation code (also in the account sheet; `subLink` removed). Test `SubTabTest`.
-- `navIcon` redrawn (uniform 1.8 stroke, duotone); idle tabs `NavIdle` cool gray. Store step 2: `PayOption(title)` single line + footnote.
+- 1.49.0 polish: `navIcon(kind, c)` outline-only set at exactly 1.75 dp (home, globe, VIP crown, sliders), idle `NavIdle` #8E9893,
+  active = soft radial glow + light lens. `SubscriptionContent(ui, code, …)`: crown emblem header, 6.5 dp rings on a #18FFFFFF track
+  (ring/gaps grow with screen height, content centred), divider + `اتصال همزمان` / `کد فعال‌سازی` (`shortCode`, tap to copy),
+  48 dp CTA, three 42 dp glass pills; foot values BiDi-isolated (`ltr`). Store step 2: `PayOption(title)` single line + footnote.
 
 ## 1.48.0 (versionCode 126) — the trial's first-purchase offer: robot card + discounted store (with panel 3.82.3)
 - `AppApi.offer(hosts, deviceId)` / `parseOffer` (`POST /api/app/offer`); `AppState.offer`, `loadOffer()` (home, login, store; ≤ every
