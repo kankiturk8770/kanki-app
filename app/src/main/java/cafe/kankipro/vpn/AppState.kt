@@ -2142,7 +2142,7 @@ class AppState private constructor(context: Context) {
         val w = PayWatch(bg, fetch = { woken ->
             if (!foreground && !woken) return@PayWatch null
             try {
-                withContext(Dispatchers.IO) { AppApi.tomanStatus(AppApi.hosts(base), p.token) }
+                withContext(Dispatchers.IO) { AppApi.tomanStatus(AppApi.hosts(base), p.token, DeviceId.of(ctx)) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

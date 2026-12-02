@@ -56,6 +56,7 @@ class StoreFlowTest {
     private val seen = CopyOnWriteArrayList<String>()
     @Volatile private var paid = false
     private val code = "kanki-7-123456789012345678901234567890123456789"
+    private val DEVICE = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
     @Before fun up() {
         subDomain = Mini { _, path, _ -> seen.add("sub $path"); 404 to "" }
@@ -74,10 +75,17 @@ class StoreFlowTest {
                 }
                 path.startsWith("/api/app/orders/") && path.endsWith("/status") ->
                     200 to (if (paid) """{"status":"paid","activation_code":"$code"}""" else """{"status":"pending"}""")
-                path == "/api/app/toman-intent/AbCdEfGhIjKlMnOpQrStUv/status" ->
-                    200 to (if (paid) """{"status":"paid","renewal":true,"activation_code":"$code"}""" else """{"status":"pending","renewal":true}""")
-                path == "/api/app/toman-intent/RrEeJjEeCcTtEeDdXxXxXx/status" -> 200 to """{"status":"rejected","renewal":false}"""
-                path == "/api/app/toman-intent/PpAaIiDdNnOoCcOoDdEeXx/status" -> 200 to """{"status":"paid","activation_code":"javascript:alert(1)"}"""
+                path == "/api/app/toman-intent/status" && method == "POST" -> {
+                    // like panel 3.84.1: only the device that made the purchase gets an answer
+                    val j = JSONObject(body)
+                    if (j.optString("device_id") != DEVICE) 404 to """{"error":"unknown_intent"}"""
+                    else when (j.optString("token")) {
+                        "AbCdEfGhIjKlMnOpQrStUv" -> 200 to (if (paid) """{"status":"paid","renewal":true,"activation_code":"$code"}""" else """{"status":"pending","renewal":true}""")
+                        "RrEeJjEeCcTtEeDdXxXxXx" -> 200 to """{"status":"rejected","renewal":false}"""
+                        "PpAaIiDdNnOoCcOoDdEeXx" -> 200 to """{"status":"paid","activation_code":"javascript:alert(1)"}"""
+                        else -> 404 to """{"error":"unknown_intent"}"""
+                    }
+                }
                 path == "/api/app/toman-intent" -> 200 to """{"intent_token":"AbCdEfGhIjKlMnOpQrStUv","bot_deep_link":"https://t.me/kanki_test_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv","expires_at":1}"""
                 else -> 404 to "{}"
             }
@@ -176,14 +184,17 @@ class StoreFlowTest {
         // 1.50: the app reads its toman purchase by that token: pending, then paid with the code; rejected; a forged
         // code is never taken as paid; a token the panel no longer has (404) or a malformed one is expired
         paid = false
-        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv"))
+        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv", DEVICE))
         paid = true
-        assertEquals(AppApi.Status("paid", code), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv"))
-        assertEquals(AppApi.Status("rejected", null), AppApi.tomanStatus(hosts(), "RrEeJjEeCcTtEeDdXxXxXx"))
-        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "PpAaIiDdNnOoCcOoDdEeXx"))
-        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "UuNnKkNnOoWwNnTtOoKkEe"))
+        assertEquals(AppApi.Status("paid", code), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv", DEVICE))
+        // another device with the same token (it was in the Telegram link): nothing
+        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv", "ffffffffffffffff-other"))
+        assertEquals(AppApi.Status("rejected", null), AppApi.tomanStatus(hosts(), "RrEeJjEeCcTtEeDdXxXxXx", DEVICE))
+        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "PpAaIiDdNnOoCcOoDdEeXx", DEVICE))
+        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "UuNnKkNnOoWwNnTtOoKkEe", DEVICE))
+        assertTrue("the device id goes in the body, never the address", seen.none { it.contains(DEVICE) })
         val before = seen.size
-        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "../../etc/passwd"))
+        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "../../etc/passwd", DEVICE))
         assertEquals(before, seen.size)
         assertTrue(seen.none { it.startsWith("panel") && it.contains("/sub/") })
     }

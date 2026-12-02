@@ -249,12 +249,13 @@ object AppApi {
     }
 
     /**
-     * وضعیت یک خرید تومانی با توکن خودش (پنل ۳.۸۴، فقط‌خواندنی): pending، paid (با کد حساب)، rejected، expired.
-     * ۴۰۴ یعنی پنل این توکن را دیگر ندارد: expired. هر وضعیت دیگری pending خوانده می‌شود.
+     * وضعیت یک خرید تومانی (پنل ۳.۸۴.۱، فقط‌خواندنی): pending، paid (با کد حساب)، rejected، expired. پنل فقط به همان
+     * دستگاهی جواب می‌دهد که خرید را ساخت (شناسه‌ی دستگاه در بدنه، نه در آدرس)؛ توکن تنها، که در لینک تلگرام هست، هیچ
+     * جوابی نمی‌گیرد. ۴۰۴ یعنی پنل این توکن را برای این دستگاه ندارد: expired. هر وضعیت دیگری pending خوانده می‌شود.
      */
-    fun tomanStatus(hosts: List<String>, token: String): Status {
+    fun tomanStatus(hosts: List<String>, token: String, deviceId: String): Status {
         if (!PendingToman.validToken(token)) return Status("expired", null)
-        val r = call(hosts, "GET", "/api/app/toman-intent/$token/status")
+        val r = call(hosts, "POST", "/api/app/toman-intent/status", JSONObject().put("token", token).put("device_id", deviceId))
         if (r.status == 404) return Status("expired", null)
         if (r.status != 200) throw OrderError("HTTP ${r.status}")
         val st = r.json.optString("status").takeIf { it in setOf("pending", "paid", "rejected", "expired") } ?: "pending"

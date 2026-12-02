@@ -4,7 +4,8 @@
 - `Purchase.kt`: `SubSnapshot` (remaining GB / expiry / active), `PurchaseDiff.changed` (ACTIVATED / RENEWED / null),
   `PurchaseAction.of` (signed in: Refresh or OtherAccount, never Login over it; signed out: Login only a valid code),
   `PendingToman` (token + snapshot in prefs `toman_pending`, 24 h). `AppApi.tomanIntent` → `TomanIntent(link, token)`,
-  `AppApi.tomanStatus` (`GET /api/app/toman-intent/{token}/status`; 404/bad token = expired; forged code ≠ paid).
+  `AppApi.tomanStatus(hosts, token, deviceId)` (`POST /api/app/toman-intent/status`, panel 3.84.1: only the device that made
+  the purchase gets an answer; 404/bad token = expired; forged code ≠ paid).
 - AppState: `payToman` saves the pending purchase and `watchToman` (PayWatch, 5 s, finals paid/rejected/expired, foreground
   only; `onAppResume` wakes or restarts it from prefs, `onAppPause` stops reads). Paid → `refresh()` (no cache) + diff, one retry
   after 3 s, `PurchaseDoneCard`; rejected → toast; logout clears it. `ReturnLink`, `ingestReturn` and the `kankivpn://activated`
