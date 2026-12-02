@@ -6,8 +6,8 @@
 - Store: `Store.cs` (2 steps, TON waiting view, `CheckPurchase` every 5 s while active + on `Activated`, `DoneSheet`); opens only
   `BotLink`/`TonLink`-shaped links. Service: `internal/store` (parsers, `Diff`, `Decide`, `Pending`), `sub.AppCall` (one host at a
   time), `core/purchase.go` (`StoreCatalog/Quote/Ton/Toman/Check/Cancel`, `storeMu` TryLock), IPC `store_*` + `code`.
-- Not ported on purpose: free trial, first-purchase offer (trial-bound). Still behind Android: green Kanki Glass themes
-  (Windows has yellow/crimson), Kanki DNS mode. Build here: /opt/dotnet 8 (`dotnet build -c Release`), Go via GOTOOLCHAIN=auto.
+- Not ported on purpose: free trial, first-purchase offer (trial-bound).
+- OPEN (Windows, later): 1) Kanki DNS mode (Android 1.45–1.46); 2) green Kanki Glass themes (Windows still yellow/crimson). Build here: /opt/dotnet 8 (`dotnet build -c Release`), Go via GOTOOLCHAIN=auto.
 
 ## 1.50.0 (versionCode 128) — toman purchase confirmed in-app, no return link (with panel 3.84.0)
 - `Purchase.kt`: `SubSnapshot` (remaining GB / expiry / active), `PurchaseDiff.changed` (ACTIVATED / RENEWED / null),
