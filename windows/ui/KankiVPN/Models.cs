@@ -35,6 +35,58 @@ namespace KankiVPN
         List<Server> servers = new();
     }
 
+    // 1.50 the store (service internal/store): plans, price, TON order, purchase check
+    public sealed class Plan
+    {
+        [JsonPropertyName("id")] public long Id { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; } = "";
+        [JsonPropertyName("gb")] public double Gb { get; set; }
+        [JsonPropertyName("days")] public int Days { get; set; }
+        [JsonPropertyName("users")] public int Users { get; set; }
+        [JsonPropertyName("toman")] public long Toman { get; set; }
+        [JsonPropertyName("badge")] public string? Badge { get; set; }
+    }
+
+    public sealed class Catalog
+    {
+        [JsonPropertyName("bot")] public string Bot { get; set; } = "";
+        [JsonPropertyName("ton_enabled")] public bool TonEnabled { get; set; }
+        [JsonPropertyName("toman_enabled")] public bool TomanEnabled { get; set; }
+        [JsonPropertyName("plans")] public List<Plan> Plans { get => plans; set => plans = value ?? new(); }
+        List<Plan> plans = new();
+    }
+
+    public sealed class Quote
+    {
+        [JsonPropertyName("amount_toman")] public long AmountToman { get; set; }
+        [JsonPropertyName("usd_amount")] public double? UsdAmount { get; set; }
+        [JsonPropertyName("usd_toman_rate")] public long? UsdTomanRate { get; set; }
+        [JsonPropertyName("ton_usd_rate")] public double? TonUsdRate { get; set; }
+        [JsonPropertyName("ton_amount")] public string? TonAmount { get; set; }
+        [JsonPropertyName("ton_enabled")] public bool TonEnabled { get; set; }
+        [JsonPropertyName("discount_pct")] public int DiscountPct { get; set; }
+    }
+
+    public sealed class TonOrder
+    {
+        [JsonPropertyName("order_id")] public string Id { get; set; } = "";
+        [JsonPropertyName("ton_amount")] public string TonAmount { get; set; } = "";
+        [JsonPropertyName("ton_nano")] public string TonNano { get; set; } = "";
+        [JsonPropertyName("wallet")] public string Wallet { get; set; } = "";
+        [JsonPropertyName("memo")] public string Memo { get; set; } = "";
+        [JsonPropertyName("uri")] public string Uri { get; set; } = "";
+    }
+
+    public sealed class CheckResult
+    {
+        // none, pending, paid, rejected, expired, other_account
+        [JsonPropertyName("state")] public string State { get; set; } = "none";
+        [JsonPropertyName("kind")] public string? Kind { get; set; }
+        // activated or renewed
+        [JsonPropertyName("change")] public string? Change { get; set; }
+        [JsonPropertyName("account")] public Account? Account { get; set; }
+    }
+
     public sealed class Status
     {
         [JsonPropertyName("state")] public string State { get; set; } = "disconnected";

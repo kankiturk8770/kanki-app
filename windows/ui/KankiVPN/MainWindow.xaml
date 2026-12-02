@@ -63,7 +63,8 @@
                                 </UniformGrid>
                             </StackPanel>
                         </k:Glass>
-                        <Button Style="{StaticResource Plain}" HorizontalAlignment="Center" Margin="0,22,0,0" Click="Bot_Click">
+                        <Button Style="{StaticResource Outline}" Content="{k:T 'Buy a subscription'}" Margin="0,16,0,0" Click="BuyNew_Click"/>
+                        <Button Style="{StaticResource Plain}" HorizontalAlignment="Center" Margin="0,10,0,0" Click="Bot_Click">
                             <TextBlock Text="{k:T 'No subscription? Get one from the bot'}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Primary}" Margin="10,6"/>
                         </Button>
                     </StackPanel>
@@ -548,7 +549,7 @@
                                         <Path DockPanel.Dock="Right" Data="M0,0 L5,5 L0,10" Stroke="{DynamicResource Primary}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="8,0,4,0"/>
                                         <StackPanel>
                                             <TextBlock Text="{k:T 'Buy and renew'}" FontWeight="Bold"/>
-                                            <TextBlock Text="{k:T 'Through the Telegram bot'}" Style="{StaticResource Small}"/>
+                                            <TextBlock Text="{k:T 'Tonkeeper or Toman through the bot'}" Style="{StaticResource Small}"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
@@ -574,6 +575,87 @@
                     </StackPanel>
                 </ScrollViewer>
 
+                <!-- ============================== Store (StoreUi.kt): over every page, centred. 1) plans + discount code;
+                     2) the panel's live price and the two ways to pay; then the TON payment or the bot's approval waits
+                     here. Windows has no free trial: purchase only, priced and confirmed only by the panel -->
+                <Grid x:Name="StoreSheet" Visibility="Collapsed" Panel.ZIndex="10" Background="#CC000000">
+                    <k:Glass CornerRadius="24" VerticalAlignment="Center" Margin="16,0" Padding="16" MaxWidth="460">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Button x:Name="StoreBackBtn" DockPanel.Dock="Left" Style="{StaticResource SmallLine}" Content="{k:T 'Back'}" Click="StoreBack_Click"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Width="36" Height="36" Click="StoreClose_Click" ToolTip="{k:T 'Close'}">
+                                    <TextBlock Text="✕" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Button>
+                                <TextBlock x:Name="StoreTitle" FontSize="17" FontWeight="Black" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="StoreMsg" DockPanel.Dock="Bottom" FontSize="13" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <Grid>
+                                <!-- step 1 -->
+                                <StackPanel x:Name="StoreStep1">
+                                    <StackPanel x:Name="PlanList"/>
+                                    <TextBox x:Name="DiscountBox" Style="{StaticResource CodeBox}" FlowDirection="LeftToRight" MaxLength="32" Margin="0,4,0,0"
+                                             AutomationProperties.Name="{k:T 'Discount code (optional)'}" ToolTip="{k:T 'Discount code (optional)'}"/>
+                                    <Button x:Name="StoreNextBtn" Style="{StaticResource BigButton}" Content="{k:T 'Continue to payment method'}" Margin="0,12,0,0" Click="StoreNext_Click"/>
+                                </StackPanel>
+                                <!-- step 2 -->
+                                <StackPanel x:Name="StoreStep2" Visibility="Collapsed">
+                                    <Border CornerRadius="18" Padding="14" BorderThickness="1" BorderBrush="{DynamicResource PrimaryLine}" Background="#33000000">
+                                        <StackPanel>
+                                            <TextBlock Text="{k:T 'Chosen plan'}" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                                            <DockPanel Margin="0,2,0,0">
+                                                <TextBlock x:Name="QuoteToman" DockPanel.Dock="Right" FontSize="15" FontWeight="Black" Foreground="{DynamicResource Primary}"/>
+                                                <TextBlock x:Name="QuotePlan" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="QuoteRates" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="QuoteTon" FontFamily="{StaticResource Poppins}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Primary}"
+                                                       FlowDirection="LeftToRight" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Button x:Name="PayTonBtn" Style="{StaticResource BigButton}" Content="{k:T 'Pay with Tonkeeper'}" Margin="0,14,0,0" Click="PayTon_Click"/>
+                                    <Button x:Name="PayTomanBtn" Style="{StaticResource Outline}" Content="{k:T 'Pay in Toman (Telegram bot)'}" Margin="0,8,0,0" Click="PayToman_Click"/>
+                                    <TextBlock Text="{k:T 'TON payment is instant · Toman payment is via the Telegram bot for now.'}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                               TextWrapping="Wrap" Margin="4,10,4,0" HorizontalAlignment="Center" TextAlignment="Center"/>
+                                </StackPanel>
+                                <!-- waiting: a TON order to pay, or the bot's approval -->
+                                <StackPanel x:Name="StoreWait" Visibility="Collapsed">
+                                    <k:Spinner Width="28" Height="28" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="WaitTitle" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" TextAlignment="Center"
+                                               TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                    <TextBlock x:Name="WaitSub" FontSize="12" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <StackPanel x:Name="TonRows" Margin="0,12,0,0">
+                                        <Button Style="{StaticResource GlassPill}" Margin="0,0,0,6" Click="CopyTonAmount_Click">
+                                            <TextBlock x:Name="TonAmountRow" FontFamily="{StaticResource Poppins}" FlowDirection="LeftToRight"/>
+                                        </Button>
+                                        <Button Style="{StaticResource GlassPill}" Margin="0,0,0,6" Click="CopyTonWallet_Click">
+                                            <TextBlock x:Name="TonWalletRow" FontFamily="Consolas" FontSize="11" FlowDirection="LeftToRight" TextTrimming="CharacterEllipsis"/>
+                                        </Button>
+                                        <Button Style="{StaticResource GlassPill}" Margin="0,0,0,6" Click="CopyTonMemo_Click">
+                                            <TextBlock x:Name="TonMemoRow" FontFamily="Consolas" FlowDirection="LeftToRight"/>
+                                        </Button>
+                                        <Button Style="{StaticResource BigButton}" Content="{k:T 'Open Tonkeeper'}" Margin="0,6,0,0" Click="OpenTon_Click"/>
+                                    </StackPanel>
+                                    <Button x:Name="CheckPayBtn" Style="{StaticResource Outline}" Content="{k:T 'Check payment status'}" Margin="0,8,0,0" Click="CheckPay_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </DockPanel>
+                    </k:Glass>
+                </Grid>
+
+                <!-- the bot or the chain confirmed the purchase (SubTab.kt PurchaseDoneCard) -->
+                <Grid x:Name="DoneSheet" Visibility="Collapsed" Panel.ZIndex="11" Background="#B8000000">
+                    <k:Glass CornerRadius="26" VerticalAlignment="Center" Margin="16,0" Padding="20" MaxWidth="420">
+                        <StackPanel>
+                            <Grid Width="64" Height="64" HorizontalAlignment="Center">
+                                <Ellipse Margin="6" Fill="{DynamicResource PrimarySoft}" Stroke="{DynamicResource Primary}" StrokeThickness="1.75"/>
+                                <k:KIcon Kind="tick" Width="30" Height="30" Fill="{DynamicResource Primary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock x:Name="DoneTitle" FontSize="17" FontWeight="Black" Foreground="{DynamicResource Text}" HorizontalAlignment="Center" TextAlignment="Center"
+                                       TextWrapping="Wrap" Margin="0,12,0,0"/>
+                            <TextBlock x:Name="DoneSub" FontSize="13" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <Button Style="{StaticResource BigButton}" Content="{k:T 'OK'}" Margin="0,20,0,0" Click="DoneClose_Click"/>
+                        </StackPanel>
+                    </k:Glass>
+                </Grid>
             </Grid>
 
             <!-- bottom bar (HomeUi.kt BottomBar): glass bar; 1.50: خانه · سرورها · اشتراک · تنظیمات with one outline icon set -->

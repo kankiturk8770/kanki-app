@@ -132,7 +132,7 @@ jobs:
           $p = Start-Process -FilePath dist\KankiVPN.exe -ArgumentList '--shot', "$PWD\shots" -PassThru -Wait
           if (Test-Path shots\crash.log) { Get-Content shots\crash.log }
           $n = (Get-ChildItem shots -Filter *.png).Count
-          if ($n -ne 24) { throw "expected 24 screenshots, got $n (exit $($p.ExitCode))" }
+          if ($n -ne 32) { throw "expected 32 screenshots, got $n (exit $($p.ExitCode))" }
 
       # همه‌ی عکس‌ها در شاخه‌ی shots-windows (مثل shots اندروید)، برای مقایسه‌ی کنار هم با اندروید
       - name: عکس‌ها در شاخه‌ی shots-windows
@@ -241,7 +241,7 @@ jobs:
           $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
           $q = New-Object System.Drawing.Imaging.EncoderParameters 1
           $q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 82L
-          foreach ($n in 'yellow-fa-home-off','yellow-fa-home-on','yellow-fa-servers','yellow-fa-speed','yellow-fa-settings','yellow-fa-account','yellow-fa-login','crimson-fa-home-on','yellow-en-home-on') {
+          foreach ($n in 'yellow-fa-home-off','yellow-fa-home-on','yellow-fa-servers','yellow-fa-sub','yellow-fa-settings','yellow-fa-store','yellow-fa-done','yellow-fa-login','crimson-fa-home-on','yellow-en-home-on') {
             $img = [System.Drawing.Image]::FromFile("$PWD\shots\$n.png")
             $img.Save("$PWD\$n.jpg", $codec, $q)
             $img.Dispose()

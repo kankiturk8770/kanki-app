@@ -100,6 +100,11 @@ func Do(req Request, m *core.Manager, log *logx.Log, version string) Response {
 		Input    string          `json:"input"`
 		Settings *state.Settings `json:"settings"`
 		Servers  []string        `json:"servers"`
+		// the store: which plan, an optional discount code, renew the signed-in account or buy a new one. Never a
+		// price, a code, a device or an address: the service has those itself
+		PlanID   int64  `json:"plan_id"`
+		Discount string `json:"discount"`
+		Renew    bool   `json:"renew"`
 	}
 	if len(req.Args) > 0 {
 		if err := json.Unmarshal(req.Args, &args); err != nil {
@@ -162,6 +167,39 @@ func Do(req Request, m *core.Manager, log *logx.Log, version string) Response {
 		return ok(m.Ping(args.Servers))
 	case "game_score":
 		return ok(m.GameScores(args.Servers))
+	case "store_catalog":
+		c, err := m.StoreCatalog()
+		if err != nil {
+			return fail(err)
+		}
+		return ok(c)
+	case "store_quote":
+		q, err := m.StoreQuote(args.PlanID, args.Discount)
+		if err != nil {
+			return fail(err)
+		}
+		return ok(q)
+	case "store_ton":
+		o, err := m.StoreTon(args.PlanID, args.Discount, args.Renew)
+		if err != nil {
+			return fail(err)
+		}
+		return ok(o)
+	case "store_toman":
+		l, err := m.StoreToman(args.PlanID, args.Renew)
+		if err != nil {
+			return fail(err)
+		}
+		return ok(l)
+	case "store_check":
+		r, err := m.StoreCheck()
+		if err != nil {
+			return Response{Error: err.Error(), Data: r}
+		}
+		return ok(r)
+	case "store_cancel":
+		m.StoreCancel()
+		return ok(nil)
 	case "logs":
 		return ok(log.Lines())
 	}

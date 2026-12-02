@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"kankivpn/internal/route"
+	"kankivpn/internal/store"
 	"kankivpn/internal/sub"
 )
 
@@ -98,6 +99,8 @@ type Saved struct {
 	WasConnected bool         `json:"was_connected"` // the user wanted the VPN on when the service stopped
 	// DeviceID: made once per install, sent to the panel with every request
 	DeviceID string `json:"device_id"`
+	// Pending: the one purchase waiting for the panel (TON order or toman through the bot); sealed with the rest
+	Pending *store.Pending `json:"pending,omitempty"`
 }
 
 // Store reads and writes the file.

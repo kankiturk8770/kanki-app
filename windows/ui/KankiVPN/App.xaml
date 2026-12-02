@@ -306,24 +306,38 @@
         </Style>
 
         <!-- bottom bar tab (HomeUi.kt BottomBar): icon over label; the chosen one filled with the theme's gradient -->
+        <!-- 1.50 (HomeUi.kt BottomBar): the chosen tab is a light glass lens (a faint tint of the theme, a thin edge, a short
+             neon line under it and a soft glow behind the icon), never a solid block; the others a soft cool grey -->
         <Style x:Key="NavTab" TargetType="RadioButton">
             <Setter Property="GroupName" Value="nav"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Foreground" Value="#8E9893"/>
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Grid Margin="2" Background="Transparent">
-                            <k:Glass x:Name="sel" Kind="Nav" CornerRadius="16" Visibility="Collapsed"/>
+                            <Grid x:Name="sel" Visibility="Collapsed">
+                                <Border CornerRadius="16" Background="{DynamicResource PrimarySoft}" BorderThickness="1" BorderBrush="{DynamicResource PrimaryLine}"/>
+                                <Ellipse Width="34" Height="34" VerticalAlignment="Top" Margin="0,4,0,0" IsHitTestVisible="False">
+                                    <Ellipse.Fill>
+                                        <RadialGradientBrush>
+                                            <GradientStop Color="{DynamicResource CPrimary}" Offset="0"/>
+                                            <GradientStop Color="Transparent" Offset="1"/>
+                                        </RadialGradientBrush>
+                                    </Ellipse.Fill>
+                                    <Ellipse.Opacity>0.28</Ellipse.Opacity>
+                                </Ellipse>
+                                <Border Width="22" Height="2.5" CornerRadius="1.25" VerticalAlignment="Bottom" Margin="0,0,0,3" Background="{DynamicResource Primary}"/>
+                            </Grid>
                             <Border x:Name="focus" CornerRadius="16" BorderThickness="1.5" BorderBrush="Transparent"/>
                             <ContentPresenter Margin="0,8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="sel" Property="Visibility" Value="Visible"/>
-                                <Setter Property="Foreground" Value="{DynamicResource OnNav}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Primary}"/>
                                 <Setter Property="FontWeight" Value="Black"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">

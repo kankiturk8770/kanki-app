@@ -63,6 +63,7 @@ namespace KankiVPN
             ConnectBtn.MouseLeftButtonUp += (_, e) => { if (ConnectBtn.IsEnabled) Connect_Click(ConnectBtn, e); };
             ConnectBtn.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space && ConnectBtn.IsEnabled) Connect_Click(ConnectBtn, e); };
             Theme.Changed += () => { ModeColors(); if (IsLoaded) ShowStatus(); };
+            StoreInit();
             ready = true;
             timer.Tick += async (_, _) => await Poll();
             Loaded += async (_, _) => await Start();
@@ -77,6 +78,8 @@ namespace KankiVPN
             await Reload();
             await Poll();
             timer.Start();
+            // a purchase left waiting (the app was closed while the bot or the chain confirmed it)
+            await CheckPurchase(false);
             _ = PingAll();
         }
 
@@ -942,7 +945,8 @@ namespace KankiVPN
 
         void Support_Click(object sender, RoutedEventArgs e) => OpenSupport();
 
-        void Renew_Click(object sender, RoutedEventArgs e) => OpenSupport();
+        /// <summary>«تمدید اشتراک» and Settings › Buy and renew: the store (renews the signed-in account)</summary>
+        void Renew_Click(object sender, RoutedEventArgs e) => OpenStore(true);
 
         void OpenSupport()
         {
@@ -1318,7 +1322,10 @@ namespace KankiVPN
                 (UpText.Text, UpUnit.Text) = Rate(125_000);
             }
             if (page == "login") account = null;
-            Open(page switch { "home-on" or "home-off" => "home", _ => page });
+            Open(page switch { "home-on" or "home-off" => "home", "store" or "done" => "sub", _ => page });
+            if (page is "sub" or "store" or "done") SubCode.Text = "kanki-1-75693f…";
+            if (page == "store") DemoStore();
+            if (page == "done") ShowDone(true);
             if (page == "settings") SplitPanel.Visibility = Visibility.Visible;
             ShowStatus();
         }

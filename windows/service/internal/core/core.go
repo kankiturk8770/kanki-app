@@ -293,6 +293,7 @@ func (m *Manager) Logout() {
 	m.mu.Lock()
 	m.saved.Account = nil
 	m.saved.LastServer = ""
+	m.saved.Pending = nil // a purchase waiting belonged to this account
 	m.save()
 	m.mu.Unlock()
 	m.sub.Reset()
