@@ -192,14 +192,14 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
         state.gameSheet = st.sheet == "game"
         state.filterSheet = st.sheet == "filter"
         guideSheet = st.sheet != null
-        state.accountOpen = false; showSplit = false
+        showSplit = false
     }
 
     fun startGuide() { state.tab = KTab.HOME; Guide.start() }
 
     // بیرون رفتن از تب سرورها کشور باز را می‌بندد (برگشتن: همه بسته، مرتب)
     LaunchedEffect(tab) { if (tab != KTab.SERVERS) state.openNode = null }
-    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onAccount = { state.accountOpen = true }, onStore = { state.openStore(renew = true) }) {
+    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.openStore(renew = true) }) {
         when (tab) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
             KTab.SERVERS -> ServersTab(state)
@@ -252,7 +252,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val a = state.account
 
     // دکمه‌ی «برگشت» گوشی اول پنل باز را می‌بندد، بعد به تب خانه برمی‌گردد
-    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || state.accountOpen || showSplit || state.gameAppsOpen || state.storeOpen || state.pickerOpen || tab != KTab.HOME) {
+    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || showSplit || state.gameAppsOpen || state.storeOpen || state.pickerOpen || tab != KTab.HOME) {
         when {
             state.storeOpen -> state.storeBack()
             state.pickerOpen -> state.pickerOpen = false
@@ -260,23 +260,12 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             state.gameAppsOpen -> state.gameAppsOpen = false
             state.gameSheet -> state.gameSheet = false
             state.filterSheet -> state.filterSheet = false
-            state.accountOpen -> state.accountOpen = false
             else -> state.tab = KTab.HOME
         }
     }
 
     // پنل گیمینگ (روی همه‌ی صفحه، روی نقشه‌ی کم‌رنگ‌شده)
     if (tab == KTab.HOME) ModeSheets(state)
-    AccountSheet(
-        state.accountOpen, a,
-        AccountActions(
-            close = { state.accountOpen = false },
-            refresh = { scope.launch { state.refresh(); toast(ctx, "اطلاعات بروز شد") } },
-            copy = { copyCode(ctx, clip, state.code) },
-            renew = { state.accountOpen = false; state.openStore(renew = true) },
-            support = { openSupport(ctx) },
-        ),
-    )
     ServerPickerSheet(state)
     StoreSheet(state)
 
@@ -442,7 +431,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
                     else -> state.tapMode(m)
                 }
             },
-            openAccount = { state.accountOpen = true },
+            openSub = { state.tab = KTab.SUB },
             dns = DnsActions(pickDns = { state.changeDnsPick(it) }),
             alertAction = { id ->
                 when (id) {

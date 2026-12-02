@@ -1197,7 +1197,6 @@ class AppState private constructor(context: Context) {
     /** انیمیشن باز شدن قفل بعد از ورود */
     var unlocking by mutableStateOf(false)
     /** پنل اطلاعات حساب */
-    var accountOpen by mutableStateOf(false)
     /** درخواست مجوز VPN (توسط MainActivity تنظیم می‌شود) */
     var requestVpn: ((() -> Unit) -> Unit)? = null
     private var realTesting = false
@@ -2278,7 +2277,7 @@ class AppState private constructor(context: Context) {
         smartRows.clear(); smartOpen = false
         pingHist.clear(); pingAllUi = PingAllUi()
         gameSheet = false; filterSheet = false; tab = KTab.HOME
-        openNode = null; accountOpen = false
+        openNode = null
         error = null; errorDetail = null
     }
 }

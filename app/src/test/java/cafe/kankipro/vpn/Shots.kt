@@ -128,7 +128,7 @@ abstract class ShotsBase {
     protected fun Frame(tab: KTab, accent: androidx.compose.ui.graphics.Color = K.Gold, body: @Composable () -> Unit) {
         KankiBackground(accent = accent) {
             Box(Modifier) {
-                MainFrame(tab, onTab = {}, onRobot = {}, onAccount = {}) { body() }
+                MainFrame(tab, onTab = {}, onRobot = {}) { body() }
             }
         }
     }
@@ -202,10 +202,6 @@ abstract class ShotsBase {
     protected fun pgSettings(): @Composable () -> Unit = {
         Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, "fa", 2, "1.18.1"), null, SettingsActions(), {}) }
     }
-    protected fun pgAccount(): @Composable () -> Unit = {
-        Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) }
-        AccountSheet(true, account, AccountActions())
-    }
     protected fun pgGame(init: String = "kankimix", settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME), HomeActions()) }
         // ترکیه: مستقیم ۶۱ و تانلش ۹۰ روبه‌رویش، حتی اگر تانل آلمان (۸۱) بهتر باشد؛ هلند فقط مستقیم
@@ -269,7 +265,6 @@ abstract class ShotsBase {
         "04-servers" to pgServers(),
         "05-sub" to pgSub(),
         "06-settings" to pgSettings(),
-        "07-account" to pgAccount(),
         "08-gaming" to pgGame(),
         "09-intro" to pgIntro(),
     )
@@ -447,7 +442,6 @@ class Shots : ShotsBase() {
     @Test fun g04() = shot("malt-04-servers", "malt", pgServers())
     @Test fun g05() = shot("malt-05-sub", "malt", pgSub())
     @Test fun g06() = shot("malt-06-settings", "malt", pgSettings())
-    @Test fun g07() = shot("malt-07-account", "malt", pgAccount())
     @Test fun g08() = shot("malt-08-gaming", "malt", pgGame())
     @Test fun g09() = shot("malt-09-intro", "malt", pgIntro())
 
@@ -462,7 +456,6 @@ class Shots : ShotsBase() {
         pgSub()()
         PurchaseDoneCard(PurchaseDone(PurchaseChange.RENEWED, "142", "1405/11/04")) {}
     }
-    @Test fun m07() = shot("kanki-07-account", "kanki", pgAccount())
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
     @Test fun m08f() = shot("kanki-08-filter", "kanki", pgFilter())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
@@ -474,7 +467,6 @@ class Shots : ShotsBase() {
     @Test fun y04() = shot("vulcan-04-servers", "vulcan", pgServers())
     @Test fun y05() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun y06() = shot("vulcan-06-settings", "vulcan", pgSettings())
-    @Test fun y07() = shot("vulcan-07-account", "vulcan", pgAccount())
     @Test fun y08() = shot("vulcan-08-gaming", "vulcan", pgGame())
     @Test fun y09() = shot("vulcan-09-intro", "vulcan", pgIntro())
 
@@ -524,7 +516,6 @@ class Shots : ShotsBase() {
     @Test fun n04() = shot("cyber-04-servers", "cyber", pgServers())
     @Test fun n05() = shot("cyber-05-sub", "cyber", pgSub())
     @Test fun n06() = shot("cyber-06-settings", "cyber", pgSettings())
-    @Test fun n07() = shot("cyber-07-account", "cyber", pgAccount())
     @Test fun n08() = shot("cyber-08-gaming", "cyber", pgGame())
     @Test fun n09() = shot("cyber-09-intro", "cyber", pgIntro())
 

@@ -131,7 +131,8 @@ class HomeActions(
     val toggle: () -> Unit = {},
     val tapMode: (KMode) -> Unit = {},
     val longMode: (KMode) -> Unit = {},
-    val openAccount: () -> Unit = {},
+    /** کارت مصرف: تب «اشتراک» */
+    val openSub: () -> Unit = {},
     val alertAction: (String) -> Unit = {},
     val dismissAlert: () -> Unit = {},
     val retry: () -> Unit = {},
@@ -144,7 +145,7 @@ class HomeActions(
 
 /** قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین */
 @Composable
-fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
     ThemeState.animate() // گذر نرم بین تم‌ها
     // ورود محو + لغزش ملایم محتوا هنگام تعویض تب (سبک و ۶۰فریمی)
     val enter = remember { Animatable(1f) }
@@ -153,7 +154,7 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: 
         enter.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
     }
     Column(Modifier.fillMaxSize()) {
-        AppHeader(onRobot, onAccount, onStore)
+        AppHeader(onRobot, onStore)
         Box(
             Modifier.weight(1f).graphicsLayer {
                 alpha = enter.value
@@ -165,9 +166,9 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onAccount: 
     }
 }
 
-/** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، سه دکمه‌ی گرد برجسته (لینک، ربات، گفتگو) در طرف دیگر */
+/** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، دو دکمه‌ی گرد برجسته (فروشگاه، ربات) در طرف دیگر؛ اشتراک فقط در تب «اشتراک» */
 @Composable
-fun AppHeader(onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = {}) {
+fun AppHeader(onRobot: () -> Unit, onStore: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, top = D.S2, bottom = D.S2), verticalAlignment = Alignment.CenterVertically) {
         Logo3D(34.dp)
         Spacer(Modifier.width(D.S2))
@@ -176,8 +177,6 @@ fun AppHeader(onRobot: () -> Unit, onAccount: () -> Unit, onStore: () -> Unit = 
         Box(Modifier.semantics { contentDescription = tr("فروشگاه") }.guideTarget("store")) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
         Spacer(Modifier.width(D.S3))
         Box(Modifier.guideTarget("robot")) { HeaderIcon(K.Gold, onRobot) { robotHeadIcon(it) } }
-        Spacer(Modifier.width(D.S3))
-        Box(Modifier.guideTarget("account")) { HeaderIcon(K.Gold, onAccount) { linkIcon(it) } }
     }
 }
 
@@ -198,14 +197,6 @@ fun DrawScope.storeIcon(c: Color) {
     drawCircle(c.copy(alpha = .14f), 9f * u, center)
     iconPath("M5 8.5h14l-1.2 11a1.6 1.6 0 0 1-1.6 1.5H7.8a1.6 1.6 0 0 1-1.6-1.5z", c, 2.1f)
     iconPath("M9 10.5V7a3 3 0 0 1 6 0v3.5", lerp(c, Color.White, .3f), 2.1f)
-}
-
-/** دو حلقه‌ی زنجیر در هم (لینک اشتراک)، دوتُن */
-fun DrawScope.linkIcon(c: Color) {
-    val u = size.width / 24f
-    drawCircle(c.copy(alpha = .14f), 9f * u, center)
-    iconPath("M10 13.5a4.6 4.6 0 0 0 6.9.5l2.8-2.8a4.6 4.6 0 0 0-6.5-6.5l-1.6 1.6", c, 2.3f)
-    iconPath("M14 10.5a4.6 4.6 0 0 0-6.9-.5l-2.8 2.8a4.6 4.6 0 0 0 6.5 6.5l1.6-1.6", lerp(c, Color.White, .3f), 2.3f)
 }
 
 /** سر ربات راهنما برای دکمه‌ی سربرگ: سر گرد طلایی، صفحه‌ی صورت تیره، دو چشم روشن و آنتن */
@@ -437,7 +428,7 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                         ModeHint(ui.mode)
                         if (ui.mode == KMode.DNS && ui.dns.hasDns) DnsCard(ui.dns, ui.vstate, act.dns)
                     }
-                    if (ui.hasAccount || ui.sub != null) StatsCard(ui, act.openAccount)
+                    if (ui.hasAccount || ui.sub != null) StatsCard(ui, act.openSub)
                 }
             }
         }
@@ -838,7 +829,7 @@ private fun StripCard(flag: String, country: String, sub: String, pill: String, 
  * زیرش سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. زدن خط اشتراک پنل حساب را باز می‌کند.
  */
 @Composable
-private fun StatsCard(ui: HomeUi, onAccount: () -> Unit) {
+private fun StatsCard(ui: HomeUi, onSub: () -> Unit) {
     val on = ui.vstate == VState.ON
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
@@ -860,7 +851,7 @@ private fun StatsCard(ui: HomeUi, onAccount: () -> Unit) {
         ui.sub?.let { s ->
             val active = isActive(s.status)
             Column(
-                Modifier.fillMaxWidth().clickable(onClick = onAccount).guideTarget("sub").padding(start = D.S3, end = D.S3, top = if (compact) 6.dp else D.S2, bottom = 6.dp),
+                Modifier.fillMaxWidth().clickable(onClick = onSub).guideTarget("sub").padding(start = D.S3, end = D.S3, top = if (compact) 6.dp else D.S2, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

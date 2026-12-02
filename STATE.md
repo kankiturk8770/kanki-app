@@ -9,7 +9,8 @@
 - AppState: `payToman` saves the pending purchase and `watchToman` (PayWatch, 5 s, finals paid/rejected/expired, foreground
   only; `onAppResume` wakes or restarts it from prefs, `onAppPause` stops reads). Paid → `refresh()` (no cache) + diff, one retry
   after 3 s, `PurchaseDoneCard`; rejected → toast; logout clears it. `ReturnLink`, `ingestReturn` and the `kankivpn://activated`
-  intent-filter removed. Tests `PurchaseTest`, `StoreFlowTest` (status reads), shot `kanki-05b-purchase-done`.
+  intent-filter removed. Header chain button, `AccountSheet`/`AccountActions`/`accountOpen` removed: the subscription lives only in
+  the SUB tab (home `StatsCard` → `HomeActions.openSub`). Tests `PurchaseTest`, `StoreFlowTest` (status reads), shot `kanki-05b-purchase-done`.
 
 ## 1.49.0 (versionCode 127) — Subscription tab, Speed Test / My Internet removed, new nav icons, one-line pay buttons (with panel 3.83.0)
 - Removed `SpeedUi.kt`, `Speed.kt` (`SpeedEngine`, `Aim`, `UdpSeries`), `NetCheck.kt`, `SpeedTest.kt`, the AppState speed/net section and their I18n keys;
