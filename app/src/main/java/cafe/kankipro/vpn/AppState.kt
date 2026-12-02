@@ -2051,9 +2051,16 @@ class AppState private constructor(context: Context) {
         })
     }
 
-    /** برگشتن به برنامه (onResume): اگر سفارش TON باز است، همین حالا وضعیتش خوانده می‌شود */
+    /** برگشتن به برنامه (onResume): سفارش TON باز و خرید تومانی در انتظار همین حالا خوانده می‌شوند */
     fun onAppResume() {
+        foreground = true
         if (tonOrder != null) payWatch?.wake()
+        if (tomanWatch?.wake() != true) loadPending()?.let { watchToman(it, now = true) }
+    }
+
+    /** برنامه پشت صفحه رفت: خرید تومانی در پس‌زمینه خوانده نمی‌شود (باتری و حجم)؛ با برگشتن فوری خوانده می‌شود */
+    fun onAppPause() {
+        foreground = false
     }
 
     /** دکمه‌ی «بررسی وضعیت پرداخت» (لمس‌های پشت‌سرهم یکی حساب می‌شوند) */
@@ -2067,8 +2074,13 @@ class AppState private constructor(context: Context) {
         storeBusy = true; storeMsg = null
         bg.launch {
             try {
-                val link = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, storeCode(), DeviceId.of(ctx)) }
-                openUrl(ctx, link)
+                val renewing = storeCode()
+                val intent = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, renewing, DeviceId.of(ctx)) }
+                // ۱.۵۰: عکس اشتراک پیش از خرید و توکن همین خرید؛ برنامه خودش تأیید ربات را می‌بیند (بی لینک بازگشت)
+                val p = PendingToman(intent.token, System.currentTimeMillis(), renewing, account?.let { SubSnapshot.of(it) })
+                savePending(p)
+                watchToman(p)
+                openUrl(ctx, intent.link)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AppApi.OrderError) {
@@ -2102,11 +2114,90 @@ class AppState private constructor(context: Context) {
         }
     }
 
-    /** بازگشت از ربات بعد از تأیید پرداخت (kankivpn://activated?code=…): همین اشتراک تازه می‌شود، یا کد تازه وارد می‌شود */
-    suspend fun ingestReturn(c: String) {
-        payWatch?.cancel()
-        storeOpen = false
-        if (loggedIn && c == code) refresh() else login(c)
+    // ---------------- ۱.۵۰: خرید تومانی از راه ربات، بی لینک بازگشت
+
+    private var tomanWatch: PayWatch? = null
+    @Volatile private var foreground = true
+    /** کارت شیشه‌ای «اشتراک شما با موفقیت فعال / تمدید شد» */
+    var purchaseDone by mutableStateOf<PurchaseDone?>(null)
+
+    private fun loadPending(): PendingToman? {
+        val p = PendingToman.parse(prefs.getString(PendingToman.KEY, null), System.currentTimeMillis())
+        if (p == null && prefs.contains(PendingToman.KEY)) savePending(null)
+        return p
+    }
+
+    private fun savePending(p: PendingToman?) {
+        if (p == null) prefs.edit().remove(PendingToman.KEY).apply() else prefs.edit().putString(PendingToman.KEY, p.toJson()).apply()
+    }
+
+    /**
+     * وضعیت خرید تومانی هر ۵ ثانیه، فقط وقتی برنامه جلوی صفحه است، و فوری با هر برگشت به برنامه؛ تا پایان مهلت آن خرید.
+     * فقط «paid»، «rejected» یا «expired» از پنل تمامش می‌کند. now: همین حالا یک بار بخوان.
+     */
+    private fun watchToman(p: PendingToman, now: Boolean = false) {
+        tomanWatch?.cancel()
+        val left = p.left(System.currentTimeMillis())
+        if (left <= 0) { savePending(null); return }
+        val w = PayWatch(bg, fetch = { woken ->
+            if (!foreground && !woken) return@PayWatch null
+            try {
+                withContext(Dispatchers.IO) { AppApi.tomanStatus(AppApi.hosts(base), p.token) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Kanki", "toman status: ${PanelError.of(e).kind}")
+                null
+            }
+        }, onFinal = { st -> finishToman(p, st) }, tickMs = 5000, lifetimeMs = left, finals = setOf("paid", "rejected", "expired"))
+        tomanWatch = w
+        if (now) w.wake()
+    }
+
+    private suspend fun finishToman(p: PendingToman, st: AppApi.Status) {
+        savePending(null)
+        when (st.status) {
+            "paid" -> confirmPurchase(p, st.code)
+            "rejected" -> toast = tr("پرداخت تومانی شما تأیید نشد؛ برای پیگیری به پشتیبانی پیام دهید.")
+            else -> Unit
+        }
+    }
+
+    /**
+     * ربات خرید را تحویل داد: اشتراک و کانفیگ‌ها بی‌کش از پنل خوانده و با عکس پیش از خرید مقایسه می‌شوند؛ اگر هنوز
+     * عوض نشده بود، ۳ ثانیه بعد یک بار دیگر. کد بیرونی هرگز جای حساب واردشده را نمی‌گیرد ([PurchaseAction]).
+     */
+    private suspend fun confirmPurchase(p: PendingToman, paid: String?) {
+        when (val act = PurchaseAction.of(loggedIn, code, p.renewing, paid)) {
+            PurchaseAction.Refresh -> {
+                var change = refreshAndDiff(p.before)
+                if (change == null) {
+                    kotlinx.coroutines.delay(3000)
+                    change = refreshAndDiff(p.before)
+                }
+                storeOpen = false
+                // پنل «پرداخت شد» گفته: حتی اگر عددها هنوز همان بود، خرید تأیید شده است
+                showDone(change ?: if (p.before?.active == true) PurchaseChange.RENEWED else PurchaseChange.ACTIVATED)
+            }
+            is PurchaseAction.Login -> if (login(act.code)) {
+                storeOpen = false
+                showDone(PurchaseChange.ACTIVATED)
+            }
+            PurchaseAction.OtherAccount -> toast = tr("خرید شما تأیید شد؛ کد اشتراک تازه در ربات تلگرام برایتان فرستاده شد.")
+            PurchaseAction.Nothing -> Unit
+        }
+    }
+
+    /** اشتراک بی‌کش از پنل؛ چه عوض شد (null: هنوز هیچ، یا پنل جواب نداد و نسخه‌ی ذخیره‌شده آمد) */
+    private suspend fun refreshAndDiff(before: SubSnapshot?): PurchaseChange? {
+        refresh()
+        if (lastFromCache) return null
+        return account?.let { PurchaseDiff.changed(before, SubSnapshot.of(it)) }
+    }
+
+    private fun showDone(c: PurchaseChange) {
+        val ui = account?.let { subTabUi(it, System.currentTimeMillis()) }
+        purchaseDone = PurchaseDone(c, ui?.gbLeft, ui?.expiry)
     }
 
     // ---------------- کارت «سرور انتخابی»: انتخاب کشور با همان پروتکل فعال
@@ -2167,7 +2258,10 @@ class AppState private constructor(context: Context) {
     /** خروج کامل: اشتراک و همه‌ی چیزهایی که از آن ذخیره شده (کانفیگ‌ها و کلیدها) از گوشی پاک می‌شود */
     suspend fun logout() {
         disconnect()
+        // ۱.۵۰: خرید تومانی در انتظار مال همین حساب بود
+        tomanWatch?.cancel(); tomanWatch = null; purchaseDone = null
         val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("last_usage").remove("ugeo").remove("uiso").remove("sub_base")
+            .remove(PendingToman.KEY)
         // ۱.۳۷: آدرس‌هایی که از پنل این حساب آمده‌اند با خروج پاک می‌شوند (به حساب بعدی نمی‌رسند)
         SubscriptionApi.panelSubBase = null; SubscriptionApi.preferred = null
         prefs.all.keys

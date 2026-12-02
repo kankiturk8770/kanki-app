@@ -284,6 +284,8 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
     // پیام کوتاه شناور (مثل «اشتراک شما DNS ندارد»): بالای نوار پایین، ۳ ثانیه بعد خودش محو می‌شود
     GlassToast(state.toast) { state.toast = null }
+    // ۱.۵۰: خرید تومانی ربات تأیید شد
+    state.purchaseDone?.let { PurchaseDoneCard(it) { state.purchaseDone = null } }
 
     // «برگشت» گوشی روی سؤال اول یعنی «بعداً»
     androidx.activity.compose.BackHandler(enabled = Guide.asking) { Guide.asking = false; state.guideDone = true }

@@ -74,6 +74,10 @@ class StoreFlowTest {
                 }
                 path.startsWith("/api/app/orders/") && path.endsWith("/status") ->
                     200 to (if (paid) """{"status":"paid","activation_code":"$code"}""" else """{"status":"pending"}""")
+                path == "/api/app/toman-intent/AbCdEfGhIjKlMnOpQrStUv/status" ->
+                    200 to (if (paid) """{"status":"paid","renewal":true,"activation_code":"$code"}""" else """{"status":"pending","renewal":true}""")
+                path == "/api/app/toman-intent/RrEeJjEeCcTtEeDdXxXxXx/status" -> 200 to """{"status":"rejected","renewal":false}"""
+                path == "/api/app/toman-intent/PpAaIiDdNnOoCcOoDdEeXx/status" -> 200 to """{"status":"paid","activation_code":"javascript:alert(1)"}"""
                 path == "/api/app/toman-intent" -> 200 to """{"intent_token":"AbCdEfGhIjKlMnOpQrStUv","bot_deep_link":"https://t.me/kanki_test_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv","expires_at":1}"""
                 else -> 404 to "{}"
             }
@@ -168,7 +172,19 @@ class StoreFlowTest {
         val err = runCatching { AppApi.tonOrder(hosts(), 12, null, "bad") }.exceptionOrNull()
         assertEquals("invalid_discount_code", (err as AppApi.OrderError).code)
 
-        assertEquals("https://t.me/kanki_test_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv", AppApi.tomanIntent(hosts(), 12, code))
+        assertEquals(AppApi.TomanIntent("https://t.me/kanki_test_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv", "AbCdEfGhIjKlMnOpQrStUv"), AppApi.tomanIntent(hosts(), 12, code))
+        // 1.50: the app reads its toman purchase by that token: pending, then paid with the code; rejected; a forged
+        // code is never taken as paid; a token the panel no longer has (404) or a malformed one is expired
+        paid = false
+        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv"))
+        paid = true
+        assertEquals(AppApi.Status("paid", code), AppApi.tomanStatus(hosts(), "AbCdEfGhIjKlMnOpQrStUv"))
+        assertEquals(AppApi.Status("rejected", null), AppApi.tomanStatus(hosts(), "RrEeJjEeCcTtEeDdXxXxXx"))
+        assertEquals(AppApi.Status("pending", null), AppApi.tomanStatus(hosts(), "PpAaIiDdNnOoCcOoDdEeXx"))
+        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "UuNnKkNnOoWwNnTtOoKkEe"))
+        val before = seen.size
+        assertEquals(AppApi.Status("expired", null), AppApi.tomanStatus(hosts(), "../../etc/passwd"))
+        assertEquals(before, seen.size)
         assertTrue(seen.none { it.startsWith("panel") && it.contains("/sub/") })
     }
 

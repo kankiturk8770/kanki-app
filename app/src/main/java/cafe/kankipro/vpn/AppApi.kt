@@ -1,8 +1,5 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -238,29 +235,34 @@ object AppApi {
         return Status(r.json.optString("status"), code)
     }
 
-    /** خرید تومانی از راه ربات: لینک t.me/<bot>?start=pay_<توکن یک‌بارمصرف> */
-    fun tomanIntent(hosts: List<String>, planId: Long, code: String?, deviceId: String? = null): String {
+    /** خرید تومانی از راه ربات: لینک t.me/<bot>?start=pay_<توکن> و خود توکن (برنامه با آن وضعیت خرید را می‌خواند) */
+    data class TomanIntent(val link: String, val token: String)
+
+    fun tomanIntent(hosts: List<String>, planId: Long, code: String?, deviceId: String? = null): TomanIntent {
         val b = JSONObject().put("plan_id", planId)
         deviceId?.let { b.put("device_id", it) }
         if (code != null) b.put("activation_code", code)
         val r = call(hosts, "POST", "/api/app/toman-intent", b)
         if (r.status != 200) throw OrderError(r.json.optString("error").ifBlank { "HTTP ${r.status}" })
-        return r.json.optString("bot_deep_link").takeIf { validBotLink(it) } ?: throw OrderError("bad answer")
+        val link = r.json.optString("bot_deep_link").takeIf { validBotLink(it) } ?: throw OrderError("bad answer")
+        return TomanIntent(link, link.substringAfter("start=pay_"))
+    }
+
+    /**
+     * وضعیت یک خرید تومانی با توکن خودش (پنل ۳.۸۴، فقط‌خواندنی): pending، paid (با کد حساب)، rejected، expired.
+     * ۴۰۴ یعنی پنل این توکن را دیگر ندارد: expired. هر وضعیت دیگری pending خوانده می‌شود.
+     */
+    fun tomanStatus(hosts: List<String>, token: String): Status {
+        if (!PendingToman.validToken(token)) return Status("expired", null)
+        val r = call(hosts, "GET", "/api/app/toman-intent/$token/status")
+        if (r.status == 404) return Status("expired", null)
+        if (r.status != 200) throw OrderError("HTTP ${r.status}")
+        val st = r.json.optString("status").takeIf { it in setOf("pending", "paid", "rejected", "expired") } ?: "pending"
+        val code = r.json.optString("activation_code").takeIf { it.length <= 120 && PanelLink.parse(it) is PanelLink.Input.Code }
+        return Status(if (st == "paid" && code == null) "pending" else st, code)
     }
 
     /** فقط t.me با شروع pay_ و توکن کوتاه (هیچ لینک دیگری باز نمی‌شود) */
     fun validBotLink(l: String): Boolean = Regex("^https://t\\.me/[A-Za-z0-9_]{5,32}\\?start=pay_[A-Za-z0-9]{22}$").matches(l)
 }
 
-/** بازگشت از ربات به برنامه: kankivpn://activated?code=<کد فعال‌سازی> */
-object ReturnLink {
-    /** کد فعال‌سازی داخل لینک بازگشت، اگر لینک واقعاً همین شکل است */
-    fun codeOf(uri: android.net.Uri?): String? {
-        if (uri == null || uri.scheme != "kankivpn" || uri.host != "activated") return null
-        val c = runCatching { uri.getQueryParameter("code") }.getOrNull()?.trim() ?: return null
-        return c.takeIf { it.length <= 64 && PanelLink.parse(it) is PanelLink.Input.Code }
-    }
-
-    /** لینکی که برنامه را باز کرد و هنوز پردازش نشده */
-    var pending by mutableStateOf<String?>(null)
-}

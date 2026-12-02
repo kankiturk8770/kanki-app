@@ -458,6 +458,10 @@ class Shots : ShotsBase() {
     @Test fun m04() = shot("kanki-04-servers", "kanki", pgServers())
     @Test fun m05() = shot("kanki-05-sub", "kanki", pgSub())
     @Test fun m06() = shot("kanki-06-settings", "kanki", pgSettings())
+    @Test fun m06b() = shot("kanki-05b-purchase-done", "kanki") {
+        pgSub()()
+        PurchaseDoneCard(PurchaseDone(PurchaseChange.RENEWED, "142", "1405/11/04")) {}
+    }
     @Test fun m07() = shot("kanki-07-account", "kanki", pgAccount())
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
     @Test fun m08f() = shot("kanki-08-filter", "kanki", pgFilter())

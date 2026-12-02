@@ -1,5 +1,15 @@
 # Kanki VPN app — state
 
+## 1.50.0 (versionCode 128) — toman purchase confirmed in-app, no return link (with panel 3.84.0)
+- `Purchase.kt`: `SubSnapshot` (remaining GB / expiry / active), `PurchaseDiff.changed` (ACTIVATED / RENEWED / null),
+  `PurchaseAction.of` (signed in: Refresh or OtherAccount, never Login over it; signed out: Login only a valid code),
+  `PendingToman` (token + snapshot in prefs `toman_pending`, 24 h). `AppApi.tomanIntent` → `TomanIntent(link, token)`,
+  `AppApi.tomanStatus` (`GET /api/app/toman-intent/{token}/status`; 404/bad token = expired; forged code ≠ paid).
+- AppState: `payToman` saves the pending purchase and `watchToman` (PayWatch, 5 s, finals paid/rejected/expired, foreground
+  only; `onAppResume` wakes or restarts it from prefs, `onAppPause` stops reads). Paid → `refresh()` (no cache) + diff, one retry
+  after 3 s, `PurchaseDoneCard`; rejected → toast; logout clears it. `ReturnLink`, `ingestReturn` and the `kankivpn://activated`
+  intent-filter removed. Tests `PurchaseTest`, `StoreFlowTest` (status reads), shot `kanki-05b-purchase-done`.
+
 ## 1.49.0 (versionCode 127) — Subscription tab, Speed Test / My Internet removed, new nav icons, one-line pay buttons (with panel 3.83.0)
 - Removed `SpeedUi.kt`, `Speed.kt` (`SpeedEngine`, `Aim`, `UdpSeries`), `NetCheck.kt`, `SpeedTest.kt`, the AppState speed/net section and their I18n keys;
   the UDP packet series the gaming probe needs now lives privately in `Probe.series`. `KTab` = HOME, SERVERS, SUB, SETTINGS.

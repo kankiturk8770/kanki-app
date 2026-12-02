@@ -11,8 +11,9 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * خواندن وضعیت یک سفارش TON: هر [tickMs] یک بار تا [lifetimeMs]، و فوری وقتی کاربر از Tonkeeper برمی‌گردد ([wake]) یا
  * «بررسی وضعیت پرداخت» را می‌زند ([manual]، با فاصله‌ی حداقل [debounceMs]). همه‌ی خواندن‌ها در یک حلقه‌اند، پس هیچ‌وقت
- * دو درخواست هم‌زمان نمی‌رود. فقط «paid» یا «expired» از پنل حلقه را تمام می‌کند ([onFinal]).
- * fetch: وضعیت (null = خطای شبکه، دور بعد دوباره)؛ woken = این خواندن را بازگشت یا دکمه خواست.
+ * دو درخواست هم‌زمان نمی‌رود. فقط وضعیت‌های [finals] (پیش‌فرض «paid» و «expired») حلقه را تمام می‌کنند ([onFinal]).
+ * fetch: وضعیت (null = خطای شبکه یا این دور خوانده نشد، دور بعد دوباره)؛ woken = این خواندن را بازگشت یا دکمه خواست.
+ * همان برای خرید تومانی از ربات (۱.۵۰) با «rejected» هم در [finals].
  */
 class PayWatch(
     scope: CoroutineScope,
@@ -22,6 +23,7 @@ class PayWatch(
     private val lifetimeMs: Long = 30 * 60_000L,
     private val debounceMs: Long = 2000,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val finals: Set<String> = setOf("paid", "expired"),
 ) {
     private val wakes = Channel<Unit>(Channel.CONFLATED)
     private val lastManual = AtomicLong(Long.MIN_VALUE / 2)
@@ -31,7 +33,7 @@ class PayWatch(
         while (isActive && clock() < end) {
             val woken = withTimeoutOrNull(tickMs) { wakes.receive() } != null
             val st = fetch(woken) ?: continue
-            if (st.status == "paid" || st.status == "expired") {
+            if (st.status in finals) {
                 onFinal(st)
                 return@launch
             }
@@ -48,6 +50,8 @@ class PayWatch(
         if (now - prev < debounceMs || !lastManual.compareAndSet(prev, now)) return false
         return wake()
     }
+
+    val active: Boolean get() = job.isActive
 
     fun cancel() = job.cancel()
 

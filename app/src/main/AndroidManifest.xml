@@ -42,13 +42,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- ۱.۴۶: بازگشت از ربات بعد از تأیید خرید تومانی (kankivpn://activated?code=…) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="kankivpn" android:host="activated" />
-            </intent-filter>
         </activity>
 
         <!-- سرویس VPN امنزیا (AbstractBackend$VpnService) را خود کتابخانه در مانیفستش دارد.

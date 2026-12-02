@@ -315,6 +315,53 @@ private fun GlassPill(label: String, modifier: Modifier, busy: Boolean = false, 
     }
 }
 
+/** ۱.۵۰: خرید تومانی ربات تأیید شد: چه شد و حجم و انقضای تازه (همان عددهای تب اشتراک) */
+data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val expiry: String?)
+
+/** کارت شیشه‌ای وسط صفحه: تیک سبز، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
+@Composable
+fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClose),
+        contentAlignment = Alignment.Center,
+    ) {
+        KCard(
+            Modifier.padding(D.PagePad).fillMaxWidth()
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
+            padding = D.S5, radius = D.RX, border = K.Gold.copy(alpha = .45f),
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Canvas(Modifier.size(64.dp)) {
+                    val r = size.minDimension / 2
+                    drawCircle(Brush.radialGradient(listOf(K.Gold.copy(alpha = .32f), Color.Transparent)), r)
+                    drawCircle(K.Gold.copy(alpha = .12f), r * .72f)
+                    drawCircle(K.Gold, r * .72f, style = Stroke(1.75.dp.toPx()))
+                    val inner = r * .9f
+                    translate((size.width - inner) / 2, (size.height - inner) / 2) {
+                        scale(inner / size.width, inner / size.width, pivot = Offset.Zero) { iconPath("M7 12.4l3.2 3.2L17.2 8.6", K.Gold, 2.2f) }
+                    }
+                }
+                Spacer(Modifier.height(D.S3))
+                T(
+                    if (d.change == PurchaseChange.RENEWED) "اشتراک شما با موفقیت تمدید شد" else "اشتراک شما با موفقیت فعال شد",
+                    size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 2,
+                )
+                val lines = listOfNotNull(
+                    d.gbLeft?.let { if (it == "∞") tr("حجم نامحدود") else trf("حجم باقی‌مانده: %s", ltr("$it GB")) },
+                    d.expiry?.let { trf("انقضا: %s", ltr(it)) },
+                )
+                if (lines.isNotEmpty()) {
+                    Spacer(Modifier.height(D.S2))
+                    T(lines.joinToString(" · "), size = 13.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 2)
+                }
+                Spacer(Modifier.height(D.S5))
+                GoldButton("باشه", Modifier.fillMaxWidth(), onClick = onClose)
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ آیکون‌های تب اشتراک (خطی، گرد، هم‌وزن نوار پایین)
 
 /** تاج VIP سه‌پر (خطی) برای نشان سربرگ */

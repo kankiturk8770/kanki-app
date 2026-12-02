@@ -1,6 +1,5 @@
 package cafe.kankipro.vpn
 
-import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -139,16 +138,6 @@ class UpgradeTest {
             "https://evil.example/kanki_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv", "https://t.me/kanki_bot?start=ref_1", "tg://resolve?domain=x")) {
             assertFalse(bad, AppApi.validBotLink(bad))
         }
-    }
-
-    @Test
-    fun the_return_link_carries_only_a_real_code() {
-        val code = "kanki-12-1234567890123456789"
-        assertEquals(code, ReturnLink.codeOf(Uri.parse("kankivpn://activated?code=$code")))
-        assertNull(ReturnLink.codeOf(Uri.parse("kankivpn://other?code=$code")))
-        assertNull(ReturnLink.codeOf(Uri.parse("https://activated?code=$code")))
-        assertNull(ReturnLink.codeOf(Uri.parse("kankivpn://activated?code=javascript:alert(1)")))
-        assertNull(ReturnLink.codeOf(Uri.parse("kankivpn://activated")))
     }
 
     @Test

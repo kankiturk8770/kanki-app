@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
         LiveTest.take(this, intent)
         // زبان ذخیره‌شده پیش از اولین فریم خوانده می‌شود (AppState آن را بار می‌کند)، تا جهت صفحه از همان اول درست باشد
         AppState.from(this)
-        if (savedInstanceState == null) takeReturn(intent)
         setContent {
             // ۱.۴۶: انگلیسی همیشه چپ‌به‌راست، فارسی راست‌به‌چپ، مستقل از زبان گوشی: جهت Compose، جهت پنجره و زبان Activity
             val en = LangState.en
@@ -60,17 +59,15 @@ class MainActivity : ComponentActivity() {
         AppState.from(this).onAppResume()
     }
 
+    override fun onPause() {
+        AppState.from(this).onAppPause()
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         LiveTest.take(this, intent)
-        takeReturn(intent)
-    }
-
-    /** kankivpn://activated?code=… (بازگشت از ربات): کد معتبر برای پردازش در App نگه داشته می‌شود */
-    private fun takeReturn(i: android.content.Intent?) {
-        if (i?.action != android.content.Intent.ACTION_VIEW) return
-        ReturnLink.codeOf(i.data)?.let { ReturnLink.pending = it }
     }
 
     /** جهت پنجره و زبان منابع Activity همراه زبان برنامه (دیالوگ‌ها و پنجره‌های سیستمی هم همین جهت را می‌گیرند) */
@@ -141,15 +138,6 @@ fun App() {
     }
 
     var splash by rememberSaveable { mutableStateOf(true) }
-
-    // بازگشت از ربات بعد از تأیید پرداخت: همین اشتراک تازه می‌شود یا کد تازه وارد و فعال می‌شود
-    val ret = ReturnLink.pending
-    LaunchedEffect(ret) {
-        if (ret != null) {
-            ReturnLink.pending = null
-            state.ingestReturn(ret)
-        }
-    }
 
     // بارگذاری اطلاعات و اتصال خودکار
     LaunchedEffect(state.loggedIn) {
