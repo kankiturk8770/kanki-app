@@ -1,0 +1,116 @@
+package cafe.kankipro.vpn
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+
+/** 1.52: what the UI takes from outside (flags, location services, typed DNS, links) and what it shows for an account */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class UiHardeningTest {
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun only_two_latin_letters_make_a_flag() {
+        assertEquals("🇩🇪", flagEmoji("DE"))
+        assertEquals("🇩🇪", flagEmoji("de"))
+        for (bad in listOf(null, "", "D", "DEU", "1A", "A1", "ئا", "É1", "ÉÈ", "  ", "D\n", "@["))
+            assertNull("«$bad»", flagEmoji(bad))
+        assertEquals("DE", isoOfFlag(flagEmoji("DE")!!))
+    }
+
+    @Test
+    fun a_location_answer_is_a_real_point_of_bounded_size() {
+        val hit = GeoLookup.parseIpinfo("""{"loc":"50.11,8.68","country":"de","city":"Frankfurt"}""")!!
+        assertEquals(GeoHit(Geo(50.11, 8.68), "DE", "Frankfurt"), hit)
+        assertEquals(GeoHit(Geo(-33.9, 151.2), "AU", "Sydney"),
+            GeoLookup.parseIpApi("""{"status":"success","lat":-33.9,"lon":151.2,"countryCode":"AU","city":"Sydney"}"""))
+        for (bad in listOf(
+            """{"loc":"NaN,8.68","country":"DE"}""", """{"loc":"91,8","country":"DE"}""", """{"loc":"50,181","country":"DE"}""",
+            """{"loc":"Infinity,0","country":"DE"}""", """{"loc":"50","country":"DE"}""", """{"loc":"50,8","country":"D1"}""",
+            """{"loc":"50,8","country":"DEU"}""", "not json", "",
+        )) assertNull(bad, GeoLookup.parseIpinfo(bad))
+        assertNull(GeoLookup.parseIpinfo(null))
+        for (bad in listOf(
+            """{"status":"success","lat":"NaN","lon":1,"countryCode":"DE"}""", """{"status":"success","countryCode":"DE"}""",
+            """{"status":"fail","lat":1,"lon":1,"countryCode":"DE"}""", """{"status":"success","lat":-90.5,"lon":1,"countryCode":"DE"}""",
+        )) assertNull(bad, GeoLookup.parseIpApi(bad))
+        assertNull(GeoLookup.geoOf(Double.NaN, 0.0))
+        assertEquals(Geo(90.0, -180.0), GeoLookup.geoOf(90.0, -180.0))
+        // the body budget: exactly the cap is read, one byte more is refused
+        val cap = GeoLookup.MAX_BODY
+        assertEquals(cap, GeoLookup.readCapped(ByteArrayInputStream(ByteArray(cap) { 'a'.code.toByte() }), cap)!!.length)
+        assertNull(GeoLookup.readCapped(ByteArrayInputStream(ByteArray(cap + 1)), cap))
+    }
+
+    @Test
+    fun custom_dns_is_ip_addresses_only() {
+        assertEquals("1.1.1.1, 8.8.8.8", DnsOptions.normalize(" 1.1.1.1 ,8.8.8.8 "))
+        assertEquals("2606:4700::1111, 9.9.9.9", DnsOptions.normalize("2606:4700::1111,9.9.9.9"))
+        assertEquals("", DnsOptions.normalize("   "))
+        for (bad in listOf(
+            "1.1.1.1\nPostUp = rm -rf /", "1.1.1.1\r", "1.1.1.1\u0000", "dns.google", "1.1.1", "1.1.1.256", "1.1.1.1,", ",1.1.1.1",
+            "1.1.1.1;8.8.8.8", "1.1.1.1 8.8.8.8", "::g", "1:2:3:4:5:6:7:8:9", "1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9", "0x01.1.1.1",
+        )) assertNull("«$bad»", DnsOptions.normalize(bad))
+        // never a name: nothing is looked up for any entry
+        assertFalse(DnsOptions.isIp("localhost"))
+        // a config only ever gets a checked line; a bad value saved by an older version leaves the server's DNS
+        val cfg = "[Interface]\nPrivateKey = k\nDNS = 10.0.0.1\n[Peer]\n"
+        assertEquals("[Interface]\nPrivateKey = k\nDNS = 1.1.1.1, 1.0.0.1\n[Peer]\n", DnsOptions.apply(cfg, "1.1.1.1,1.0.0.1"))
+        assertEquals(cfg, DnsOptions.apply(cfg, "1.1.1.1\nPostUp = x"))
+        assertEquals(cfg, DnsOptions.apply(cfg, ""))
+        // every built-in choice passes its own check
+        for ((v, _) in DnsOptions.list) assertEquals(v, DnsOptions.normalize(v))
+    }
+
+    @Test
+    fun only_web_links_open_in_the_browser() {
+        val sh = shadowOf(app)
+        sh.clearNextStartedActivities()
+        for (bad in listOf("javascript:alert(1)", "intent://x#Intent;scheme=http;end", "file:///sdcard/x", "content://a/b",
+            "tg://resolve?domain=x", "https://", "https://a b.example", "https://a.example/\n", "", "ton://transfer/x")) {
+            assertFalse(bad, isWebUrl(bad))
+            assertFalse(bad, openUrl(app, bad))
+        }
+        assertNull("nothing was started for a refused link", sh.nextStartedActivity)
+        assertTrue(isWebUrl("https://t.me/kanki_test_bot?start=pay_x"))
+        assertTrue(isWebUrl("HTTP://example.com/a"))
+        openUrl(app, "https://t.me/kanki")
+        assertEquals("https://t.me/kanki", sh.nextStartedActivity?.data?.toString())
+    }
+
+    @Test
+    fun the_status_pill_says_what_the_panel_says() {
+        val now = 1_900_000_000_000L
+        fun ui(status: String) = subTabUi(
+            Account("u", status, "", "", "", "", "", emptyList(), expiresAt = now + 86_400_000L, limitGb = 2.0, usedGb = 1.0), now,
+        )
+        assertEquals("فعال", ui("Active").statusText)
+        assertEquals("حجم تمام شده", ui("Limited").statusText)
+        assertEquals("غیرفعال", ui("disabled").statusText)
+        assertEquals("متوقف", ui("Frozen").statusText)
+        assertEquals("منقضی شده", ui("Expired").statusText)
+        assertEquals("منقضی شده", ui("").statusText)
+        assertFalse(ui("Limited").active)
+    }
+
+    @Test
+    fun the_servers_filter_waits_for_the_list() {
+        // not loaded yet: the choice stays open, so the first family is picked when the list arrives
+        assertEquals("?", resolveFamily("?", emptyList()))
+        assertEquals("amnezia", resolveFamily("?", listOf("amnezia", "xray")))
+        assertEquals("", resolveFamily("hysteria2", listOf("amnezia")))
+        assertEquals("xray", resolveFamily("xray", listOf("amnezia", "xray")))
+        assertEquals("", resolveFamily("", listOf("amnezia")))
+        assertEquals("xray", resolveFamily("xray", emptyList()))
+    }
+}

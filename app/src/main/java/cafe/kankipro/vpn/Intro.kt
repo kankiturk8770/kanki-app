@@ -36,9 +36,10 @@ import kotlin.math.sin
  * صدا یک بار از قبل بارگذاری می‌شود و خود SoundPool در این شیء نگه داشته می‌شود؛ پس (برخلاف
  * MediaPlayer محلی که ممکن بود وسط پخش جمع‌آوری شود یا هنوز آماده نباشد) هر بار پخش می‌شود.
  * اگر هنوز بارگذاری تمام نشده باشد، همان لحظه که آماده شد پخش می‌شود (اگر خیلی دیر نشده باشد).
- * همه‌ی صدا زدن‌ها روی رشته‌ی اصلی است.
+ * صدا زدن‌ها از رشته‌ی اصلی‌اند و شنونده‌ی بارگذاری از رشته‌ی خود SoundPool؛ همه زیر قفل همین شیء.
  */
 object Sfx {
+    // the load-complete listener runs on SoundPool's own thread: every field below is read and written under this object's lock
     private var pool: SoundPool? = null
     /** شناسه‌ی منبع ← شناسه‌ی صدا در SoundPool */
     private val ids = HashMap<Int, Int>()
@@ -46,50 +47,53 @@ object Sfx {
     /** صداهایی که قبل از آماده شدن درخواست شده‌اند: (بلندی، زمان درخواست) */
     private val pending = HashMap<Int, Pair<Float, Long>>()
 
-    private fun pool(): SoundPool = pool ?: SoundPool.Builder()
-        .setMaxStreams(2)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-        )
-        .build()
-        .also { p ->
-            p.setOnLoadCompleteListener { sp, id, status ->
-                if (status == 0) {
-                    ready.add(id)
-                    pending.remove(id)?.let { (v, at) ->
-                        if (SystemClock.uptimeMillis() - at < 1500) sp.play(id, v, v, 1, 0, 1f)
-                    }
-                }
+    private fun pool(): SoundPool = synchronized(this) {
+        pool ?: SoundPool.Builder()
+            .setMaxStreams(2)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+            .also { p ->
+                p.setOnLoadCompleteListener { sp, id, status -> loaded(sp, id, status) }
+                pool = p
             }
-            pool = p
+    }
+
+    private fun loaded(sp: SoundPool, id: Int, status: Int) {
+        if (status != 0) return
+        val wanted = synchronized(this) {
+            ready.add(id)
+            pending.remove(id)
         }
+        wanted?.let { (v, at) -> if (SystemClock.uptimeMillis() - at < 1500) sp.play(id, v, v, 1, 0, 1f) }
+    }
+
+    /** the sound's id in the pool, loading it the first time; null if the resource could not be loaded */
+    private fun idOf(ctx: Context, res: Int): Int? = synchronized(this) {
+        ids[res]?.let { return it }
+        val id = try {
+            pool().load(ctx.applicationContext, res, 1)
+        } catch (e: android.content.res.Resources.NotFoundException) {
+            android.util.Log.w("KankiSfx", "sound $res: ${e.javaClass.simpleName}")
+            0
+        }
+        if (id == 0) null else id.also { ids[res] = it }
+    }
 
     fun preload(ctx: Context, res: Int) {
-        runCatching {
-            if (!ids.containsKey(res)) {
-                val id = pool().load(ctx.applicationContext, res, 1)
-                if (id != 0) {
-                    ids[res] = id
-                }
-            }
-            Unit
-        }
+        idOf(ctx, res)
     }
 
     fun play(ctx: Context, res: Int, volume: Float = 1f) {
-        runCatching {
-            preload(ctx, res)
-            val id = ids[res] ?: return
-            if (id in ready) {
-                pool?.play(id, volume, volume, 1, 0, 1f)
-            } else {
-                pending[id] = volume to SystemClock.uptimeMillis()
-            }
-            Unit
+        val id = idOf(ctx, res) ?: return
+        val p = synchronized(this) {
+            if (id in ready) pool else { pending[id] = volume to SystemClock.uptimeMillis(); null }
         }
+        p?.play(id, volume, volume, 1, 0, 1f)
     }
 
     fun soundOn(ctx: Context) = SecurePrefs.get(ctx).getBoolean("sound", true)

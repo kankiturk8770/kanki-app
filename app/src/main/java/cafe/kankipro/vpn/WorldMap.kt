@@ -28,8 +28,12 @@ class Country(val iso: String, val path: Path, val minLon: Float, val maxLon: Fl
 /** پرچم ایموجی از روی کد ISO (DE → 🇩🇪) */
 fun flagEmoji(iso: String?): String? {
     if (iso == null || iso.length != 2) return null
-    val a = Character.toChars(0x1F1E6 + (iso[0].uppercaseChar() - 'A'))
-    val b = Character.toChars(0x1F1E6 + (iso[1].uppercaseChar() - 'A'))
+    // only two Latin letters make a flag: anything else would give a code point outside the regional indicators (or none)
+    val c0 = iso[0].uppercaseChar()
+    val c1 = iso[1].uppercaseChar()
+    if (c0 !in 'A'..'Z' || c1 !in 'A'..'Z') return null
+    val a = Character.toChars(0x1F1E6 + (c0 - 'A'))
+    val b = Character.toChars(0x1F1E6 + (c1 - 'A'))
     return String(a) + String(b)
 }
 

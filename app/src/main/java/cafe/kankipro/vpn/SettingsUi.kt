@@ -174,23 +174,30 @@ fun DnsPicker(current: String, onSet: (String) -> Unit) {
     val keys = DnsOptions.list.map { it.first }
     var custom by remember { mutableStateOf(if (current !in keys) current else "") }
     var customMode by remember { mutableStateOf(current !in keys) }
+    // only a list of IP addresses is ever saved; anything else stays in the box with a hint until it is fixed
+    val customOk = DnsOptions.normalize(custom)?.takeIf { it.isNotEmpty() }
+    val customBad = custom.isNotBlank() && customOk == null
     Column(Modifier.padding(bottom = 6.dp)) {
         DnsOptions.list.forEach { (value, title) ->
             DnsRow(title, value.ifBlank { "از کانفیگ سرور" }, !customMode && current == value) { customMode = false; onSet(value) }
         }
-        DnsRow("DNS دلخواه", "آدرس را خودتان وارد کنید", customMode) { customMode = true }
+        DnsRow("DNS دلخواه", "آدرس را خودتان وارد کنید", customMode) { customMode = true; customOk?.let(onSet) }
         if (customMode) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 OutlinedTextField(
                     value = custom,
-                    onValueChange = { custom = it; onSet(it.trim()) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    onValueChange = { v ->
+                        custom = v.take(200)
+                        DnsOptions.normalize(custom)?.takeIf { it.isNotEmpty() }?.let(onSet)
+                    },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, isError = customBad,
                     placeholder = { T("1.1.1.1, 8.8.8.8", size = 14.sp, color = K.Sub, font = Poppins, ltr = true) },
                     textStyle = TextStyle(fontFamily = Poppins, fontSize = 14.sp, color = K.Text),
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Gold, unfocusedBorderColor = K.Line, cursorColor = K.Gold),
                 )
             }
+            if (customBad) T(trf("فقط آدرس IP، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS), size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
         }
         T("تغییر DNS از اتصال بعدی اعمال می‌شود", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
     }

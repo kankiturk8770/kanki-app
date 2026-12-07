@@ -20,9 +20,16 @@ fun tr(fa: String): String {
 }
 
 /** ترجمه + جای‌گذاری عدد/متن (مثل «فقط %d روز مونده») */
-fun trf(fa: String, vararg args: Any): String = String.format(java.util.Locale.US, tr(fa), *args)
+fun trf(fa: String, vararg args: Any): String = try {
+    String.format(java.util.Locale.US, tr(fa), *args)
+} catch (e: java.util.IllegalFormatException) {
+    // a translation whose placeholders do not match the arguments: the Persian original, which the code was written for
+    android.util.Log.w("KankiI18n", "bad format in the translation of «$fa»: ${e.javaClass.simpleName}")
+    String.format(java.util.Locale.US, fa, *args)
+}
 
 private val EN = mapOf(
+    "فقط آدرس IP، با ویرگول جدا (حداکثر %d تا)" to "IP addresses only, comma separated (at most %d)",
     "DNS گوشی" to "Phone DNS",
     "اشتراک‌گذاری نتیجه" to "Share result",
     "با VPN" to "With VPN",
@@ -56,16 +63,12 @@ private val EN = mapOf(
     "اتصال هوشمند" to "Smart connect",
     "قطع اتصال" to "Disconnect",
     "لغو" to "Cancel",
-    "در حال اتصال…" to "Connecting…",
-    "خودکار" to "Auto",
     "بهترین راه را خودم پیدا می‌کنم" to "I find the best way myself",
     "گیم" to "Game",
-    "کمترین پینگ برای بازی" to "Lowest ping for games",
     "وقتی وصل شوی اینجا می‌بینی بسته‌ها از کدام راه می‌روند و چند بسته‌ی گم‌شده نجات پیدا کرد." to "Once connected, see here which way the packets go and how many lost packets were saved.",
     "فقط وای‌فای" to "Wi-Fi only",
     "فقط اینترنت موبایل" to "Mobile data only",
     "در حال پیدا کردن مسیر…" to "Finding a way…",
-    "پینگ" to "Ping",
     "لرزش" to "Jitter",
     "نجات‌یافته" to "Saved",
     "وای‌فای" to "Wi-Fi",
@@ -104,8 +107,6 @@ private val EN = mapOf(
     "رفع تحریم" to "Unblock",
     "DNS کانکی · بدون VPN" to "Kanki DNS · no VPN",
     "حالت اتصال" to "Connection mode",
-    "تانل" to "Tunnel",
-    "مستقیم" to "Direct",
     "پرسرعت" to "Fast",
     "هر راهی که روی این اینترنت وصل شد، دفعه‌ی بعد اول همان امتحان می‌شود." to "Whatever connects on this network is tried first next time.",
     "فقط بازی‌ها از VPN" to "Only games through the VPN",
@@ -209,7 +210,6 @@ private val EN = mapOf(
     "نامحدود" to "Unlimited",
     "ورود" to "Log in",
     "ورود به حساب" to "Sign in",
-    "پایدار" to "Stable",
     "پشتیبانی" to "Support",
     "پینگ" to "Ping",
     "کانفیگ‌ها بروز شد" to "Configs updated",
@@ -241,7 +241,6 @@ private val EN = mapOf(
     "امروز با کدوم سرور حال می‌کنی؟ 🌍" to "Which server are you vibing with today? 🌍",
     "وصل شو، آزاد باش ✨" to "Connect and be free ✨",
     "زبان" to "Language",
-    "مستقیم" to "Direct",
     "تونل" to "Tunnel",
     // ربات
     "سلام! چطوری؟ 👋" to "Hi! How are you? 👋",
@@ -263,7 +262,6 @@ private val EN = mapOf(
     "IKEv2 فقط روی اندروید ۱۱ به بالا کار می‌کند." to "IKEv2 needs Android 11 or newer.",
     // ---- نسخه‌ی ۱.۷: طراحی جدید
     "لوکیشن" to "Location",
-    "موقعیت شما" to "Your location",
     "در حال برقراری اتصال امن…" to "Establishing a secure connection…",
     "اینترنت شما الان محافظت نمی‌شود" to "Your internet is not protected",
     "برای اتصال، دکمه را لمس کنید" to "Tap the button to connect",
@@ -276,7 +274,6 @@ private val EN = mapOf(
     "رد کردن" to "Skip",
     "صدا" to "Sound",
     "بی‌صدا" to "Muted",
-    "سلام! من کانکی‌ام 👋" to "Hi! I'm Kanki 👋",
     "آره، با صدا" to "Yes, with voice",
     "آره، فقط متن" to "Yes, text only",
     "هر وقت خواستی، روی ربات بالای صفحه بزن 🤖" to "Whenever you want, tap the robot at the top 🤖",
@@ -324,9 +321,6 @@ private val EN = mapOf(
     // ---- 1.10: حالت‌های تازه و صفحه‌ی اول
     "هوشمند" to "Smart",
     "گیمینگ" to "Gaming",
-    "ضد فیلتر" to "Anti-filter",
-    "پینگ همه را می‌گیرد و به بهترین وصل می‌شود" to "Pings everything and connects to the best",
-    "کمترین پینگ برای بازی · پروتکل و کشور با شما" to "Lowest ping for games · you pick protocol and country",
     "یک لمس: اتصال روی محدودیت شدید شبکه · نگه دارید برای انتخاب دستی" to "One tap: beats heavy network restrictions · hold to choose manually",
     "رفع تحریم بازی‌ها و برنامه‌های انتخابی با DNS کانکی" to "Unblocks your chosen games and apps with Kanki DNS",
     "وصل شو" to "Connect",
@@ -354,11 +348,9 @@ private val EN = mapOf(
     "پروتکل را انتخاب کنید" to "Choose a protocol",
     "کشور را انتخاب کنید" to "Choose a country",
     "انتخاب خودکار" to "Auto select",
-    "تنظیمات پیشرفته" to "Advanced settings",
     "تشخیص خودکار بازی‌ها" to "Detect games automatically",
     "بازی‌های نصب‌شده خودشان به فهرست اضافه می‌شوند" to "Installed games are added to the list by themselves",
     "بازی‌های نصب‌شده خودشان انتخاب می‌شوند" to "Installed games are selected by themselves",
-    "فقط بازی‌ها اینترنت داشته باشند" to "Only games get internet",
     "%d برنامه مجاز است؛ بقیه تا قطع اتصال اینترنت ندارند" to "%d apps allowed; others have no internet until you disconnect",
     "اول بازی یا برنامه‌ای انتخاب کنید" to "Pick a game or app first",
     "انتخاب برنامه‌ها" to "Choose apps",

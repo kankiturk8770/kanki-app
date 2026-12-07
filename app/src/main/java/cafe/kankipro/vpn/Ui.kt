@@ -282,6 +282,9 @@ object D {
 @Composable
 fun Modifier.pressable(enabled: Boolean = true, scale: Float = .965f, onClick: () -> Unit): Modifier {
     val s = remember { Animatable(1f) }
+    // the gesture detector lives across recompositions (keyed on enabled only): it must call the newest lambda, never the
+    // one captured at its first composition (a row's server, a button's state)
+    val currentOnClick by rememberUpdatedState(onClick)
     return this
         .graphicsLayer { scaleX = s.value; scaleY = s.value }
         .pointerInput(enabled) {
@@ -292,7 +295,7 @@ fun Modifier.pressable(enabled: Boolean = true, scale: Float = .965f, onClick: (
                     tryAwaitRelease()
                     s.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
                 },
-                onTap = { if (enabled) onClick() },
+                onTap = { if (enabled) currentOnClick() },
             )
         }
 }

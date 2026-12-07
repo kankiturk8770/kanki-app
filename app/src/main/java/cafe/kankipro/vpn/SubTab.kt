@@ -58,7 +58,10 @@ data class SubTabUi(
     val expiry: String?,
     /** «0 / 3» */
     val connections: String,
-)
+) {
+    /** the pill's word: the panel's own status (a used-up volume or a disabled account is not «expired») */
+    val statusText: String get() = if (active) faStatus("active") else faStatus(status.ifBlank { "expired" })
+}
 
 class SubTabActions(
     val renew: () -> Unit = {},
@@ -226,7 +229,7 @@ private fun SubHeader(ui: SubTabUi?) {
                     .border(1.dp, K.Gold.copy(alpha = .22f), RoundedCornerShape(50)).padding(horizontal = D.S2, vertical = 1.dp),
             ) { T("اشتراک VIP", size = 10.5.sp, color = K.Gold, weight = FontWeight.SemiBold, maxLines = 1) }
         }
-        if (ui != null) StatusPill(ui.active, if (ui.active) "فعال" else "منقضی")
+        if (ui != null) StatusPill(ui.active, ui.statusText)
     }
 }
 
@@ -321,6 +324,7 @@ data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val exp
 /** کارت شیشه‌ای وسط صفحه: تیک سبز، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
 @Composable
 fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onClose)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f))
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClose),

@@ -158,8 +158,10 @@ jobs:
           KANKI_KEY_PASS: ${{ secrets.KANKI_KEY_PASS }}
         run: |
           if [ -z "$KANKI_KEYSTORE" ] || [ -z "$KANKI_KEY_PASS" ]; then echo "::error::GitHub Secrets (KANKI_KEYSTORE / KANKI_KEY_PASS) تنظیم نشده‌اند"; exit 1; fi
-          echo "$KANKI_KEYSTORE" | base64 -d > app/kanki-release.jks
-          keytool -list -keystore app/kanki-release.jks -storepass "$KANKI_KEY_PASS" | head -3
+          # the key file is 0600 from its first byte; the password reaches keytool through its environment, not its arguments
+          (umask 077 && printf '%s' "$KANKI_KEYSTORE" | base64 -d > app/kanki-release.jks)
+          chmod 600 app/kanki-release.jks
+          keytool -list -keystore app/kanki-release.jks -storepass:env KANKI_KEY_PASS | head -3
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
@@ -250,9 +252,10 @@ jobs:
           fail=0
           for f in out/*.apk; do
             case "$f" in *arm64*) kind="arm64 · بیشتر گوشی‌ها";; *armv7*) kind="armv7 · گوشی‌های قدیمی";; *) kind="";; esac
-            r=$(curl -sS --retry 3 --max-time 300 -F chat_id="$TG_CHAT_ID" -F document=@"$f" \
-              -F caption="🔐 Kanki VPN $ver · $kind
-          $msg" "https://api.telegram.org/bot$TG_BOT_TOKEN/sendDocument")
+            # the bot token is in the URL: it goes to curl as a config file on a pipe, never on its command line (visible in ps)
+            r=$(curl -sS --retry 3 --max-time 300 --form-string chat_id="$TG_CHAT_ID" -F document=@"$f" \
+              --form-string caption="🔐 Kanki VPN $ver · $kind
+          $msg" -K <(printf 'url = "https://api.telegram.org/bot%s/sendDocument"\n' "$TG_BOT_TOKEN"))
             echo "$r" | head -c 300; echo
             # جواب تلگرام چک می‌شود: اگر فایل نرسید، این قدم قرمز می‌شود (قبلاً با خطا هم سبز می‌ماند)
             echo "$r" | grep -q '"ok":true' || fail=1

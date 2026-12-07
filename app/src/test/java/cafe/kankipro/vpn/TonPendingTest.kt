@@ -59,8 +59,8 @@ class TonPendingTest {
     @Test
     fun only_a_wallet_link_is_opened() {
         assertTrue(AppApi.openableWalletUri(order.uri))
-        assertTrue(AppApi.openableWalletUri("https://app.tonkeeper.com/transfer/$wallet?amount=1"))
-        for (bad in listOf("javascript:alert(1)", "intent://x#Intent;scheme=ton;end", "file:///sdcard/x", "http://ton.example",
+        for (bad in listOf("https://app.tonkeeper.com/transfer/$wallet?amount=1", "ton://transfer/", "ton://other/$wallet", "TON://transfer/$wallet",
+            "ton://transfer/$wallet" + "x".repeat(600), "javascript:alert(1)", "intent://x#Intent;scheme=ton;end", "file:///sdcard/x", "http://ton.example",
             "ton://transfer/$wallet?text=a b", "ton://transfer/$wallet\n", "content://x", "", "::"))
             assertFalse(bad, AppApi.openableWalletUri(bad))
     }

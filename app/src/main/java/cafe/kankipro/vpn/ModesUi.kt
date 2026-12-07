@@ -555,7 +555,7 @@ data class GameFamilyUi(val key: String, val title: String, val sub: String, val
 fun sideOf(sv: SheetServer): String = if (sv.side == "tunnel") "tunnel" else "direct"
 
 /** یک سرور برای کنار هم گذاشتن مستقیم و تانلش: Xray با «group» پنل (یا اسم ردیف)، بقیه با شناسه‌ی سرور بی پسوند تانل */
-fun serverKey(sv: SheetServer): String = if (sv.proto == "xray") "x:" + sv.group.ifBlank { sv.name } else sv.node.removeSuffix(TUNNEL_TWIN)
+fun serverKey(sv: SheetServer): String = if (sv.proto == "xray") "x:" + sv.group.ifBlank { sv.name } else nodeParent(sv.node)
 
 /** فهرست یک پروتکل با فیلتر «همه / مستقیم / تانل» */
 fun filterSide(list: List<SheetServer>, side: String): List<SheetServer> = if (side == "all") list else list.filter { sideOf(it) == side }
@@ -826,6 +826,10 @@ fun GameSheet(
         mutableStateOf(initFamily.takeIf { k -> families.any { it.key == k && it.servers.isNotEmpty() } }
             ?: families.firstOrNull { it.servers.isNotEmpty() }?.key ?: initFamily)
     }
+    // the shown family lost its servers while the sheet is open (a refresh): the first one that still has servers
+    LaunchedEffect(families, fam) {
+        if (families.none { it.key == fam && it.servers.isNotEmpty() }) families.firstOrNull { it.servers.isNotEmpty() }?.key?.let { fam = it }
+    }
     var side by remember(visible) { mutableStateOf("all") }
     var settings by remember(visible) { mutableStateOf(startInSettings) }
     LaunchedEffect(visible, fam) { if (visible) onFamilyShown(fam) }
@@ -885,6 +889,10 @@ fun FilterSheet(
     var fam by remember(visible) {
         mutableStateOf(initFamily.takeIf { k -> families.any { it.key == k && it.servers.isNotEmpty() } }
             ?: families.firstOrNull { it.servers.isNotEmpty() }?.key ?: initFamily)
+    }
+    // the shown family lost its servers while the sheet is open (a refresh): the first one that still has servers
+    LaunchedEffect(families, fam) {
+        if (families.none { it.key == fam && it.servers.isNotEmpty() }) families.firstOrNull { it.servers.isNotEmpty() }?.key?.let { fam = it }
     }
     var side by remember(visible) { mutableStateOf("all") }
     var settings by remember(visible) { mutableStateOf(startInSettings) }

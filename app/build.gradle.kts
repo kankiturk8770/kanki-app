@@ -50,8 +50,13 @@ if (panelHostsRaw.isNotBlank() && panelHosts.isEmpty()) {
 logger.lifecycle("Kanki panel hosts in this build: ${panelHosts.split(',').count { it.isNotEmpty() }}")
 // Optional SPKI pins of the panel's certificates (KANKI_PANEL_PINS: comma separated base64 SHA-256 of the public key;
 // list the backup key too, so a renewed certificate keeps working). Empty = the system's CAs and the hostname only.
-val panelPins: String = (System.getenv("KANKI_PANEL_PINS") ?: (project.findProperty("kankiPanelPins") as String?) ?: "")
+val panelPinsRaw: String = System.getenv("KANKI_PANEL_PINS") ?: (project.findProperty("kankiPanelPins") as String?) ?: ""
+val panelPins: String = panelPinsRaw
     .split(",").map { it.trim() }.filter { Regex("^[A-Za-z0-9+/]{43}=$").matches(it) }.joinToString(",")
+// a pin secret that is set but has no valid pin would silently build without pinning: stop the build
+if (panelPinsRaw.isNotBlank() && panelPins.isEmpty()) {
+    throw GradleException("KANKI_PANEL_PINS is set but has no valid base64 SHA-256 SPKI pin")
+}
 
 android {
     namespace = "cafe.kankipro.vpn"
@@ -61,8 +66,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 129
-        versionName = "1.51.0"
+        versionCode = 130
+        versionName = "1.52.0"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -169,14 +174,21 @@ val fetchAssets by tasks.registering {
             if (dest.exists() && dest.length() > 0) return
             dest.parentFile.mkdirs()
             for (u in urls) {
+                val c = URI(u).toURL().openConnection() as HttpURLConnection
                 try {
-                    val c = URI(u).toURL().openConnection() as HttpURLConnection
                     c.connectTimeout = 15000
                     c.readTimeout = 30000
+                    val code = c.responseCode
+                    if (code != 200) {
+                        logger.warn("دانلود نشد: $u (HTTP $code)")
+                        continue
+                    }
                     c.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
                     if (dest.length() > 0) return
-                } catch (e: Exception) {
+                } catch (e: java.io.IOException) {
                     logger.warn("دانلود نشد: $u (${e.message})")
+                } finally {
+                    c.disconnect()
                 }
             }
             dest.delete()

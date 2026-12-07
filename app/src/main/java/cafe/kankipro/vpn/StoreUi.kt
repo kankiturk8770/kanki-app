@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.StrokeCap
@@ -257,7 +259,7 @@ fun StoreSheet(state: AppState) {
             if (order != null) {
                 TonWaiting(order, state.tonWalletMissing, state.payChecking, onCopy = { clip.setText(AnnotatedString(it)); state.toast = "کپی شد" },
                     onCheck = { state.checkPayment() }) {
-                    openUrl(ctx, order.uri)
+                    state.openTonWallet(order.uri)
                 }
             } else if (plan != null && cat != null) {
                 QuoteCard(plan, state.quote, state.quoteBusy, state.quoteMsg) { state.loadQuote() }
@@ -271,7 +273,7 @@ fun StoreSheet(state: AppState) {
                 }
                 if (cat.bot.isNotEmpty() && cat.tomanEnabled) {
                     Spacer(Modifier.height(D.S2))
-                    PayOption("پرداخت تومانی (ربات تلگرام)", primary = false, busy = false) { state.payToman(plan) }
+                    PayOption("پرداخت تومانی (ربات تلگرام)", primary = false, busy = state.storeBusy) { state.payToman(plan) }
                 }
                 Spacer(Modifier.height(D.S3))
                 T("پرداخت TON آنی است · پرداخت ریالی فعلاً از طریق ربات تلگرام انجام می‌شود.", size = 11.sp, color = K.Sub,
@@ -513,7 +515,9 @@ private fun TonWaiting(o: AppApi.TonOrder, walletMissing: Boolean, checking: Boo
         T(if (other) "▴" else "▾", size = 12.sp, color = K.Gold, maxLines = 1)
     }
     if (other) {
-        val qr = remember(o.uri) { qrBitmap(o.uri, 480) }
+        // the QR is drawn off the main thread (480 px of modules), then shown
+        val qrState = produceState<ImageBitmap?>(null, o.uri) { value = withContext(Dispatchers.Default) { qrBitmap(o.uri, 480) } }
+        val qr = qrState.value
         if (qr != null) Box(Modifier.fillMaxWidth().padding(vertical = D.S2), contentAlignment = Alignment.Center) {
             Image(qr, contentDescription = tr("QR پرداخت TON"), filterQuality = FilterQuality.None,
                 modifier = Modifier.size(168.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
@@ -542,12 +546,16 @@ private fun CopyRow(label: String, value: String, onCopy: (String) -> Unit, copy
 }
 
 /** QR یک متن (خطای کم، حاشیه‌ی ۱)، null اگر ساخته نشد */
-fun qrBitmap(text: String, px: Int): ImageBitmap? = runCatching {
+fun qrBitmap(text: String, px: Int): ImageBitmap? = try {
     val hints = mapOf(com.google.zxing.EncodeHintType.MARGIN to 1, com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8")
     val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, px, px, hints)
     val pixels = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
-    android.graphics.Bitmap.createBitmap(pixels, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
-}.getOrNull()?.asImageBitmap()
+    android.graphics.Bitmap.createBitmap(pixels, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+} catch (e: com.google.zxing.WriterException) {
+    // too long for a QR: the copy rows below stay
+    android.util.Log.w("KankiStore", "qr: ${e.javaClass.simpleName}")
+    null
+}
 
 /** کارت «سرور انتخابی» ← کشورهایی که پروتکل فعال را دارند؛ لمس یکی = همان پروتکل روی آن سرور */
 @Composable

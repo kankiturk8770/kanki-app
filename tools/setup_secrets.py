@@ -20,7 +20,7 @@ if not GHT or not U or not OLD_PASS:
 try:
     from nacl import encoding, public
 except ImportError:
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pynacl", "--break-system-packages"], check=False)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pynacl", "--break-system-packages"], check=True)
     from nacl import encoding, public
 
 
@@ -34,22 +34,39 @@ def api(method, path, data=None, raw=False):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req) as r:
+    with urllib.request.urlopen(req, timeout=30) as r:
         body = r.read()
         return body if raw else (json.loads(body) if body else {})
 
 
-# ۱) کلید فعلی از مخزن
-b64 = api("GET", f"/repos/{REPO}/contents/app/kanki-release.jks.b64", raw=True).decode()
-tmp = tempfile.mkdtemp()
-jks = os.path.join(tmp, "k.jks")
-open(jks, "wb").write(base64.b64decode(b64))
+def private_write(path, data):
+    """the file is 0600 from its first byte (no window where another user can read the key or its password)"""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
 
-# ۲) رمز جدید (همان کلید ⇒ امضای اپ عوض نمی‌شود)
+
+# passwords reach keytool through its environment (-…:env), never its command line (visible in ps)
+def keytool(*args, env):
+    subprocess.run(["keytool", *args], check=True, env={**os.environ, **env})
+
+
 new = secrets.token_hex(16)
-subprocess.run(["keytool", "-storepasswd", "-keystore", jks, "-storepass", OLD_PASS, "-new", new], check=True)
-subprocess.run(["keytool", "-keypasswd", "-keystore", jks, "-alias", "kanki", "-storepass", new,
-                "-keypass", OLD_PASS, "-new", new], check=True)
+# the temporary key is removed with its folder whatever happens
+with tempfile.TemporaryDirectory() as tmp:
+    # ۱) کلید فعلی از مخزن
+    b64 = api("GET", f"/repos/{REPO}/contents/app/kanki-release.jks.b64", raw=True).decode()
+    jks = os.path.join(tmp, "k.jks")
+    private_write(jks, base64.b64decode(b64))
+
+    # ۲) رمز جدید (همان کلید ⇒ امضای اپ عوض نمی‌شود)
+    pw = {"KANKI_OLD_PASS": OLD_PASS, "KANKI_NEW_PASS": new}
+    keytool("-storepasswd", "-keystore", jks, "-storepass:env", "KANKI_OLD_PASS", "-new:env", "KANKI_NEW_PASS", env=pw)
+    keytool("-keypasswd", "-keystore", jks, "-alias", "kanki", "-storepass:env", "KANKI_NEW_PASS",
+            "-keypass:env", "KANKI_OLD_PASS", "-new:env", "KANKI_NEW_PASS", env=pw)
+    with open(jks, "rb") as f:
+        key = f.read()
 
 # ۳) ذخیره در GitHub Secrets (رمزنگاری با کلید عمومی مخزن)
 pk = api("GET", f"/repos/{REPO}/actions/secrets/public-key")
@@ -61,14 +78,15 @@ def put(name, value):
     api("PUT", f"/repos/{REPO}/actions/secrets/{name}", {"encrypted_value": enc, "key_id": pk["key_id"]})
 
 
-put("KANKI_KEYSTORE", base64.b64encode(open(jks, "rb").read()).decode())
+put("KANKI_KEYSTORE", base64.b64encode(key).decode())
 put("KANKI_KEY_PASS", new)
 
 # ۴) پشتیبان
 bk = "/root/kanki-keystore-backup"
-os.makedirs(bk, exist_ok=True)
-open(f"{bk}/kanki-release.jks", "wb").write(open(jks, "rb").read())
-open(f"{bk}/password.txt", "w").write(new + "\n")
-os.chmod(f"{bk}/password.txt", 0o600)
+os.makedirs(bk, mode=0o700, exist_ok=True)
+os.chmod(bk, 0o700)
+private_write(f"{bk}/kanki-release.jks", key)
+os.chmod(f"{bk}/kanki-release.jks", 0o600)
+private_write(f"{bk}/password.txt", (new + "\n").encode())
 print("✅ کلید و رمز جدید در GitHub Secrets ذخیره شد")
 print(f"📦 پشتیبان: {bk}/  (این پوشه را جای امن نگه دار)")

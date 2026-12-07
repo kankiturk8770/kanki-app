@@ -103,6 +103,17 @@ private fun protoFamily(p: String) = when (p) {
 /** ترتیب دکمه‌های پروتکل (همان ترتیب ثابت برنامه) */
 private val FamilyOrderUi = listOf("Amnezia", "WireGuard", "Xray", "Hysteria2")
 
+/**
+ * the protocol filter after the server list changed: «?» (not chosen yet) becomes the first family once there is one; a family
+ * no longer in the list becomes «» (all). An empty list (not loaded yet) changes nothing.
+ */
+internal fun resolveFamily(fam: String, fams: List<String>): String = when {
+    fams.isEmpty() -> fam
+    fam == "?" -> fams.first()
+    fam.isNotEmpty() && fam !in fams -> ""
+    else -> fam
+}
+
 @Composable
 fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?, act: ServersActions) {
     // فیلتر پروتکل (۱.۳۲): «همه» یا یک خانواده؛ فقط کشورهایی که آن پروتکل را دارند و فقط همان کانفیگ‌ها
@@ -112,13 +123,13 @@ fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?
         val have = cards.flatMap { c -> c.lines.flatMap { listOfNotNull(it.tunnel, it.direct) } }.map { protoFamily(it.proto) }.toSet()
         FamilyOrderUi.filter { it in have } + (have - FamilyOrderUi.toSet()).sorted()
     }
-    if (fam == "?" && fams.isNotEmpty()) fam = fams.first()
-    if (fam != "?" && fam.isNotEmpty() && fam !in fams) fam = ""
-    if (fam == "?") fam = ""
-    val shown = if (fam.isEmpty()) cards else cards.mapNotNull { c ->
+    resolveFamily(fam, fams).let { if (it != fam) fam = it }
+    // until the list is known the choice stays «?» (shown as all), so the first family is still picked when it arrives
+    val shownFam = if (fam == "?") "" else fam
+    val shown = if (shownFam.isEmpty()) cards else cards.mapNotNull { c ->
         val ls = c.lines.mapNotNull { l ->
-            val t = l.tunnel?.takeIf { protoFamily(it.proto) == fam }
-            val d = l.direct?.takeIf { protoFamily(it.proto) == fam }
+            val t = l.tunnel?.takeIf { protoFamily(it.proto) == shownFam }
+            val d = l.direct?.takeIf { protoFamily(it.proto) == shownFam }
             if (t == null && d == null) null else l.copy(tunnel = t, direct = d)
         }
         if (ls.isEmpty()) null else c.copy(lines = ls, best = ls.flatMap { listOfNotNull(it.tunnel?.ping, it.direct?.ping) }.filter { it >= 0 }.minOrNull())
@@ -130,8 +141,8 @@ fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?
         Spacer(Modifier.height(D.S2))
         ServersHero(cards.size, cards.sumOf { c -> c.lines.count { it.tunnel != null } + c.lines.count { it.direct != null } }, ping, act.pingAll)
         tip?.let { RobotBanner(it, onClose = act.closeTip) }
-        if (fams.size > 1) ProtoChips(fams, fam) { fam = it }
-        fam.takeIf { it.isNotEmpty() }?.let { f ->
+        if (fams.size > 1) ProtoChips(fams, shownFam) { fam = it }
+        shownFam.takeIf { it.isNotEmpty() }?.let { f ->
             val any = shown.firstNotNullOfOrNull { c -> c.lines.firstNotNullOfOrNull { it.tunnel ?: it.direct } }
             any?.let { r ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -149,7 +160,7 @@ fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?
         shown.forEachIndexed { i, c ->
             key(c.id) {
                 val m = if (i == 0) Modifier.guideTarget("country") else Modifier
-                if (fam.isEmpty()) CountryCard(c, act, m) else CountryRow(c, act, m)
+                if (shownFam.isEmpty()) CountryCard(c, act, m) else CountryRow(c, act, m)
             }
         }
         Spacer(Modifier.height(D.S2))
@@ -491,7 +502,7 @@ private fun SignalBars(ping: Long?, c: Color) {
 
 @Composable
 fun MtuField(initial: String, panel: String?, onChange: (String) -> Unit) {
-    var v by remember { mutableStateOf(initial) }
+    var v by remember(initial) { mutableStateOf(initial) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         OutlinedTextField(
             value = v,

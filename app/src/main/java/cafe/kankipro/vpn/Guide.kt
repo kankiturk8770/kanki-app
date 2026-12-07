@@ -124,6 +124,8 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
     // سؤال اول یا قدم‌ها: همان که آخر نشان داده شد می‌ماند تا هنگام محو شدن، کارت دیگری چشمک نزند
     var showAsk by remember { mutableStateOf(false) }
     if (Guide.step >= 0) showAsk = false else if (Guide.asking) showAsk = true
+    // the phone's back ends the tour like «skip» (it never reaches the screen behind the overlay)
+    androidx.activity.compose.BackHandler(enabled = Guide.active) { Guide.stop(); onFinish() }
     AnimatedVisibility(visible = Guide.step >= 0 || Guide.asking, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
         if (showAsk) {
             WelcomeAsk(onAnswer)

@@ -70,47 +70,6 @@ object MapData {
     }
 }
 
-/**
- * نور شهرها روی نقشه (مثل عکس شب زمین از فضا): از فایل city_lights.csv (شهرهای Natural Earth با جمعیت).
- * هر شهر یک نقطه‌ی روشن است و دورش به اندازه‌ی جمعیتش چند نقطه‌ی کم‌نورتر پخش می‌شود.
- * مختصات در همان فضای نقشه است (x = lon , y = -lat).
- */
-class CityLights(val bright: List<androidx.compose.ui.geometry.Offset>, val mid: List<androidx.compose.ui.geometry.Offset>, val dim: List<androidx.compose.ui.geometry.Offset>)
-
-object LightsData {
-    @Volatile
-    var lights: CityLights? = null
-        private set
-
-    fun load(ctx: Context): CityLights {
-        lights?.let { return it }
-        val b = ArrayList<androidx.compose.ui.geometry.Offset>()
-        val m = ArrayList<androidx.compose.ui.geometry.Offset>()
-        val d = ArrayList<androidx.compose.ui.geometry.Offset>()
-        val rnd = java.util.Random(7)
-        runCatching {
-            ctx.assets.open("city_lights.csv").bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    val p = line.split(',')
-                    if (p.size < 3) return@forEach
-                    val x = p[0].toFloatOrNull() ?: return@forEach
-                    val y = p[1].toFloatOrNull() ?: return@forEach
-                    val w = p[2].toIntOrNull() ?: 1
-                    val o = androidx.compose.ui.geometry.Offset(x, -y)
-                    when { w >= 6 -> b.add(o); w >= 3 -> m.add(o); else -> d.add(o) }
-                    // پخش نور شهر بزرگ در اطرافش
-                    val spread = .12f + w * .06f
-                    repeat(w * 2) {
-                        val q = androidx.compose.ui.geometry.Offset(x + (rnd.nextGaussian() * spread).toFloat(), -y + (rnd.nextGaussian() * spread).toFloat())
-                        if (it < w / 2) m.add(q) else d.add(q)
-                    }
-                }
-            }
-        }
-        return CityLights(b, m, d).also { lights = it }
-    }
-}
-
 /** موقعیت یک IP: مختصات، کد کشور و شهر */
 data class GeoHit(val geo: Geo, val iso: String, val city: String)
 
@@ -148,27 +107,69 @@ object GeoLookup {
 
     private fun lookup(net: Network?): GeoHit? = viaIpinfo(net) ?: viaIpApi(net)
 
-    private fun open(net: Network?, url: String, timeout: Int): HttpURLConnection {
+    /** the whole answer of a lookup service: a location is a few hundred bytes, anything past this is not one */
+    const val MAX_BODY = 32 * 1024
+
+    /**
+     * one GET of a lookup service: no redirects (a redirect could send the request to any host, over plain HTTP), only a 200,
+     * and at most [MAX_BODY] bytes read. null when the service did not answer that way.
+     */
+    private fun get(net: Network?, url: String, timeout: Int): String? {
         val u = URL(url)
         val c = (net?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
-        c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
-        return c
+        return try {
+            c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
+            c.instanceFollowRedirects = false
+            if (c.responseCode != 200) null else c.inputStream.use { readCapped(it, MAX_BODY) }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("KankiGeo", "lookup ${u.host}: ${e.javaClass.simpleName}")
+            null
+        } finally {
+            c.disconnect()
+        }
     }
 
-    private fun viaIpinfo(net: Network?): GeoHit? = runCatching {
-        val c = open(net, "https://ipinfo.io/json", 5000)
-        val j = try { JSONObject(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
-        val loc = j.optString("loc").split(",")
-        val cc = j.optString("country")
-        if (loc.size != 2 || cc.length != 2) null
-        else GeoHit(Geo(loc[0].trim().toDouble(), loc[1].trim().toDouble()), cc.uppercase(), j.optString("city"))
-    }.getOrNull()
+    /** the stream as UTF-8 text, or null if it is longer than [max] bytes */
+    internal fun readCapped(inp: java.io.InputStream, max: Int): String? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        while (true) {
+            val n = inp.read(buf)
+            if (n < 0) break
+            if (out.size() + n > max) return null
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
 
-    private fun viaIpApi(net: Network?): GeoHit? = runCatching {
-        val c = open(net, "http://ip-api.com/json/?fields=status,lat,lon,countryCode,city", 6000)
-        val j = try { JSONObject(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
-        val cc = j.optString("countryCode")
-        if (j.optString("status") != "success" || cc.length != 2) null
-        else GeoHit(Geo(j.optDouble("lat"), j.optDouble("lon")), cc.uppercase(), j.optString("city"))
-    }.getOrNull()
+    /** a real point on Earth, or null (NaN, infinite or out-of-range coordinates never reach the map or the saved location) */
+    internal fun geoOf(lat: Double, lon: Double): Geo? =
+        if (lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) Geo(lat, lon) else null
+
+    private fun json(body: String?): JSONObject? = body?.let {
+        try { JSONObject(it) } catch (e: org.json.JSONException) { null }
+    }
+
+    private fun isoOf(cc: String): String? = cc.takeIf { c -> c.length == 2 && c.all { it in 'A'..'Z' || it in 'a'..'z' } }?.uppercase()
+
+    /** ipinfo.io: {"loc":"lat,lon","country":"DE","city":"…"} */
+    internal fun parseIpinfo(body: String?): GeoHit? {
+        val j = json(body) ?: return null
+        val loc = j.optString("loc").split(",")
+        if (loc.size != 2) return null
+        val geo = geoOf(loc[0].trim().toDoubleOrNull() ?: return null, loc[1].trim().toDoubleOrNull() ?: return null) ?: return null
+        return GeoHit(geo, isoOf(j.optString("country")) ?: return null, j.optString("city").take(80))
+    }
+
+    /** ip-api.com: {"status":"success","lat":…,"lon":…,"countryCode":"DE","city":"…"} */
+    internal fun parseIpApi(body: String?): GeoHit? {
+        val j = json(body) ?: return null
+        if (j.optString("status") != "success") return null
+        val geo = geoOf(j.optDouble("lat"), j.optDouble("lon")) ?: return null
+        return GeoHit(geo, isoOf(j.optString("countryCode")) ?: return null, j.optString("city").take(80))
+    }
+
+    private fun viaIpinfo(net: Network?): GeoHit? = parseIpinfo(get(net, "https://ipinfo.io/json", 5000))
+
+    private fun viaIpApi(net: Network?): GeoHit? = parseIpApi(get(net, "http://ip-api.com/json/?fields=status,lat,lon,countryCode,city", 6000))
 }

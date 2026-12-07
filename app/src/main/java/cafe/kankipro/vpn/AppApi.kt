@@ -175,11 +175,10 @@ object AppApi {
     /** the wallet link of an order, built only from the order's checked parts */
     fun tonUri(wallet: String, nano: String, memo: String) = "ton://transfer/$wallet?amount=$nano&text=$memo"
 
-    /** only a wallet link the app itself built is ever opened: ton://transfer/… (or an https wallet page) */
-    fun openableWalletUri(uri: String): Boolean {
-        val u = runCatching { java.net.URI(uri) }.getOrNull() ?: return false
-        return u.scheme?.lowercase() in setOf("ton", "https") && uri.none { it.isWhitespace() || it.isISOControl() }
-    }
+    /** only a wallet link of the shape the app itself builds ([tonUri]) is ever opened: ton://transfer/<wallet>?… */
+    fun openableWalletUri(uri: String): Boolean =
+        uri.length <= 512 && uri.startsWith("ton://transfer/") && uri.length > "ton://transfer/".length &&
+            uri.none { it.isWhitespace() || it.isISOControl() }
 
     /** نرخ‌های سفارش از پاسخ پنل: فقط عدد مثبت و در بازه‌ی معقول؛ رشته، منفی، NaN یا عدد بزرگ = null (آن بخش پنهان می‌شود) */
     fun orderRates(j: JSONObject): OrderRates? {

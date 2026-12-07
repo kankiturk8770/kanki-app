@@ -550,8 +550,39 @@ object DnsOptions {
         "9.9.9.9, 149.112.112.112" to "Quad9 · امن",
     )
 
-    fun apply(cfg: String, dns: String): String {
-        if (dns.isBlank()) return cfg
+    /** at most this many servers in one DNS line */
+    const val MAX_SERVERS = 4
+
+    /** one IP address literal (IPv4 dotted quad, or IPv6): never a name, so nothing is ever looked up */
+    fun isIp(t: String): Boolean {
+        if (t.isEmpty() || t.length > 45) return false
+        if (!t.contains(':')) {
+            val p = t.split('.')
+            return p.size == 4 && p.all { o -> o.length in 1..3 && o.all { it in '0'..'9' } && o.toInt() <= 255 }
+        }
+        if (!t.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) return false
+        // a string with «:» is parsed as an IPv6 literal only (never resolved)
+        return try { java.net.InetAddress.getByName(t) is java.net.Inet6Address } catch (e: java.net.UnknownHostException) { false }
+    }
+
+    /**
+     * the DNS line typed by the user, made canonical («1.1.1.1, 2606:4700::1111»): "" for none, null if any entry is not an
+     * IP address (a name, a line break or other control character, an empty entry, or more than [MAX_SERVERS])
+     */
+    fun normalize(input: String): String? {
+        // checked before trimming: trim() would quietly drop a trailing line break or NUL
+        if (input.any { it.isISOControl() }) return null
+        val s = input.trim()
+        if (s.isEmpty()) return ""
+        val parts = s.split(',').map { it.trim() }
+        if (parts.size > MAX_SERVERS || parts.any { !isIp(it) }) return null
+        return parts.joinToString(", ")
+    }
+
+    /** the DNS line put in a config: only a [normalize]d list (a value saved by an older version that is not one is skipped) */
+    fun apply(cfg: String, dnsIn: String): String {
+        val dns = normalize(dnsIn) ?: return cfg
+        if (dns.isEmpty()) return cfg
         val lines = cfg.lines().toMutableList()
         val i = lines.indexOfFirst { it.trim().startsWith("DNS", ignoreCase = true) && it.contains("=") }
         if (i >= 0) {

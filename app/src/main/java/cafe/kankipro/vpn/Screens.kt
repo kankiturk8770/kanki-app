@@ -40,8 +40,20 @@ import kotlinx.coroutines.withContext
 fun appVersion(ctx: Context): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
 
-fun openUrl(ctx: Context, url: String) {
-    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+/** a web page link (http or https): never intent:, file:, content:, javascript: or a custom scheme from a panel or a page */
+fun isWebUrl(url: String): Boolean =
+    url.none { it.isWhitespace() || it.isISOControl() } && Uri.parse(url).let { u -> u.scheme?.lowercase() in setOf("https", "http") && !u.host.isNullOrEmpty() }
+
+/** opens a web page in the browser; false when [url] is not one or nothing on the phone opens it */
+fun openUrl(ctx: Context, url: String): Boolean {
+    if (!isWebUrl(url)) return false
+    return try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: android.content.ActivityNotFoundException) {
+        android.util.Log.w("KankiUi", "no app opens ${Uri.parse(url).host}")
+        false
+    }
 }
 
 fun openBot(ctx: Context) = openUrl(ctx, BOT_URL)
@@ -68,10 +80,13 @@ fun LoginScreen(state: AppState) {
     var baseHint by remember { mutableStateOf<String?>(null) }
     fun accept(raw: String) {
         val n = PanelLink.parse(raw) as? PanelLink.Input.Code
-        if (n?.origin != null) { text = n.code; baseHint = n.origin } else { text = raw; if (raw.isBlank()) baseHint = null }
+        // a code typed or pasted without its panel's address never keeps the address of an earlier pasted link
+        if (n?.origin != null) { text = n.code; baseHint = n.origin } else { text = raw; baseHint = null }
         state.error = null
     }
     LaunchedEffect(Unit) { Sfx.preload(ctx, R.raw.kanki_switch) }
+    // the store opened from the login (free trial, buy) closes step by step with the phone's back, like inside the app
+    androidx.activity.compose.BackHandler(enabled = state.storeOpen) { state.storeBack() }
 
     // صفحه‌ی ورود (۱.۳۲.۶): ظاهر شیشه‌ای ۱.۳۲ با همان متن‌ها و دکمه‌های ۱.۳۱. متن‌هایی مثل «کد را از ربات تلگرام بگیر و این‌جا بگذار»
     // و آیکون کلید احتمالاً Play Protect را به یاد صفحه‌های دزدیدن کد تلگرام می‌انداخت (۱.۳۲.۰ تا ۱.۳۲.۵ «مضر»)؛ برنگردند.
@@ -169,7 +184,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     // نقشه‌ی کشورها (یک بار از فایل خوانده می‌شود)
     var countries by remember { mutableStateOf(MapData.countries) }
-    LaunchedEffect(Unit) { if (countries == null) countries = withContext(Dispatchers.Default) { LightsData.load(ctx); MapData.load(ctx) } }
+    LaunchedEffect(Unit) { if (countries == null) countries = withContext(Dispatchers.Default) { MapData.load(ctx) } }
 
     // آموزش ربات: بار اول بعد از ورود، ربات اول می‌پرسد آموزش بدهد یا نه (با صدا یا فقط متن)
     LaunchedEffect(state.account != null) {
@@ -209,7 +224,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                 refreshing = state.loading,
                 act = SubTabActions(
                     renew = { state.openStore(renew = true) },
-                    refresh = { scope.launch { state.refresh(); toast(ctx, "اطلاعات بروز شد") } },
+                    refresh = { scope.launch { state.refresh(); if (state.error == null) toast(ctx, "اطلاعات بروز شد") } },
                     copyCode = { copyCode(ctx, clip, state.code) },
                     support = { openSupport(ctx) },
                 ),
@@ -531,7 +546,7 @@ private fun ModeSheets(state: AppState) {
             state.launchConnect(reconnect = true) { state.connectGame() }
         },
         onFastest = { f ->
-            state.setGame(true, Modes.familyProtos(f).first(), null)
+            state.setGame(true, Modes.familyProtos(f).firstOrNull() ?: return@GameSheet, null)
             state.gameSheet = false
             state.error = null; state.errorDetail = null
             state.launchConnect(reconnect = true) { state.connectGame() }

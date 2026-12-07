@@ -78,7 +78,7 @@ class AppState private constructor(context: Context) {
         }
     var proto by mutableStateOf(retiredProto(prefs.getString("proto", "amneziawg")))
     var node by mutableStateOf(prefs.getString("node", null))
-    var dns by mutableStateOf(prefs.getString("dns", "") ?: "")
+    var dns by mutableStateOf(DnsOptions.normalize(prefs.getString("dns", "") ?: "") ?: "")
     var autoConnect by mutableStateOf(prefs.getBoolean("auto", false))
     var robotOnHome by mutableStateOf(prefs.getBoolean("robotHome", true))
     var sounds by mutableStateOf(prefs.getBoolean("sound", true))
@@ -2008,7 +2008,7 @@ class AppState private constructor(context: Context) {
                 val pending = PendingTon(o, System.currentTimeMillis(), renewing, account?.let { SubSnapshot.of(it) })
                 saveTon(pending)
                 tonOrder = o
-                openWallet(o)
+                openTonWallet(o.uri)
                 pollOrder(pending)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2033,10 +2033,13 @@ class AppState private constructor(context: Context) {
         else -> "درخواست انجام نشد؛ دوباره امتحان کنید."
     }
 
-    /** Tonkeeper (or any wallet for ton://): only a link the app built from the panel's checked order is opened */
-    private fun openWallet(o: AppApi.TonOrder) {
-        if (!AppApi.openableWalletUri(o.uri)) { tonWalletMissing = true; return }
-        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(o.uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Tonkeeper (or any wallet for ton://): only a ton://transfer/ link of the shape the app builds is opened; with no wallet
+     * to open it, [tonWalletMissing] shows the QR and copy fallback
+     */
+    fun openTonWallet(uri: String) {
+        if (!AppApi.openableWalletUri(uri)) { tonWalletMissing = true; return }
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         if (i.resolveActivity(ctx.packageManager) == null) { tonWalletMissing = true; return }
         try {
             ctx.startActivity(i)

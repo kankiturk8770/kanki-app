@@ -80,7 +80,7 @@ abstract class ShotsBase {
     // ------------------------------------------------------------------ داده‌ی نمونه
     protected val ctx get() = rule.activity
 
-    protected fun countries() = runCatching { LightsData.load(ctx); MapData.load(ctx) }.getOrNull()
+    protected fun countries() = MapData.load(ctx)
 
     protected val pins = listOf(
         MapPin(Geo(50.1, 8.7), "DE", false), MapPin(Geo(48.9, 2.35), "FR", false),
@@ -461,10 +461,7 @@ class Shots : ShotsBase() {
     @Test fun y02() = shot("vulcan-02-home-on", "vulcan", pgHomeOn())
     @Test fun y03() = shot("vulcan-03-home-smart", "vulcan", pgHomeSmart())
     @Test fun y04() = shot("vulcan-04-servers", "vulcan", pgServers())
-    @Test fun y05() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun y06() = shot("vulcan-06-settings", "vulcan", pgSettings())
-    @Test fun y08() = shot("vulcan-08-gaming", "vulcan", pgGame())
-    @Test fun y09() = shot("vulcan-09-intro", "vulcan", pgIntro())
 
     // ------------------------------------------------------------------ تم‌های تک‌رنگ ۱.۲۸ (سیاه و لیمویی، یاقوت کبود، فیروزه، آمتیست)
     @Test fun t01() = shot("tiffany-01-home-off", "tiffany", pgHomeOff())
@@ -478,14 +475,6 @@ class Shots : ShotsBase() {
     @Test fun t12() = shot("cyprus-02-home-on", "cyprus", pgHomeOn())
     @Test fun t13() = shot("cyprus-04-servers", "cyprus", pgServers())
     @Test fun t14() = shot("cyprus-11-game-on", "cyprus", pgHomeGameOn())
-    @Test fun t21() = shot("tiffany-01-home-off", "tiffany", pgHomeOff())
-    @Test fun t22() = shot("tiffany-02-home-on", "tiffany", pgHomeOn())
-    @Test fun t23() = shot("tiffany-04-servers", "tiffany", pgServers())
-    @Test fun t24() = shot("tiffany-11-game-on", "tiffany", pgHomeGameOn())
-    @Test fun t31() = shot("cyber-01-home-off", "cyber", pgHomeOff())
-    @Test fun t32() = shot("cyber-02-home-on", "cyber", pgHomeOn())
-    @Test fun t33() = shot("cyber-04-servers", "cyber", pgServers())
-    @Test fun t34() = shot("cyber-11-game-on", "cyber", pgHomeGameOn())
 
     // ------------------------------------------------------------------ گیمینگ وصل (آدمک‌ها روی حلقه) در هر چهار تم
     @Test fun q01() = shot("kanki-11-game-on", "kanki", pgHomeGameOn())
@@ -495,8 +484,8 @@ class Shots : ShotsBase() {
 
     // ------------------------------------------------------------------ ربات راهنما: پنل گیمینگ، کارت کشور، دکمه‌ی اتصال
     @Test fun r01() = guideShot("malt-12-guide-game", "malt", 4, pgGame())
-    @Test fun r02() = guideShot("malt-13-guide-servers", "malt", 11, pgServers())
-    @Test fun r05() = guideShot("malt-15-guide-ping", "malt", 7, pgGame())
+    @Test fun r02() = guideShot("malt-13-guide-servers", "malt", 3, pgServers())
+    @Test fun r05() = guideShot("malt-15-guide-robot", "malt", 6, pgHomeOff())
     @Test fun r03() = guideShot("kanki-12-guide-connect", "kanki", 1, pgHomeOff())
     @Test fun r06() = guideShot("vulcan-12-guide-modes", "vulcan", 3, pgHomeOff())
     @Test fun r07() = guideShot("vulcan-13-guide-game-only", "vulcan", 5, pgGame())
