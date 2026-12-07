@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 1.45: the code never in a URL, no panel address in the code, encrypted storage, Xray fragment, KANKI MIX links */
+/** 1.45: the code never in a URL, no panel address in the code, encrypted storage, Xray fragment, node parents */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class AppHardeningTest {
@@ -22,8 +22,8 @@ class AppHardeningTest {
 
     @Test
     fun the_code_leaves_the_config_url() {
-        val (u, c) = SubscriptionApi.splitCode("https://p.example:2053/api/config/12/kankimix?sub=$code&node=n1~2%40tunnel")
-        assertEquals("https://p.example:2053/api/config/12/kankimix?node=n1~2%40tunnel", u)
+        val (u, c) = SubscriptionApi.splitCode("https://p.example:2053/api/config/12/hysteria2?sub=$code&node=n1~2%40tunnel")
+        assertEquals("https://p.example:2053/api/config/12/hysteria2?node=n1~2%40tunnel", u)
         assertEquals(code, c)
         val (u2, c2) = SubscriptionApi.splitCode("https://p.example/api/config/12/wireguard?node=de&sub=$code")
         assertEquals("https://p.example/api/config/12/wireguard?node=de", u2)
@@ -110,14 +110,7 @@ class AppHardeningTest {
     }
 
     @Test
-    fun kanki_mix_links_one_address_and_extra_tunnel_entries() {
-        val k = "a".repeat(64)
-        val u = KmixUri.parse("kanki://$k@203.0.113.5:4000?fec=10-0&ports=4001-4003&gaming=1&alt=198.51.100.7%3A4100#x")
-        assertEquals(0, u.fecParity)
-        assertEquals(10, u.fecData)
-        assertEquals("4000,4001-4003", u.portSpec())
-        // an old link without fec keeps the parity of before
-        assertEquals(3, KmixUri.parse("kanki://$k@203.0.113.5:4000#x").fecParity)
+    fun tunnel_entries_share_their_parent_node() {
         for ((id, parent) in listOf("n2" to "n2", "n2@tunnel" to "n2", "n2~3@tunnel" to "n2", "n2~4@tunnel" to "n2", "a~b@tunnel" to "a~b", "n2~3" to "n2~3")) {
             assertEquals(id, parent, nodeParent(id))
         }

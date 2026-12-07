@@ -20,8 +20,12 @@ object XrayCfg {
 
     /** متنی که برنامه نگه می‌دارد (مثل Hysteria2، شبیه کانفیگ وایرگارد تا DNS و MTU و برنامه‌های مستثنی رویش اعمال شوند) */
     fun wrap(link: String): String {
-        val (h, p) = endpoint(link)
-        return "[Interface]\n[Xray]\nEndpoint = $h:$p\nURI = ${link.trim()}\n"
+        val l = link.trim()
+        // one line of the stored text: a link with a line break would add its own lines (another Endpoint, DNS …)
+        require(l.none { it == '\r' || it == '\n' }) { "xray: bad link" }
+        val (h, p) = endpoint(l)
+        val host = if (h.contains(':')) "[$h]" else h
+        return "[Interface]\n[Xray]\nEndpoint = $host:$p\nURI = $l\n"
     }
 
     fun isXray(text: String) = text.lines().any { it.trim().equals("[Xray]", ignoreCase = true) }
@@ -53,16 +57,26 @@ object XrayCfg {
         p[0] to dec(p.getOrElse(1) { "" })
     }
 
-    private fun hostPort(hp: String): Pair<String, Int> {
+    internal fun hostPort(hp: String): Pair<String, Int> {
         val t = hp.trimEnd('/')
-        return if (t.startsWith("[")) {
+        val (host, port) = if (t.startsWith("[")) {
             val i = t.indexOf(']')
-            t.substring(1, i) to (t.substring(i + 2).toIntOrNull() ?: error("xray: bad port"))
+            if (i <= 1 || i + 2 > t.length || t[i + 1] != ':') error("xray: bad address")
+            t.substring(1, i) to t.substring(i + 2)
         } else {
             val i = t.lastIndexOf(':')
-            if (i < 0) error("xray: no port in the link")
-            t.substring(0, i) to (t.substring(i + 1).toIntOrNull() ?: error("xray: bad port"))
+            if (i <= 0) error("xray: no port in the link")
+            t.substring(0, i) to t.substring(i + 1)
         }
+        if (host.isBlank() || host.any { it.isWhitespace() || it.isISOControl() }) error("xray: bad address")
+        return host to (port.toIntOrNull()?.takeIf { it in 1..65535 } ?: error("xray: bad port"))
+    }
+
+    /** the part between «://» and «#» split as (userinfo, host:port, query): the query is cut off first, so an «@» in a path or spx is never taken for the userinfo */
+    private fun parts(link: String): Triple<String, String, String> {
+        val rest = link.substringAfter("://").substringBefore("#")
+        val main = rest.substringBefore("?")
+        return Triple(main.substringBeforeLast("@", ""), main.substringAfterLast("@"), rest.substringAfter("?", ""))
     }
 
     private fun vmessJson(link: String): JSONObject =
@@ -73,11 +87,11 @@ object XrayCfg {
         val l = link.trim()
         if (l.lowercase().startsWith("vmess://")) {
             val j = vmessJson(l)
-            return j.optString("add") to (j.optString("port").toIntOrNull() ?: j.optInt("port"))
+            val host = j.optString("add").takeIf { h -> h.isNotBlank() && h.none { it.isWhitespace() || it.isISOControl() } } ?: error("xray: bad address")
+            val port = (j.optString("port").toIntOrNull() ?: j.optInt("port")).takeIf { it in 1..65535 } ?: error("xray: bad port")
+            return host to port
         }
-        val rest = l.substringAfter("://").substringBefore("#")
-        val hostq = rest.substringAfterLast("@")
-        return hostPort(hostq.substringBefore("?"))
+        return hostPort(parts(l).second)
     }
 
     private fun isName(h: String) = h.any { it.isLetter() } && !h.contains(':')
@@ -167,11 +181,9 @@ object XrayCfg {
             val vnext = JSONObject().put("address", serverIp ?: s("add")).put("port", s("port").toIntOrNull() ?: j.optInt("port")).put("users", JSONArray().put(user))
             return JSONObject().put("protocol", "vmess").put("settings", JSONObject().put("vnext", JSONArray().put(vnext))).put("streamSettings", stream(q, s("add")))
         }
-        val rest = l.substringAfter("://").substringBefore("#")
-        val userinfo = rest.substringBeforeLast("@", "")
-        val hostq = rest.substringAfterLast("@")
-        val (host, port) = hostPort(hostq.substringBefore("?"))
-        val q = query(hostq.substringAfter("?", ""))
+        val (userinfo, hp, qs) = parts(l)
+        val (host, port) = hostPort(hp)
+        val q = query(qs)
         val addr = serverIp ?: host
         return when (scheme) {
             "vless" -> {
@@ -204,7 +216,7 @@ object XrayCfg {
     fun fragment(link: String): Triple<String, String, String>? {
         val l = link.trim()
         if (l.substringBefore("://").lowercase() == "vmess") return null
-        val q = query(l.substringAfter("://").substringBefore("#").substringAfterLast("@").substringAfter("?", ""))
+        val q = query(parts(l).third)
         val v = q["fragment"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val p = v.split(",")
         if (p.size != 3) return null

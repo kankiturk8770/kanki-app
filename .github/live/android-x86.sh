@@ -38,7 +38,6 @@ gob() { # dir pkg out tags
     go build "${tags[@]}" -trimpath -ldflags "-s -w" -o "$d/$3" "$2")
   chmod +x "$d/$3"
 }
-gob kmix-core ./cmd/kmix libkmix.so "-tags tcp"
 gob awg-core . libawg.so ""
 ls -la "$d"
 

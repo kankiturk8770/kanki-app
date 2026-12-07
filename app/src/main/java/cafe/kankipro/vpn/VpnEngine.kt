@@ -75,11 +75,30 @@ object VpnEngine {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lock.withLock { upNow(ctx, configText, resetTimer) } }
 
     suspend fun down(ctx: Context) =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lock.withLock { downNow(ctx) } }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // an up() that holds the lock while it waits for its core (up to 25 s) is cancelled first, so this never waits it out
+            cancelPending(ctx)
+            lock.withLock { downNow(ctx) }
+        }
 
-    /** for plain threads (receivers, the tile): the same lock */
-    fun upBlocking(ctx: Context, configText: String) = kotlinx.coroutines.runBlocking { up(ctx, configText) }
-    fun downBlocking(ctx: Context) = kotlinx.coroutines.runBlocking { down(ctx) }
+    /**
+     * without the lock: the Hysteria2 / Xray / DNS / gaming-core attempt in flight is cancelled at once (state IDLE, its service
+     * torn down), which ends HyEngine.up()'s wait and so releases the lock of the up() that holds it
+     */
+    fun cancelPending(ctx: Context) {
+        HyEngine.down(ctx)
+    }
+
+    /** for plain threads (receivers, Always-On): the same lock. Never on the main thread (runBlocking there freezes the UI). */
+    fun upBlocking(ctx: Context, configText: String) {
+        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { "VpnEngine.upBlocking on the main thread" }
+        kotlinx.coroutines.runBlocking { up(ctx, configText) }
+    }
+
+    fun downBlocking(ctx: Context) {
+        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { "VpnEngine.downBlocking on the main thread" }
+        kotlinx.coroutines.runBlocking { down(ctx) }
+    }
 
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLock(f: () -> T): T {
         lock()

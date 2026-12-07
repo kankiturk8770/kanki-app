@@ -3,8 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- KANKI MIX: دیتای موبایل کنار وای‌فای روشن بماند (دو مسیر، requestNetwork) -->
-    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- the app's own VPN service (Hysteria2, Xray, DNS, the gaming core) is a foreground service: Always-On and the tile start
+         it from the background -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
@@ -50,7 +52,11 @@
         <service
             android:name="cafe.kankipro.vpn.KankiHyService"
             android:exported="false"
+            android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn" />
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>

@@ -108,7 +108,6 @@ fun flagOf(name: String): String {
 }
 
 fun protoTitle(p: String) = when (p) {
-    "kankimix" -> "KANKI MIX"
     "amneziawg" -> "AmneziaWG"
     "amneziawg-direct" -> "Amnezia Direct"
     "wireguard" -> "WireGuard"
@@ -119,7 +118,7 @@ fun protoTitle(p: String) = when (p) {
 
 /**
  * اسم کوتاه پروتکل کنار کشور وقتی برچسب راه («مستقیم» / «تانل») جداگانه دیده می‌شود: بی پسوند Direct / Tunnel / مستقیم / تانل
- * («Amnezia»، «WireGuard»، «Xray»، «Hysteria2»، «KANKI MIX»)
+ * («Amnezia»، «WireGuard»، «Xray»، «Hysteria2»)
  */
 fun protoLabel(p: String): String = when (p) {
     "amneziawg", "amneziawg-direct" -> "Amnezia"

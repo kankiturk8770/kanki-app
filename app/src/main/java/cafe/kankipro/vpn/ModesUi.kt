@@ -546,7 +546,7 @@ private fun SwitchRow(title: String, sub: String?, on: Boolean, color: Color, en
 /** یک سرور در پنل گیمینگ / ضد فیلتر: پرچم، اسم، برچسب (تانل، مستقیم، …)، پینگ و راهش (tunnel / direct) */
 data class SheetServer(val node: String, val proto: String, val flag: String, val name: String, val tag: String?, val ping: Long?, val side: String = "direct", val q: Modes.GameQ? = null, val group: String = "")
 
-/** یک خانواده‌ی پروتکل در پنل گیمینگ یا ضد فیلتر (KANKI MIX، Amnezia، Xray، …) با سرورهای خودش */
+/** یک خانواده‌ی پروتکل در پنل گیمینگ یا ضد فیلتر (Amnezia، Xray، …) با سرورهای خودش */
 data class GameFamilyUi(val key: String, val title: String, val sub: String, val servers: List<SheetServer>) {
     val best: Long? get() = servers.mapNotNull { it.ping }.filter { it > 0 }.minOrNull()
 }
@@ -802,9 +802,9 @@ private fun SetLabel(text: String) {
 }
 
 /**
- * پنل گیمینگ: نوار پروتکل‌ها (KANKI MIX، Amnezia، WireGuard؛ فقط آن‌هایی که در اشتراک هست)، فیلتر
+ * پنل گیمینگ: نوار پروتکل‌ها (Amnezia، WireGuard؛ فقط آن‌هایی که در اشتراک هست)، فیلتر
  * «همه / مستقیم / تانل» و کارت هر کانفیگ؛ لمس کارت = اتصال به همان. چرخ‌دنده: انتخاب بازی‌ها (در گیمینگ فقط همین‌ها
- * اینترنت دارند؛ فایروال همیشه روشن است) و تنظیمات KANKI MIX.
+ * اینترنت دارند؛ فایروال همیشه روشن است).
  */
 @Composable
 fun GameSheet(
@@ -814,8 +814,6 @@ fun GameSheet(
     current: String?,
     currentAuto: Boolean,
     busy: Boolean,
-    kmixDup: Boolean,
-    onKmixDup: (Boolean) -> Unit,
     gameCount: Int,
     onPickGames: () -> Unit,
     onFamilyShown: (String) -> Unit,
@@ -840,18 +838,15 @@ fun GameSheet(
                         fastest = { f -> FastestRow(currentAuto && Modes.familyOf(current?.substringAfter("|") ?: "") == f.key, familyColor(f.key), f.best, !busy) { onFastest(f.key) } },
                         onConnect = onConnect,
                     )
-                } else GameSettings(families, fam, kmixDup, onKmixDup, gameCount, onPickGames)
+                } else GameSettings(gameCount, onPickGames)
             }
         }
     }
 }
 
-/** نمای تنظیمات گیمینگ: «انتخاب بازی‌ها» بالا، بعد هر هسته‌ی گیمینگ با کپسول خودش و تنظیمات همان هسته زیرش */
+/** نمای تنظیمات گیمینگ: «انتخاب بازی‌ها» */
 @Composable
-private fun ColumnScope.GameSettings(families: List<GameFamilyUi>, fam: String, kmixDup: Boolean, onKmixDup: (Boolean) -> Unit, gameCount: Int, onPickGames: () -> Unit) {
-    // فقط هسته‌هایی که تنظیم دارند
-    val cores = listOf("kankimix").filter { k -> families.any { it.key == k && it.servers.isNotEmpty() } }
-    var core by remember { mutableStateOf(fam.takeIf { it in cores } ?: cores.firstOrNull() ?: "") }
+private fun ColumnScope.GameSettings(gameCount: Int, onPickGames: () -> Unit) {
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
         SettingLink(
             "انتخاب بازی‌ها",
@@ -859,32 +854,6 @@ private fun ColumnScope.GameSettings(families: List<GameFamilyUi>, fam: String, 
             else tr("لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید ۱۰ به بالا"),
             modeColor(KMode.GAME), onPickGames,
         )
-        if (cores.isNotEmpty()) {
-            SetLabel(tr("تنظیمات هسته‌های گیمینگ"))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
-                cores.forEach { k ->
-                    Box(Modifier.weight(1f)) {
-                        val sel = k == core
-                        Box(
-                            Modifier.fillMaxWidth().height(36.dp).goldGlass(CircleShape, selected = sel, tint = familyColor(k)).pressable(scale = .96f) { core = k },
-                            contentAlignment = Alignment.Center,
-                        ) { T(families.first { it.key == k }.title, size = 12.sp, color = if (sel) Color.White else K.Text, weight = FontWeight.Bold, maxLines = 1, ltr = true) }
-                    }
-                }
-            }
-            val c = familyColor(core)
-            androidx.compose.animation.Crossfade(core, animationSpec = tween(200), label = "core") { k ->
-                Column(Modifier.fillMaxWidth()) {
-                    when (k) {
-                        "kankimix" -> Column(Modifier.fillMaxWidth().padding(top = D.S3).goldGlass(RoundedCornerShape(D.RL), tint = c).padding(horizontal = D.S3, vertical = D.S2)) {
-                            T("KANKI MIX", size = 13.sp, color = c, weight = FontWeight.Black, ltr = true)
-                            Spacer(Modifier.height(D.S1))
-                            SwitchRow("حالت پایدار", "وای‌فای و دیتا با هم؛ بسته‌ی گم‌شده خودش جبران می‌شود، فقط به اندازه‌ی لازم", kmixDup, c, onChange = onKmixDup)
-                        }
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(D.S4))
     }
 }
@@ -948,7 +917,6 @@ fun FilterSheet(
 
 /** رنگ هر پروتکل (حلقه و هاله‌ی دکمه‌ی اتصال، کارت‌ها)؛ همه از تُن‌های همان تم، تا کنار هم یکدست بمانند */
 fun protoColor(p: String?): Color = when (p) {
-    "kankimix" -> ThemeState.current.mix
     "amneziawg", "amneziawg-direct" -> ThemeState.current.modeAnti
     "wireguard" -> ThemeState.current.modeDns
     "hysteria2" -> ThemeState.current.connected
@@ -957,22 +925,17 @@ fun protoColor(p: String?): Color = when (p) {
 }
 
 fun familyColor(f: String): Color = when (f) {
-    "kankimix" -> protoColor("kankimix")
     "hysteria2" -> protoColor("hysteria2")
     "amnezia" -> protoColor("amneziawg")
     "xray" -> protoColor("xray")
     else -> protoColor("wireguard")
 }
 
-/** آیکون خانواده‌ی پروتکل: KANKI MIX دسته‌ی بازی با جرقه، Hysteria2 صاعقه، Amnezia سپر، WireGuard موج */
+/** آیکون خانواده‌ی پروتکل: Hysteria2 صاعقه، Amnezia سپر، WireGuard موج */
 fun DrawScope.familyIcon(f: String, c: Color) {
     val w = size.width
     val st = Stroke(w * .09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (f) {
-        "kankimix" -> {
-            modeLogo(KMode.GAME, c)
-            drawCircle(c, w * .07f, Offset(w * .88f, w * .14f))
-        }
         "hysteria2" -> {
             // صاعقه: سرعت روی UDP
             val bolt = Path().apply {

@@ -61,8 +61,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 128
-        versionName = "1.50.0"
+        versionCode = 129
+        versionName = "1.51.0"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -122,8 +122,6 @@ android {
             keepDebugSymbols += "**/libhysteria.so"
             // libxray.so هم برنامه‌ی xray است
             keepDebugSymbols += "**/libxray.so"
-            // libkmix.so هم برنامه‌ی هسته‌ی KANKI MIX است
-            keepDebugSymbols += "**/libkmix.so"
             // libawg.so هم برنامه‌ی هسته‌ی WireGuard/AmneziaWG گیمینگ است
             keepDebugSymbols += "**/libawg.so"
         }

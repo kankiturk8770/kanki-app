@@ -83,12 +83,12 @@ class UpgradeTest {
     }
 
     @Test
-    fun smart_runs_xray_amnezia_hysteria2_wireguard_and_never_kanki_mix() {
-        val c = listOf("n1" to "wireguard", "n2" to "kankimix", "n3" to "hysteria2", "n4" to "amneziawg-direct", "n5" to "xray", "n6" to "amneziawg")
+    fun smart_runs_xray_amnezia_hysteria2_wireguard_and_nothing_else() {
+        val c = listOf("n1" to "wireguard", "n2" to "openvpn", "n3" to "hysteria2", "n4" to "amneziawg-direct", "n5" to "xray", "n6" to "amneziawg")
         val g = SmartStages.group(c) { it.second }
         assertEquals(listOf("xray", "amnezia", "hysteria2", "wireguard"), g.map { it.first })
         assertEquals(listOf("n4", "n6"), g[1].second.map { it.first })
-        assertTrue(g.none { st -> st.second.any { it.second == "kankimix" } })
+        assertTrue(g.none { st -> st.second.any { it.second == "openvpn" } })
     }
 
     @Test
@@ -106,7 +106,9 @@ class UpgradeTest {
         // the first good answer (≤ 300 ms) wins at once; what came before it stays behind it; the rest is cancelled
         assertEquals(listOf("fast" to 90L, "far" to 450L), res)
         assertTrue("no waiting for the slow probe", System.currentTimeMillis() - t0 < 600)
-        assertTrue(slowCancelled.get())
+        // the probes are detached (a stuck one never holds the answer): the slow one gets its cancel right after, long
+        // before its 900 ms would have ended
+        kotlinx.coroutines.withTimeout(300) { while (!slowCancelled.get()) kotlinx.coroutines.yield() }
         // only bad pings: every answer, fastest first, after the window
         assertEquals(listOf("b" to 400L, "a" to 500L), SmartStages.scan(listOf("a", "b")) { s -> if (s == "a") 500L else 400L })
         // nobody within the 1 s handshake window: nothing
@@ -154,8 +156,8 @@ class UpgradeTest {
         val dey = java.time.ZonedDateTime.of(2026, 12, 30, 18, 31, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals("1405/10/09 · 18:31", PanelTime.dateShown(dey))
         // برچسب پروتکل کنار برچسب راه: بی پسوند مستقیم / تانل
-        assertEquals(listOf("Amnezia", "Amnezia", "WireGuard", "Xray", "Hysteria2", "KANKI MIX"),
-            listOf("amneziawg", "amneziawg-direct", "wireguard", "xray", "hysteria2", "kankimix").map { protoLabel(it) })
+        assertEquals(listOf("Amnezia", "Amnezia", "WireGuard", "Xray", "Hysteria2"),
+            listOf("amneziawg", "amneziawg-direct", "wireguard", "xray", "hysteria2").map { protoLabel(it) })
         assertEquals("Trojan", protoLabel("Trojan (تانل)"))
         assertEquals("VLESS", protoLabel("VLESS · Direct"))
     }

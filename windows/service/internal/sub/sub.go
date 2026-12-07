@@ -699,7 +699,7 @@ func Parse(page, base string) (*Account, error) {
 			if extra != "" {
 				continue // the QR and URI buttons of the same config
 			}
-		case "kankimix", "hysteria2":
+		case "hysteria2":
 			// the page only has their QR button; the same address without /qr gives the link text
 			raw = strings.Replace(raw, "/"+proto+"/"+extra+"?", "/"+proto+"?", 1)
 		default:

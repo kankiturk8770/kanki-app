@@ -24,8 +24,9 @@ class SubParseTest {
         for (want in listOf(
             "de" to "amneziawg", "de@tunnel" to "amneziawg", "de@tunnel" to "wireguard",
             "de" to "hysteria2", "de@tunnel" to "hysteria2",
-            "local" to "kankimix", "de" to "kankimix", "de@tunnel" to "kankimix",
         )) assertTrue("missing $want in $got", want in got)
+        // the old page still lists KANKI MIX (retired in 1.51): none of its links is taken
+        assertTrue(a.configs.none { it.protocol == "kankimix" || "/kankimix" in it.url })
         // راه هر کانفیگ و AmneziaWG مستقیم/تانل
         assertEquals("tunnel", a.viaProto["de@tunnel"]?.get("wireguard"))
         assertEquals("direct", a.awg["de"]?.via)
@@ -65,12 +66,10 @@ class SubParseTest {
     }
 
     @Test
-    fun hysteria_and_kmix_links_point_at_the_text_not_the_qr() {
+    fun hysteria_links_point_at_the_text_not_the_qr() {
         val a = SubscriptionApi.parse(html, base)
         val hy = a.configs.filter { it.protocol == "hysteria2" }
         assertTrue(hy.isNotEmpty() && hy.all { "/hysteria2?" in it.url })
-        val km = a.configs.filter { it.protocol == "kankimix" }
-        assertTrue(km.isNotEmpty() && km.all { "/kankimix?" in it.url })
     }
 
     @Test
@@ -82,9 +81,6 @@ class SubParseTest {
         assertTrue("MTU = 1280" in applyMtu(wg, "1280"))
         // empty = the panel's
         assertEquals(wg, applyMtu(wg, ""))
-        // KANKI MIX is never touched
-        val km = "[Interface]\n[KankiMix]\nEndpoint = a:1\nURI = kanki://k@a:1\n"
-        assertEquals(km, applyMtu(km, "1280"))
     }
 
     @Test

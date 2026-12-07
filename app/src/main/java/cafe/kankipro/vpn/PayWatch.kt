@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicLong
  * «بررسی وضعیت پرداخت» را می‌زند ([manual]، با فاصله‌ی حداقل [debounceMs]). همه‌ی خواندن‌ها در یک حلقه‌اند، پس هیچ‌وقت
  * دو درخواست هم‌زمان نمی‌رود. فقط وضعیت‌های [finals] (پیش‌فرض «paid» و «expired») حلقه را تمام می‌کنند ([onFinal]).
  * fetch: وضعیت (null = خطای شبکه یا این دور خوانده نشد، دور بعد دوباره)؛ woken = این خواندن را بازگشت یا دکمه خواست.
- * همان برای خرید تومانی از ربات (۱.۵۰) با «rejected» هم در [finals].
+ * همان برای خرید تومانی از ربات (۱.۵۰) با «rejected» هم در [finals]. [onTimeout]: the watch reached [lifetimeMs] with no final
+ * status (never after cancel()): the waiting order and its UI are cleared there.
  */
 class PayWatch(
     scope: CoroutineScope,
@@ -24,6 +25,7 @@ class PayWatch(
     private val debounceMs: Long = 2000,
     private val clock: () -> Long = System::currentTimeMillis,
     private val finals: Set<String> = setOf("paid", "expired"),
+    private val onTimeout: (suspend () -> Unit)? = null,
 ) {
     private val wakes = Channel<Unit>(Channel.CONFLATED)
     private val lastManual = AtomicLong(Long.MIN_VALUE / 2)
@@ -38,6 +40,7 @@ class PayWatch(
                 return@launch
             }
         }
+        if (isActive) onTimeout?.invoke()
     }
 
     /** بازگشت به برنامه: همین حالا یک بار بخوان (بی صبر برای دور بعد) */

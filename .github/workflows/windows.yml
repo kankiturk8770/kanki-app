@@ -4,7 +4,6 @@ on:
     branches: ["**"]
     paths:
       - "windows/**"
-      - "kmix-core/**"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 
@@ -107,8 +106,8 @@ jobs:
           if ($env:KANKI_PANEL_HOSTS -and -not $hosts) { throw "KANKI_PANEL_HOSTS is set but has no usable entry" }
           Write-Output "panel hosts in this build: $((($hosts -split ',') | Where-Object { $_ }).Count)"
           go install mvdan.cc/garble@${{ env.GARBLE_VERSION }}
-          # فقط کد خود ما مبهم می‌شود: gVisor (tun2socks، KANKI MIX) با reflect ساختارهایش را می‌خواند و با garble کامل
-          # سرویس موقع اتصال Hysteria2/VLESS/KANKI MIX می‌خوابید (panic در tcpip.Stats.FillIn؛ تست زنده‌ی 2026-11-20)
+          # فقط کد خود ما مبهم می‌شود: gVisor (tun2socks) با reflect ساختارهایش را می‌خواند و با garble کامل
+          # سرویس موقع اتصال Hysteria2/VLESS می‌خوابید (panic در tcpip.Stats.FillIn؛ تست زنده‌ی 2026-11-20)
           $env:GOGARBLE = "kankivpn"
           garble -literals -tiny build -tags tcp -trimpath -ldflags "-X main.Version=${{ env.VERSION }} -X kankivpn/internal/sub.PanelHosts=$hosts" -o ..\..\dist\kanki-svc.exe .\cmd\kanki-svc
           ..\..\dist\kanki-svc.exe version

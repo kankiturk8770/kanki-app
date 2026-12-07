@@ -1,7 +1,7 @@
-// Package cores reads the links of the non-WireGuard protocols (KANKI MIX,
-// VLESS, Hysteria2) the way the Android app does (Kmix.kt,
-// Xray.kt, Hysteria.kt), builds the configs of the Xray and Hysteria programs,
-// and measures each protocol's real ping (WgHello.kt, KmixHello.kt, Probe.kt).
+// Package cores reads the links of the non-WireGuard protocols (VLESS,
+// Hysteria2) the way the Android app does (Xray.kt, Hysteria.kt), builds the
+// configs of the Xray and Hysteria programs, and measures each protocol's real
+// ping (WgHello.kt, Probe.kt).
 package cores
 
 import (
@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net"
 	"net/url"
 	"strconv"
@@ -21,70 +20,9 @@ import (
 const (
 	WireGuard = "wireguard"
 	AmneziaWG = "amneziawg"
-	KankiMix  = "kankimix"
 	VLESS     = "vless"
 	Hysteria2 = "hysteria2"
 )
-
-// Kmix is a kanki:// link: kanki://KEY@host:port?fec=10-3&ports=4000-4100&gaming=1#name
-type Kmix struct {
-	Key              string
-	Host             string
-	Port             int
-	PortLo, PortHi   int // 0 = one port only
-	FecData, FecPrty int
-	Gaming           bool
-}
-
-// ParseKmix finds the kanki:// link in text (the panel sends the bare link).
-func ParseKmix(text string) (*Kmix, error) {
-	i := strings.Index(text, "kanki://")
-	if i < 0 {
-		return nil, errors.New("kanki mix: no link")
-	}
-	raw := strings.Fields(text[i:])[0]
-	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return nil, errors.New("kanki mix: bad link")
-	}
-	key := strings.ToLower(u.User.Username())
-	if b, err := hex.DecodeString(key); err != nil || len(b) != 32 {
-		return nil, errors.New("kanki mix: bad key")
-	}
-	port, _ := strconv.Atoi(u.Port())
-	if u.Hostname() == "" || port < 1 || port > 65535 {
-		return nil, errors.New("kanki mix: no server address")
-	}
-	k := &Kmix{Key: key, Host: u.Hostname(), Port: port, FecData: 10, FecPrty: 3, Gaming: u.Query().Get("gaming") == "1"}
-	if f := strings.Split(u.Query().Get("fec"), "-"); len(f) == 2 {
-		if d, err := strconv.Atoi(f[0]); err == nil && d >= 1 && d <= 64 {
-			k.FecData = d
-		}
-		if p, err := strconv.Atoi(f[1]); err == nil && p >= 0 && p <= 64 {
-			k.FecPrty = p
-		}
-	}
-	if r := strings.Split(u.Query().Get("ports"), "-"); len(r) == 2 {
-		lo, e1 := strconv.Atoi(r[0])
-		hi, e2 := strconv.Atoi(r[1])
-		if e1 == nil && e2 == nil && lo >= 1 && hi >= lo && hi <= 65535 && hi-lo < 1000 {
-			k.PortLo, k.PortHi = lo, hi
-		}
-	}
-	return k, nil
-}
-
-// PickPort: one of the range or the main port, like the app (spreads users over ports).
-func (k *Kmix) PickPort() int {
-	if k.PortLo == 0 {
-		return k.Port
-	}
-	n := k.PortHi - k.PortLo + 2
-	if p := k.PortLo + rand.IntN(n); p <= k.PortHi {
-		return p
-	}
-	return k.Port
-}
 
 // Hy2 is a hysteria2:// link.
 type Hy2 struct {

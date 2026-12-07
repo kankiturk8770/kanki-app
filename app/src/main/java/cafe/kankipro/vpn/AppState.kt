@@ -21,7 +21,7 @@ import java.net.URL
 
 const val BOT_URL = "https://t.me/kankivpn_bot"
 const val SUPPORT_URL = "https://t.me/KANKI_VPN_ADMIN"
-/** پسوند شناسه‌ی کانفیگ دوم KANKI MIX (از راه تانل) در اشتراک؛ همان TUNNEL_SUFFIX پنل */
+/** پسوند شناسه‌ی کانفیگ دوم (از راه تانل) در اشتراک؛ همان TUNNEL_SUFFIX پنل */
 const val TUNNEL_TWIN = "@tunnel"
 
 /** ۱.۴۵: سنجش سرورها پله‌پله (برگه‌های حالت و «دوباره» سرورها) */
@@ -67,8 +67,16 @@ class AppState private constructor(context: Context) {
         android.util.Log.w("Kanki", "background task failed: ${e.javaClass.simpleName}")
         recoverAfterFailure()
     }
-    var vstate by mutableStateOf(if (VpnEngine.isUp(ctx)) VState.ON else VState.OFF)
-    var proto by mutableStateOf(prefs.getString("proto", "amneziawg") ?: "amneziawg")
+    private var vstateNow by mutableStateOf(if (VpnEngine.isUp(ctx)) VState.ON else VState.OFF)
+    /** every settled change (on / off) also refreshes the Quick Settings tile */
+    var vstate: VState
+        get() = vstateNow
+        set(v) {
+            if (vstateNow == v) return
+            vstateNow = v
+            if (v == VState.ON || v == VState.OFF) KankiTileService.requestRefresh(ctx)
+        }
+    var proto by mutableStateOf(retiredProto(prefs.getString("proto", "amneziawg")))
     var node by mutableStateOf(prefs.getString("node", null))
     var dns by mutableStateOf(prefs.getString("dns", "") ?: "")
     var autoConnect by mutableStateOf(prefs.getBoolean("auto", false))
@@ -118,17 +126,8 @@ class AppState private constructor(context: Context) {
     val dnsNoticeText: String get() = if (account?.dnsUnavailable == true) "DNS کانکی الان در دسترس نیست" else "اشتراک شما DNS ندارد"
     private fun noteNoDns() { dnsNoticeAt = System.currentTimeMillis() }
 
-    /** KANKI MIX: هر بسته‌ی بازی دو بار فرستاده شود (ضد پکت‌لاس)؛ وسط اتصال هم عوض می‌شود */
-    var kmixDup by mutableStateOf(prefs.getBoolean("kmixDup", true))
-        private set
-    fun changeKmixDup(v: Boolean) {
-        kmixDup = v
-        prefs.edit().putBoolean("kmixDup", v).apply()
-        if (HyEngine.kmix) KmixCore.setGaming(v)
-    }
-
     /*
-     * گیمینگ (۱.۴۰): با هر پروتکلی (KANKI MIX، AmneziaWG، WireGuard) فقط بازی‌های یک فهرست («بازی‌ها»)، سرویس‌های
+     * گیمینگ (۱.۴۰): با هر پروتکلی (AmneziaWG، WireGuard) فقط بازی‌های یک فهرست («بازی‌ها»)، سرویس‌های
      * گوگل و DNS اینترنت دارند و بقیه‌ی برنامه‌ها تا قطع VPN نه (AppGate، اندروید ۱۰ به بالا). تنظیم جدا برای هر پروتکل نیست.
      */
     /** بار اول (هنوز چیزی انتخاب نشده): بازی‌های نصب‌شده‌ی گوشی، خودکار */
@@ -163,8 +162,8 @@ class AppState private constructor(context: Context) {
     // گیمینگ: پروتکل و کشوری که کاربر انتخاب کرده (قفل)، یا «انتخاب خودکار» کم‌پینگ‌ترین پروتکل
     var gameAuto by mutableStateOf(prefs.getBoolean("gameAuto", true))
         private set
-    // Hysteria2 از ۱.۳۹ در گیمینگ نیست (فقط ضد فیلتر)؛ انتخاب قدیمی به KANKI MIX برمی‌گردد
-    var gameProto by mutableStateOf((prefs.getString("gameProto", "amneziawg") ?: "amneziawg").let { if (it == "hysteria2") "kankimix" else it })
+    // Hysteria2 از ۱.۳۹ در گیمینگ نیست (فقط ضد فیلتر)؛ KANKI MIX از ۱.۵۱ دیگر نیست: هر دو به AmneziaWG برمی‌گردند
+    var gameProto by mutableStateOf(retiredProto(prefs.getString("gameProto", "amneziawg"), gaming = true))
         private set
     var gameNode by mutableStateOf(prefs.getString("gameNode", null))
         private set
@@ -243,8 +242,8 @@ class AppState private constructor(context: Context) {
         if (gameSheet || filterSheet) return
         if (!TapGate.pass(lastTap, android.os.SystemClock.elapsedRealtime())) return
         if (vstate == VState.DISCONNECTING) return
-        // وسط سنجش «هوشمند»: لمس یعنی لغو
-        if (smartBusy && vstate == VState.OFF) { wantTry = false; smartStatus = "لغو شد"; return }
+        // وسط سنجش «هوشمند»: لمس یعنی لغو کامل (تلاش در جریان، موتور و هر تونل نیمه‌بالا)، نه فقط یک پرچم
+        if (smartBusy) { smartStatus = "لغو شد"; userDisconnect(); return }
         when (vstate) {
             VState.ON, VState.CONNECTING -> userDisconnect()
             VState.DISCONNECTING -> {}
@@ -266,7 +265,7 @@ class AppState private constructor(context: Context) {
      *   DNS      انتخاب می‌شود؛ اگر VPN دیگری وصل است، به DNS سوییچ می‌کند
      */
     /**
-     * ۱.۴۵.۱ (سه پلن): حالتی که اشتراک واقعاً پروتکلی برایش دارد. gaming: KANKI MIX، AmneziaWG، WireGuard و DNS؛
+     * ۱.۴۵.۱ (سه پلن): حالتی که اشتراک واقعاً پروتکلی برایش دارد. gaming: AmneziaWG، WireGuard و DNS؛
      * v2ray: Xray و Hysteria2 (ضد فیلتر)؛ vip همه. پنل خالی هرگز باز نمی‌شود.
      */
     fun modeAvailable(m: KMode): Boolean {
@@ -316,7 +315,7 @@ class AppState private constructor(context: Context) {
 
     /**
      * همه‌ی اتصال‌ها (دستی، هوشمند، اتصال دوباره‌ی خودکار) از همین‌جا می‌گذرند تا همیشه فقط یکی در جریان باشد.
-     * تلاش قبلی (مثلاً KANKI MIX که تا ~۲۰ ثانیه منتظر سرور می‌ماند) اول قطع می‌شود و تا کاملاً تمام نشود
+     * تلاش قبلی (مثلاً Hysteria2 که تا ~۲۵ ثانیه منتظر سرور می‌ماند) اول قطع می‌شود و تا کاملاً تمام نشود
      * تلاش تازه شروع نمی‌شود؛ وگرنه شکست دیرهنگام آن، تونل تازه را می‌بست و خطایش را نشان می‌داد.
      * block شماره‌ی همین تلاش را می‌گیرد؛ stale(my) یعنی تلاش تازه‌تری (یا قطع کاربر) آمده.
      */
@@ -326,7 +325,8 @@ class AppState private constructor(context: Context) {
         connectJob = bg.launch {
             if (prev != null && prev.isActive) {
                 wantTry = false
-                withContext(Dispatchers.IO) { VpnEngine.down(ctx) }
+                // the attempt before may hold the engine's lock while its core starts: it is cancelled without the lock first
+                withContext(Dispatchers.IO) { VpnEngine.cancelPending(ctx); VpnEngine.down(ctx) }
                 prev.cancel()
             }
             connectLock.withLock {
@@ -344,18 +344,21 @@ class AppState private constructor(context: Context) {
      * موتور همان لحظه پایین می‌آید، تلاش قبلی لغو و تا پایان finally‌اش صبر می‌شود، بعد قطع کامل زیر همان قفل و در
      * NonCancellable (تونل، موتور و نوتیفیکیشن نیمه‌کاره هیچ‌وقت جا نمی‌مانند).
      */
-    fun userDisconnect() {
+    fun userDisconnect(): kotlinx.coroutines.Job {
         val prev = connectJob
         val my = ++attempt
         wantTry = false
         if (vstate != VState.OFF) vstate = VState.DISCONNECTING
-        connectJob = bg.launch {
+        val job = bg.launch {
             withContext(kotlinx.coroutines.NonCancellable) {
+                withContext(Dispatchers.IO) { VpnEngine.cancelPending(ctx) }
                 VpnEngine.down(ctx)
                 prev?.cancelAndJoin()
                 connectLock.withLock { if (my == attempt || vstate != VState.OFF) disconnect() }
             }
         }
+        connectJob = job
+        return job
     }
 
     /** پس از خطای پیش‌بینی‌نشده‌ی یک کار پس‌زمینه: تونل نیمه‌بالا آزاد و دکمه به حالت عادی */
@@ -411,8 +414,8 @@ class AppState private constructor(context: Context) {
     private fun nodeName(n: String) = placeName(n)
 
     // ---------------- کانفیگ‌های دوم (از راه تانل ایران)
-    // پنل ۳.۷ به بعد برای هر سرور یک کانفیگ دوم KANKI MIX از راه تانل ایران هم می‌دهد، و پنل ۳.۹.۴ به بعد
-    // (وقتی ادمین تیک «این سرور تانل دارد» را بزند) از همه‌ی پروتکل‌ها: وایرگارد، امنزیا، هیستریا و KANKI MIX.
+    // پنل ۳.۹.۴ به بعد (وقتی ادمین تیک «این سرور تانل دارد» را بزند) برای هر سرور کانفیگ دوم از راه تانل ایران هم می‌دهد:
+    // وایرگارد، امنزیا و هیستریا.
     // همه به شکل یک سرور جدا با شناسه‌ی «<شناسه‌ی سرور>@tunnel». کشور و شهرش همان سرور اصلی است؛ فقط برچسبش فرق دارد.
     /** شناسه‌ی سرور اصلیِ کانفیگ تانل (برای بقیه همان شناسه) */
     /** سرور یک کانفیگ: «n2@tunnel» و ورودی‌های دیگر تانل «n2~3@tunnel» (پنل ۳.۶۷) هر دو مال «n2»‌اند */
@@ -510,7 +513,7 @@ class AppState private constructor(context: Context) {
         return res.toMap()
     }
 
-    /** کانفیگ‌های یک خانواده‌ی گیم (KANKI MIX، Amnezia، WireGuard) روی همه‌ی سرورها */
+    /** کانفیگ‌های یک خانواده‌ی گیم (Amnezia، WireGuard) روی همه‌ی سرورها */
     fun gameConfigs(family: String): List<Pair<String, String>> {
         val a = account ?: return emptyList()
         val protos = Modes.familyProtos(family)
@@ -518,7 +521,7 @@ class AppState private constructor(context: Context) {
     }
 
     /**
-     * گیمینگ: خانواده‌ی پروتکل (KANKI MIX، Amnezia، WireGuard) با سرور انتخابی (قفل؛ هیچ‌وقت بی‌صدا عوض
+     * گیمینگ: خانواده‌ی پروتکل (Amnezia، WireGuard) با سرور انتخابی (قفل؛ هیچ‌وقت بی‌صدا عوض
      * نمی‌شود)، یا «سریع‌ترین سرور» همان خانواده (کم‌پینگ‌ترین؛ اگر وصل نشد، بعدی؛ حداکثر سه تلاش).
      * پروتکلی که از تب سرورها انتخاب شده (مثلاً Hysteria2) هم مستقیم همان وصل می‌شود.
      */
@@ -526,9 +529,9 @@ class AppState private constructor(context: Context) {
         netName = Modes.networkName(ctx)
         val fam = Modes.familyOf(gameProto)
         val list = if (gameAuto) {
-            val all = gameConfigs(fam ?: "kankimix")
+            val all = gameConfigs(fam ?: "amnezia")
             if (all.isEmpty()) {
-                error = trf("%s در اشتراک شما نیست. از «گیمینگ» پروتکل دیگری انتخاب کنید.", familyTitle(fam ?: "kankimix"))
+                error = trf("%s در اشتراک شما نیست. از «گیمینگ» پروتکل دیگری انتخاب کنید.", familyTitle(fam ?: "amnezia"))
                 return
             }
             // «بهترین سرور برای بازی»: هر دو راه (تانل و مستقیم) با هم سنجیده می‌شوند؛ کاربر راه خاص را از فهرست خودش برمی‌دارد
@@ -569,12 +572,26 @@ class AppState private constructor(context: Context) {
     }
 
     /**
-     * امتیاز گیمینگ هر کانفیگ (Modes.gameScore) برای همه‌ی پروتکل‌های گیمینگ: AmneziaWG/WireGuard (۸ دست‌دادن)،
-     * KANKI MIX (۱۲ پینگ هسته)، Hysteria2 (۴ پینگ هسته). کانفیگی که سنجیده نشد با همان پینگ.
+     * امتیاز گیمینگ هر کانفیگ (Modes.gameScore) برای همه‌ی پروتکل‌های گیمینگ: AmneziaWG/WireGuard (۲۰ دست‌دادن)،
+     * Hysteria2 (۴ پینگ هسته). کانفیگی که سنجیده نشد با همان پینگ. The series run on IO; gameQ (UI state) is written on Main.
      */
-    private suspend fun gameScores(list: List<Pair<String, String>>): Map<Pair<String, String>, Double?> = withContext(Dispatchers.IO) {
+    private suspend fun gameScores(list: List<Pair<String, String>>): Map<Pair<String, String>, Double?> {
+        // UI state read here, on Main: the account, the live key and whether a connection is on
+        val configs = account?.configs.orEmpty()
+        val live = activeKey
+        val liveOn = vstate != VState.OFF
+        val quality = HashMap<String, Modes.GameQ>()
+        val res = withContext(Dispatchers.IO) { measureGames(list, configs, live, liveOn, quality) }
+        gameQ.putAll(quality)
+        return res
+    }
+
+    private suspend fun measureGames(
+        list: List<Pair<String, String>>, configs: List<ConfigLink>, live: String?, liveOn: Boolean,
+        quality: MutableMap<String, Modes.GameQ>,
+    ): Map<Pair<String, String>, Double?> {
         val net = Probe.underlying(ctx)
-        kotlinx.coroutines.coroutineScope {
+        return kotlinx.coroutines.coroutineScope {
             // ۱.۴۲: کانفیگ‌های یک کلید (مستقیم و تانل همان سرور) پشت هم سنجیده می‌شوند، نه هم‌زمان: دست‌دادن‌های هم‌زمان یک کلید از دو
             // راه، سرور WireGuard را به «تکرار» و «سیل» می‌انداخت (جواب نمی‌داد یا دیر می‌داد) و پایداری و پینگ غلط درمی‌آمد
             // ۱.۴۵: پله‌پله، هر ۲۰۰ میلی‌ثانیه یک گروه و حداکثر ۳ گروه با هم
@@ -582,21 +599,19 @@ class AppState private constructor(context: Context) {
             list.groupBy { peerOf(it.first, it.second) }.values.toList().mapIndexed { gi, group ->
                 async { kotlinx.coroutines.delay(gi * PING_GAP_MS); gate.acquire(); try { group.map { c ->
                     c to runCatching {
-                        val l = account?.configs?.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return@runCatching null
+                        val l = configs.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return@runCatching null
                         // کانفیگی که همین الان وصل است دوباره دست نمی‌دهد (سرور اتصال زنده را به سوکت آزمایش می‌برد)
-                        val live = activeKey
-                        val mine = live != null && vstate != VState.OFF && peerOf(c.first, c.second) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
+                        val mine = live != null && liveOn && peerOf(c.first, c.second) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
                         val series = if (mine) null else when (c.second) {
                             // ۲۰ بسته: یک بسته‌ی گم‌شده ۵٪ است، نه ۱۳٪ (با ۸ بسته یک بسته‌ی شانسی «ضعیف» نشان می‌داد)
                             "amneziawg", "amneziawg-direct", "wireguard" -> Probe.wgSeries(net, fetchConfig(l), 20, 60)
-                            "kankimix" -> Probe.kmixSeries(net, fetchConfig(l), 20, 40)
                             // Hysteria2: هر پینگ یک دست‌دادن کامل خود هسته است (سنگین‌تر)، پس چهار بار پشت هم
                             "hysteria2" -> fetchConfig(l).let { t -> List(4) { Probe.hysteria(ctx, net, t) } }
                             else -> null
                         }
                         val q = series?.let { Modes.gameQ(it) }
                         if (series != null) gameSeries["${c.first}/${c.second}"] = series
-                        if (q != null) gameQ["${c.first}/${c.second}"] = q
+                        if (q != null) synchronized(quality) { quality["${c.first}/${c.second}"] = q }
                         q?.score ?: pings["${c.first}/${c.second}"]?.takeIf { it > 0 }?.toDouble()
                     }.getOrNull()
                 } } finally { gate.release() } }
@@ -627,7 +642,7 @@ class AppState private constructor(context: Context) {
         }
     }
 
-    fun familyTitle(f: String) = when (f) { "kankimix" -> "KANKI MIX"; "hysteria2" -> "Hysteria2"; "amnezia" -> "Amnezia"; else -> "WireGuard" }
+    fun familyTitle(f: String) = when (f) { "hysteria2" -> "Hysteria2"; "amnezia" -> "Amnezia"; else -> "WireGuard" }
 
     /**
      * ضد فیلتر. خودکار با «اولویت Xray» (پیش‌فرض): فقط اینباندهای Xray، کمترین پینگ اول؛ بدون آن تیک:
@@ -688,9 +703,9 @@ class AppState private constructor(context: Context) {
             p == "xray" -> { setFilter(false, id, null); pickMode(KMode.FILTER) }
             // در حالت ضد فیلتر، AmneziaWG (مستقیم/تانل) هم انتخاب دستی همین حالت است
             mode == KMode.FILTER && p in FILTER_PICK -> setFilter(false, p, id)
-            // Hysteria2 فقط در ضد فیلتر است (گیمینگ: KANKI MIX، WireGuard، AmneziaWG)
+            // Hysteria2 فقط در ضد فیلتر است (گیمینگ: WireGuard، AmneziaWG)
             p == "hysteria2" -> { setFilter(false, p, id); pickMode(KMode.FILTER) }
-            // KANKI MIX فقط گیمینگ است؛ WireGuard و AmneziaWG بیرون از ضد فیلتر هم انتخاب دستی گیمینگ‌اند
+            // WireGuard و AmneziaWG بیرون از ضد فیلتر انتخاب دستی گیمینگ‌اند
             else -> { setGame(false, p, id); pickMode(KMode.GAME) }
         }
     }
@@ -767,6 +782,8 @@ class AppState private constructor(context: Context) {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
             vstate = VState.OFF
             dnsActive = null
+            // the cancellation goes on up (the caller's chain stops here); only real failures are reported
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // پیشنهاد وصل شدن به VPN داده نمی‌شود؛ فقط پشتیبانی
             if (wantTry) {
                 error = "DNS وصل نشد؛ مشکلی پیش آمده، با پشتیبانی تماس بگیرید"
@@ -775,7 +792,7 @@ class AppState private constructor(context: Context) {
         }
     }
 
-    private var lastNet: android.net.Network? = null
+    @Volatile private var lastNet: android.net.Network? = null
 
     /** true یعنی کاربر خودش وصل کرده و باید وصل بماند (برای بازاتصال خودکار) */
     private var wantOn = false
@@ -828,11 +845,9 @@ class AppState private constructor(context: Context) {
     var smartCurrent by mutableStateOf<String?>(null)
 
     /** پینگ و جیتر همه‌ی کانفیگ‌ها را می‌سنجد؛ نتیجه به ترتیب کیفیت */
-    /** پروتکل‌های فقط گیمینگ: نه در هوشمند، نه در ضد فیلتر خودکار */
-    private val GAME_ONLY = setOf("kankimix")
     /** پروتکل‌هایی که پاپ‌آپ ضد فیلتر با سرور مشخص وصل می‌کند (Xray جدا، با شناسه‌ی اینباندش) */
     private val FILTER_PICK = setOf("amneziawg-direct", "amneziawg", "wireguard", "hysteria2")
-    /** ۱.۴۱: هوشمند فقط پروتکل‌های ضد فیلتر را می‌سنجد و وصل می‌کند؛ هیچ‌وقت سرورها و پروتکل‌های گیمینگ (KANKI MIX) */
+    /** ۱.۴۱: هوشمند فقط پروتکل‌های ضد فیلتر را می‌سنجد و وصل می‌کند */
     private val SMART_PROTOS = setOf("xray", "amneziawg-direct", "amneziawg", "wireguard", "hysteria2")
 
     /**
@@ -871,7 +886,7 @@ class AppState private constructor(context: Context) {
     /**
      * «هوشمند» در چهار مرحله (SmartStages): Xray (ضد فیلتر)، Amnezia، Hysteria2، WireGuard. در هر مرحله همه‌ی کاندیداها
      * هم‌زمان (حداکثر ۱ ثانیه) سنجیده می‌شوند؛ اولین با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود و بقیه لغو. وصل یعنی جواب واقعی
-     * از داخل تونل در ۶ ثانیه؛ وگرنه کاندیدای خوب بعدی همان مرحله، بعد مرحله‌ی بعد. KANKI MIX هرگز.
+     * از داخل تونل در ۶ ثانیه؛ وگرنه کاندیدای خوب بعدی همان مرحله، بعد مرحله‌ی بعد.
      */
     private suspend fun runSmart() {
         pickMode(KMode.SMART)
@@ -884,7 +899,7 @@ class AppState private constructor(context: Context) {
             val a = account ?: return
             val cands = a.configs.map { it.node }.distinct().flatMap { n ->
                 (available(n, "tunnel") + available(n, "direct")).distinct()
-                    .filter { p -> p in SMART_PROTOS && p !in GAME_ONLY && infos["$n/$p"]?.host?.let { it != "—" } == true }
+                    .filter { p -> p in SMART_PROTOS && infos["$n/$p"]?.host?.let { it != "—" } == true }
                     .map { p -> n to p }
             }
             val stages = SmartStages.group(cands) { it.second }
@@ -904,8 +919,9 @@ class AppState private constructor(context: Context) {
                 selectProto(c.second)
                 connect(quiet = true, chained = true, handshakeMs = SMART_HANDSHAKE_MS)
                 if (vstate == VState.ON) { smartStatus = trf("وصل شد: %s", title); return true }
+                // cancelled (the user's tap, or a newer attempt): the chain ends here, and wantTry is never turned back on
+                if (!wantTry || !currentCoroutineContext().isActive) return false
                 vstate = VState.CONNECTING
-                wantTry = true
                 return false
             }
             // به ترتیب Xray، Amnezia، Hysteria2، WireGuard: اولین سرور با پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود؛ اگر مرحله‌ای
@@ -950,7 +966,8 @@ class AppState private constructor(context: Context) {
             while (VpnEngine.isUp(ctx)) {
                 val s = VpnEngine.stats(ctx)
                 var rx = 0L; var tx = 0L
-                if (s != null) { last?.let { rx = (s.first - it.first).coerceAtLeast(0); tx = (s.second - it.second).coerceAtLeast(0) }; last = s }
+                // bytes in the last 2 s, shown per second
+                if (s != null) { last?.let { rx = (s.first - it.first).coerceAtLeast(0) / 2; tx = (s.second - it.second).coerceAtLeast(0) / 2 }; last = s }
                 val sec = ((System.currentTimeMillis() - VpnEngine.connectedAt) / 1000).coerceAtLeast(0)
                 val time = String.format(java.util.Locale.US, "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
                 if (screenOn()) KankiNotif.show(ctx, LastConfig.title(ctx), "↓ ${formatBytes(rx)}/s   ↑ ${formatBytes(tx)}/s   ·   $time")
@@ -965,7 +982,7 @@ class AppState private constructor(context: Context) {
         bg.launch {
             while (true) {
                 kotlinx.coroutines.delay(2000)
-                if (realTesting || vstate == VState.CONNECTING) continue
+                if (vstate == VState.CONNECTING) continue
                 val up = VpnEngine.isUp(ctx)
                 if (vstate == VState.ON && !up) {
                     vstate = VState.OFF; ping = null; KankiNotif.hide(ctx)
@@ -999,8 +1016,6 @@ class AppState private constructor(context: Context) {
                     val prev = lastNet
                     lastNet = network
                     if (prev == null || prev == network) return
-                    // KANKI MIX سوکت‌هایش را فوراً روی شبکه‌ی تازه می‌سازد؛ بازی قطع نمی‌شود
-                    if (HyEngine.kmix) KmixCore.reconnect()
                     bg.launch {
                         kotlinx.coroutines.delay(2500)
                         if (vstate != VState.ON) return@launch
@@ -1064,7 +1079,7 @@ class AppState private constructor(context: Context) {
             var fails = 0
             while (true) {
                 kotlinx.coroutines.delay(30_000)
-                if (vstate != VState.ON || realTesting || !wantOn || !screenOn()) { fails = 0; continue }
+                if (vstate != VState.ON || !wantOn || !screenOn()) { fails = 0; continue }
                 val ok = withContext(Dispatchers.IO) { RealPing.alive() }
                 if (ok) { fails = 0; autoRetries = 0; continue }
                 // اگر اصلاً شبکه‌ای زیر تونل نیست (قطعی گوشی)، بازاتصال بی‌فایده است
@@ -1098,7 +1113,7 @@ class AppState private constructor(context: Context) {
             while (true) {
                 val left = syncIntervalMs - (System.currentTimeMillis() - prefs.getLong("last_sync", 0L))
                 kotlinx.coroutines.delay(left.coerceIn(60_000L, syncIntervalMs))
-                if (!loggedIn || loading || vstate == VState.CONNECTING || realTesting) continue
+                if (!loggedIn || loading || vstate == VState.CONNECTING) continue
                 if (System.currentTimeMillis() - prefs.getLong("last_sync", 0L) < syncIntervalMs) continue
                 silentSync()
                 if (System.currentTimeMillis() - prefs.getLong("last_sync", 0L) >= syncIntervalMs) kotlinx.coroutines.delay(10 * 60_000L)
@@ -1199,7 +1214,6 @@ class AppState private constructor(context: Context) {
     /** پنل اطلاعات حساب */
     /** درخواست مجوز VPN (توسط MainActivity تنظیم می‌شود) */
     var requestVpn: ((() -> Unit) -> Unit)? = null
-    private var realTesting = false
 
     /** مکان کاربر (از IP واقعی، قبل از اتصال) و مکان سرورها */
     var userGeo by mutableStateOf(
@@ -1263,19 +1277,14 @@ class AppState private constructor(context: Context) {
         val txt = if (!forceNet && cached != null) cached else
             runCatching {
                 SubscriptionApi.fetchAny(url).let {
-                    when (l.protocol) { "hysteria2" -> HyUri.wrap(it); "kankimix" -> KmixUri.wrap(it); else -> it }
+                    when (l.protocol) { "hysteria2" -> HyUri.wrap(it); else -> it }
                 }
             }
-                // هر کانفیگ سالمی ذخیره می‌شود (نه فقط WireGuard): KANKI MIX و Hysteria2 هم وقتی پنل در دسترس نیست از حافظه می‌آیند
+                // هر کانفیگ سالمی ذخیره می‌شود (نه فقط WireGuard): Hysteria2 هم وقتی پنل در دسترس نیست از حافظه می‌آید
                 .onSuccess { t -> if (validCfg(l.protocol, t)) prefs.edit().putString(cacheKey, t).apply() }
                 .getOrElse { e -> cached ?: throw e }
         if (host.isBlank()) return txt
-        return txt.lines().joinToString("\n") { line ->
-            if (line.trim().startsWith("Endpoint", ignoreCase = true) && line.contains("=")) {
-                val port = line.substringAfterLast(":").trim()
-                "Endpoint = $host:$port"
-            } else line
-        }
+        return directEndpoint(txt, host)
     }
 
     /**
@@ -1317,7 +1326,6 @@ class AppState private constructor(context: Context) {
     fun available(nodeId: String? = node, r: String = route): List<String> = if (r == "direct") buildList {
         if (hasCfg(nodeId, "amneziawg-direct")) add("amneziawg-direct")
     } else buildList {
-        if (hasCfg(nodeId, "kankimix")) add("kankimix")
         if (hasCfg(nodeId, "amneziawg")) add("amneziawg")
         if (hasCfg(nodeId, "wireguard")) add("wireguard")
         if (hasCfg(nodeId, "hysteria2")) add("hysteria2")
@@ -1429,7 +1437,7 @@ class AppState private constructor(context: Context) {
         val iso = isoOfNode(id) ?: return null
         val city = exitCityName(iso, cityOf(id)) ?: return null
         val a = account ?: return city
-        // کانفیگ تانل KANKI MIX همان سرور است (همان IP خروجی): یک سرور شمرده می‌شود
+        // کانفیگ تانل همان سرور است (همان IP خروجی): یک سرور شمرده می‌شود
         fun who(n: String) = a.exits[n]?.ip?.takeIf { it.isNotBlank() } ?: a.exits[parentOf(n)]?.ip?.takeIf { it.isNotBlank() } ?: parentOf(n)
         val same = a.configs.map { it.node }.distinct()
             .filter { isoOfNode(it) == iso && exitCityName(iso, cityOf(it)) == city }
@@ -1572,14 +1580,13 @@ class AppState private constructor(context: Context) {
     /** متن کانفیگ برای این پروتکل سالم است (نیمه‌کاره یا صفحه‌ی خطای یک واسطه نیست) */
     private fun validCfg(protocol: String, txt: String): Boolean = when {
         protocol == "hysteria2" -> txt.contains("hysteria2://")
-        protocol == "kankimix" -> KmixUri.isKmix(txt)
         protocol == "xray" -> XrayCfg.isXray(txt)
         else -> txt.contains("[Interface]") && txt.contains("[Peer]")
     }
 
     /** force = true: کانفیگ‌هایی که قبلاً خوانده شده‌اند هم دوباره از پنل خوانده می‌شوند */
     private suspend fun loadInfos(a: Account, force: Boolean = false) {
-        for (l in a.configs.filter { it.protocol in setOf("kankimix", "amneziawg", "amneziawg-direct", "wireguard", "hysteria2", "xray") }) {
+        for (l in a.configs.filter { it.protocol in setOf("amneziawg", "amneziawg-direct", "wireguard", "hysteria2", "xray") }) {
             val key = "${l.node}/${l.protocol}"
             if (!force && infos.containsKey(key)) continue
             val txt = runCatching { withContext(Dispatchers.IO) { fetchConfig(l, forceNet = force) } }.getOrNull()
@@ -1606,16 +1613,21 @@ class AppState private constructor(context: Context) {
 
         vstate = VState.CONNECTING
         activeKey = link.node + "|" + link.protocol
+        // UI state is read here, on Main; the IO block only sees these copies
+        val excludedNow = excluded.toSet()
+        val gamesNow = gameApps.toSet()
+        val gated = mode == KMode.GAME && link.protocol in GAME_GATED && AppGate.supported && !LiveTest.noGate
+        val dnsNow = dns
+        val mtuNow = mtuFor(proto)
         try {
             val finalCfg = withContext(Dispatchers.IO) {
-                var cfg = applyMtu(DnsOptions.apply(fetchConfig(link), dns), mtuFor(proto))
+                var cfg = applyMtu(DnsOptions.apply(fetchConfig(link), dnsNow), mtuNow)
                 cfg = applyKeepalive(cfg, 25)
                 if (!HyEngine.isHy(cfg)) cfg = stripIpv6(cfg)
-                cfg = applyExcluded(cfg, excluded.toSet())
-                cfg = applyKmixGaming(cfg, kmixDup)
-                if (mode == KMode.GAME && link.protocol in GAME_GATED && AppGate.supported && !LiveTest.noGate) {
+                cfg = applyExcluded(cfg, excludedNow)
+                if (gated) {
                     // گیمینگ با هر پروتکلی: فقط بازی‌های همان یک فهرست («بازی‌ها») اینترنت دارند؛ بقیه‌ی برنامه‌ها تا قطع بسته‌اند
-                    val games = gameApps.toSet().ifEmpty { GameApps.detect(ctx).toSet() }
+                    val games = gamesNow.ifEmpty { GameApps.detect(ctx).toSet() }
                     if (games.isEmpty()) throw IllegalStateException(GAME_NONE)
                     cfg = applyGameOnly(cfg, games)
                 }
@@ -1639,6 +1651,10 @@ class AppState private constructor(context: Context) {
         } catch (e: Exception) {
             // «قطع» وسط اتصال: کار لغو شده، پس بدون NonCancellable همین down هم اجرا نمی‌شد و VPN وصل می‌ماند
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
+            if (e is kotlinx.coroutines.CancellationException) {
+                vstate = VState.OFF
+                throw e
+            }
             vstate = if (holdConnecting && wantTry) VState.CONNECTING else VState.OFF
             if (!quiet && wantTry && e.message == GAME_NONE) {
                 error = "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن."
@@ -1798,16 +1814,14 @@ class AppState private constructor(context: Context) {
     }
 
     /**
-     * پینگ واقعی اتصال فعلی، با روش درست همان پروتکل (قبلاً یک روش برای همه بود و KANKI MIX، Xray و Hysteria2
+     * پینگ واقعی اتصال فعلی، با روش درست همان پروتکل (قبلاً یک روش برای همه بود و Xray و Hysteria2
      * گاهی ۳ و گاهی ۴۰۰ نشان می‌دادند، چون خود گوشی اتصال TCP را جواب می‌دهد):
-     *   KANKI MIX           پینگ خود هسته تا سرور، از همان مسیر UDP بسته‌های بازی (تانل یا مستقیم)
      *   Xray، Hysteria2     دومین درخواست روی یک اتصال زنده (یک رفت‌وبرگشت)
      *   WireGuard، AWG          زمان وصل شدن TCP (بسته واقعاً تا سرور می‌رود)
      */
     private fun livePing(): Long? {
         val p = activeKey?.substringAfter("|") ?: proto
         return when {
-            p == "kankimix" -> KmixCore.ping().takeIf { it > 0 } ?: RealPing.proxied()
             p == "xray" || p == "hysteria2" -> RealPing.proxied()
             else -> RealPing.l3()
         }
@@ -1847,12 +1861,11 @@ class AppState private constructor(context: Context) {
                 val net = Probe.underlying(ctx)
                 // وقتی VPN بالاست، پینگ‌هایی که نمی‌شود بیرون از تونل فرستاد (پینگ ICMP) از داخل
                 // تونل می‌رفتند و عدد غلط می‌دادند: آخرین پینگ درست همان کانفیگ (پیش از اتصال) نشان داده می‌شود
-                val viaTunnelOnly = net != null && ((p != "hysteria2" && p !in setOf("amneziawg", "amneziawg-direct", "wireguard", "kankimix") &&
+                val viaTunnelOnly = net != null && ((p != "hysteria2" && p !in setOf("amneziawg", "amneziawg-direct", "wireguard") &&
                     infos[k]?.let { it.transport != "TCP" || it.port <= 0 } != false))
                 if (viaTunnelOnly) { skipped = true; return@runCatching pings[k]?.takeIf { it > 0 } }
                 when (p) {
                     "amneziawg", "amneziawg-direct", "wireguard" -> Probe.wg(net, text)
-                    "kankimix" -> Probe.kmix(net, text)
                     "hysteria2" -> Probe.hysteria(ctx, net, text)
                     else -> infos[k]?.takeIf { it.host != "—" }?.let { i ->
                         // Xray روی TCP: اتصال به پورت خودش؛ mKCP (UDP) پاسخی بدون کلید ندارد: پینگ ساده‌ی آدرس
@@ -1921,6 +1934,7 @@ class AppState private constructor(context: Context) {
 
     /** فروشگاه از صفحه‌ی ورود (اشتراک تازه)، اطلاعات حساب «تمدید سرویس» یا آیکون فروشگاه خانه */
     fun openStore(renew: Boolean) {
+        if (tonOrder == null) resumeTon()
         storeRenew = renew && loggedIn
         storeMsg = null
         // سفارش TON در انتظار: همان مرحله‌ی پرداخت؛ وگرنه از انتخاب پلن
@@ -1988,12 +2002,14 @@ class AppState private constructor(context: Context) {
         storeBusy = true; storeMsg = null; tonWalletMissing = false
         bg.launch {
             try {
-                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, storeCode(), discount, DeviceId.of(ctx)) }
+                val renewing = storeCode()
+                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, renewing, discount, DeviceId.of(ctx)) }
+                // ۱.۵۱: the order is kept on the phone before the wallet opens, so a kill while paying never loses it
+                val pending = PendingTon(o, System.currentTimeMillis(), renewing, account?.let { SubSnapshot.of(it) })
+                saveTon(pending)
                 tonOrder = o
-                val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(o.uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (i.resolveActivity(ctx.packageManager) != null) runCatching { ctx.startActivity(i) }.onFailure { tonWalletMissing = true }
-                else tonWalletMissing = true
-                pollOrder(o.orderId, storeCode())
+                openWallet(o)
+                pollOrder(pending)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AppApi.OrderError) {
@@ -2017,16 +2033,59 @@ class AppState private constructor(context: Context) {
         else -> "درخواست انجام نشد؛ دوباره امتحان کنید."
     }
 
+    /** Tonkeeper (or any wallet for ton://): only a link the app built from the panel's checked order is opened */
+    private fun openWallet(o: AppApi.TonOrder) {
+        if (!AppApi.openableWalletUri(o.uri)) { tonWalletMissing = true; return }
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(o.uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (i.resolveActivity(ctx.packageManager) == null) { tonWalletMissing = true; return }
+        try {
+            ctx.startActivity(i)
+        } catch (e: android.content.ActivityNotFoundException) {
+            tonWalletMissing = true
+        } catch (e: SecurityException) {
+            tonWalletMissing = true
+        }
+    }
+
+    private fun loadTon(): PendingTon? {
+        val p = PendingTon.parse(prefs.getString(PendingTon.KEY, null), System.currentTimeMillis())
+        if (p == null && prefs.contains(PendingTon.KEY)) saveTon(null)
+        return p
+    }
+
+    private fun saveTon(p: PendingTon?) {
+        if (p == null) prefs.edit().remove(PendingTon.KEY).apply() else prefs.edit().putString(PendingTon.KEY, p.toJson()).apply()
+    }
+
+    /** a TON order saved before the app was closed: its waiting view and status reads come back */
+    private fun resumeTon() {
+        if (payWatch?.active == true) return
+        val p = loadTon() ?: return
+        tonOrder = p.order
+        pollOrder(p)
+    }
+
+    /** the order is over (paid, expired, timed out, sign-out): the phone forgets it and the store leaves its waiting view */
+    private fun endTon() {
+        saveTon(null)
+        tonOrder = null
+        payChecking = false
+    }
+
     /**
-     * خواندن وضعیت هر ۳ ثانیه (حداکثر ۳۰ دقیقه) و فوری با برگشتن از Tonkeeper یا دکمه‌ی «بررسی وضعیت پرداخت». فقط «paid» از پنل
-     * اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند
+     * خواندن وضعیت هر ۳ ثانیه (تا پایان مهلت سفارش) و فوری با برگشتن از Tonkeeper یا دکمه‌ی «بررسی وضعیت پرداخت». فقط «paid» از
+     * پنل اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند. The status is read with this device's id (panel 3.85:
+     * only the device that made the order gets an answer), and «paid» goes through [PurchaseAction] like a toman purchase.
      */
-    private fun pollOrder(orderId: String, renewing: String?) {
+    private fun pollOrder(p: PendingTon) {
         payWatch?.cancel()
+        val left = p.left(System.currentTimeMillis())
+        if (left <= 0) { endTon(); return }
+        val orderId = p.order.orderId
         payWatch = PayWatch(bg, fetch = { woken ->
             val manual = woken && payChecking
             val st = try {
-                withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId) }
+                withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId, DeviceId.of(ctx)) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2038,22 +2097,38 @@ class AppState private constructor(context: Context) {
             if (manual && st != null && st.status == "pending") toast = tr("پرداخت هنوز روی شبکه دیده نشده؛ چند ثانیه بعد دوباره بررسی می‌شود.")
             st
         }, onFinal = { st ->
-            tonOrder = null
+            endTon()
             when (st.status) {
-                "paid" -> {
-                    storeOpen = false
-                    toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
-                    if (renewing != null && renewing == code) refresh() else st.code?.let { login(it) }
-                }
+                "paid" -> confirmTon(p, st.code)
                 else -> storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."
             }
+        }, lifetimeMs = left, onTimeout = {
+            endTon()
+            storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."
         })
+    }
+
+    /** a paid TON order: the same rules as a toman purchase ([PurchaseAction]); another account is never switched to */
+    private suspend fun confirmTon(p: PendingTon, paid: String?) {
+        when (val act = PurchaseAction.of(loggedIn, code, p.renewing, paid)) {
+            PurchaseAction.Refresh -> {
+                storeOpen = false
+                toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
+                refresh()
+            }
+            is PurchaseAction.Login -> if (login(act.code)) {
+                storeOpen = false
+                toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
+            }
+            PurchaseAction.OtherAccount -> toast = tr("خرید شما تأیید شد؛ کد اشتراک تازه در ربات تلگرام برایتان فرستاده شد.")
+            PurchaseAction.Nothing -> Unit
+        }
     }
 
     /** برگشتن به برنامه (onResume): سفارش TON باز و خرید تومانی در انتظار همین حالا خوانده می‌شوند */
     fun onAppResume() {
         foreground = true
-        if (tonOrder != null) payWatch?.wake()
+        if (payWatch?.wake() != true) resumeTon()
         if (tomanWatch?.wake() != true) loadPending()?.let { watchToman(it, now = true) }
     }
 
@@ -2148,7 +2223,8 @@ class AppState private constructor(context: Context) {
                 android.util.Log.w("Kanki", "toman status: ${PanelError.of(e).kind}")
                 null
             }
-        }, onFinal = { st -> finishToman(p, st) }, tickMs = 5000, lifetimeMs = left, finals = setOf("paid", "rejected", "expired"))
+        }, onFinal = { st -> finishToman(p, st) }, tickMs = 5000, lifetimeMs = left, finals = setOf("paid", "rejected", "expired"),
+            onTimeout = { savePending(null) })
         tomanWatch = w
         if (now) w.wake()
     }
@@ -2235,6 +2311,48 @@ class AppState private constructor(context: Context) {
         }
     }
 
+    /**
+     * the Quick Settings tile: on → the user's Disconnect; off → «هوشمند» when signed in (after loading the account), else the
+     * last config. All in the app's scope; the tile is redrawn when the state settles.
+     */
+    fun tileToggle(up: Boolean, cfg: String?) {
+        if (up) { userDisconnect(); return }
+        bg.launch {
+            if (loggedIn && account == null) {
+                try {
+                    startupLoad()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Kanki", "tile load: ${e.javaClass.simpleName}")
+                }
+            }
+            when {
+                loggedIn && account != null -> tapMode(KMode.SMART)
+                cfg != null -> runExclusive { my -> connectLast(cfg, my) }
+            }
+            KankiTileService.requestRefresh(ctx)
+        }
+    }
+
+    /** the last connected config as it was saved (signed out, or the account could not be read) */
+    private suspend fun connectLast(cfg: String, my: Int) {
+        wantTry = true
+        vstate = VState.CONNECTING
+        try {
+            withContext(Dispatchers.IO) { VpnEngine.up(ctx, cfg) }
+            if (stale(my)) throw kotlinx.coroutines.CancellationException("a newer attempt")
+            vstate = VState.ON
+            wantOn = true
+            startNotif()
+        } catch (e: Exception) {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
+            vstate = VState.OFF
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            errorDetail = "last: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
     suspend fun disconnect() {
         activeKey = null
         wantOn = false
@@ -2245,6 +2363,7 @@ class AppState private constructor(context: Context) {
         withContext(Dispatchers.IO) { VpnEngine.down(ctx) }
         KankiNotif.hide(ctx)
         vstate = VState.OFF
+        KankiTileService.requestRefresh(ctx)
         ping = null
         pingHist.clear()
     }
@@ -2256,11 +2375,18 @@ class AppState private constructor(context: Context) {
 
     /** خروج کامل: اشتراک و همه‌ی چیزهایی که از آن ذخیره شده (کانفیگ‌ها و کلیدها) از گوشی پاک می‌شود */
     suspend fun logout() {
-        disconnect()
-        // ۱.۵۰: خرید تومانی در انتظار مال همین حساب بود
+        // any attempt in flight (and the auto-reconnect) ends first, the same way as the user's own Disconnect
+        userDisconnect().join()
+        // ۱.۵۰ / ۱.۵۱: خرید تومانی و سفارش TON در انتظار مال همین حساب بودند؛ فروشگاه هم از نو
         tomanWatch?.cancel(); tomanWatch = null; purchaseDone = null
+        payWatch?.cancel(); payWatch = null
+        quoteJob?.cancel(); quoteJob = null
+        tonOrder = null; tonWalletMissing = false; payChecking = false
+        storePlan = null; storeDiscount = ""; quote = null; quoteMsg = null; quoteBusy = false
+        offer = null; offerAt = 0L
+        storeOpen = false; storeStep = 1; storeMsg = null; storeRenew = false
         val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("last_usage").remove("ugeo").remove("uiso").remove("sub_base")
-            .remove(PendingToman.KEY)
+            .remove(PendingToman.KEY).remove(PendingTon.KEY)
         // ۱.۳۷: آدرس‌هایی که از پنل این حساب آمده‌اند با خروج پاک می‌شوند (به حساب بعدی نمی‌رسند)
         SubscriptionApi.panelSubBase = null; SubscriptionApi.preferred = null
         prefs.all.keys
@@ -2268,7 +2394,8 @@ class AppState private constructor(context: Context) {
             .forEach { e.remove(it) }
         e.apply()
         LastConfig.clear(ctx)
-        runCatching { java.io.File(ctx.filesDir, "hy2.yaml").delete() }
+        // the cores' config files hold this account's keys and passwords
+        coreFiles(ctx.filesDir).forEach { f -> if (f.exists() && !f.delete()) android.util.Log.w("Kanki", "logout: ${f.name} not removed") }
         dismissed.clear()
         base = null; code = null; account = null; node = null
         infos.clear(); badCfg.clear()
@@ -2282,17 +2409,49 @@ class AppState private constructor(context: Context) {
     }
 }
 
-/** ترتیب پروتکل‌ها در تب سرورها، پنل گیمینگ و «تست پینگ همه»: KANKI MIX، Hysteria2، Amnezia، Xray، WireGuard */
+/** ترتیب پروتکل‌ها در تب سرورها، پنل گیمینگ و «تست پینگ همه»: Hysteria2، Amnezia، Xray، WireGuard */
 /** اسم‌های فنی زیرساخت تانل که در اپ نشان داده نمی‌شوند */
 val TECH_NAME = Regex("(?i)fec|kcp|quic|faketcp|game|h2ws|\\bhq\\b|obfs|salamander|mux|dgram|awg")
 
-val PROTO_ORDER = listOf("kankimix", "hysteria2", "amneziawg-direct", "amneziawg", "xray", "wireguard")
+val PROTO_ORDER = listOf("hysteria2", "amneziawg-direct", "amneziawg", "xray", "wireguard")
 
 /** همان ترتیب برای خانواده‌ها (AmneziaWG تانل و مستقیم یک خانواده‌اند) */
-val FAMILY_ORDER = listOf("kankimix", "hysteria2", "amnezia", "xray", "wireguard")
+val FAMILY_ORDER = listOf("hysteria2", "amnezia", "xray", "wireguard")
 
 /** پروتکل‌هایی که در گیمینگ پشت دروازه‌ی بازی‌ها می‌روند */
-val GAME_GATED = setOf("kankimix", "wireguard", "amneziawg", "amneziawg-direct")
+val GAME_GATED = setOf("wireguard", "amneziawg", "amneziawg-direct")
+
+/**
+ * a protocol saved by an older version that no longer exists: KANKI MIX (retired in 1.51 with panel 3.85) falls back to
+ * AmneziaWG; in gaming Hysteria2 (out of gaming since 1.39) too
+ */
+fun retiredProto(saved: String?, gaming: Boolean = false): String = when (saved) {
+    null, "", "kankimix" -> "amneziawg"
+    "hysteria2" -> if (gaming) "amneziawg" else saved
+    else -> saved
+}
+
+/**
+ * the direct copy of an AmneziaWG config: its Endpoint lines point to [host] (from the panel) on the same port. A host with
+ * whitespace or control characters (a new line in the config) is refused; an IPv6 address is bracketed.
+ */
+fun directEndpoint(cfg: String, host: String): String {
+    val h = host.trim().removePrefix("[").removeSuffix("]")
+    require(h.isNotEmpty() && h.length <= 253 && h.none { it.isWhitespace() || it.isISOControl() || it in "[]/@#?" }) { "direct: bad host" }
+    val hp = if (h.contains(':')) "[$h]" else h
+    return cfg.lines().joinToString("\n") { line ->
+        if (line.trim().startsWith("Endpoint", ignoreCase = true) && line.contains("=")) {
+            val port = line.substringAfterLast(":").trim()
+            require(port.toIntOrNull() in 1..65535) { "direct: bad port" }
+            "Endpoint = $hp:$port"
+        } else line
+    }
+}
+
+/** the cores' files in the app's folder that carry an account's secrets: removed on sign-out */
+fun coreFiles(dir: java.io.File): List<java.io.File> =
+    listOf("hy2.yaml", "xray.json", "xray-direct.json", "hev.yaml").map { java.io.File(dir, it) } +
+        (dir.listFiles()?.filter { f -> f.name.startsWith("awg-") && (f.name.endsWith(".uapi") || f.name.endsWith(".sock")) }.orEmpty())
 
 /** خطای اتصال گیمینگ وقتی هیچ بازی‌ای انتخاب یا پیدا نشده */
 const val GAME_NONE = "gaming: no game is chosen"

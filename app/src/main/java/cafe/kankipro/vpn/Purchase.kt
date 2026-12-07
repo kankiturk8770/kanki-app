@@ -113,3 +113,46 @@ data class PendingToman(val token: String, val at: Long, val renewing: String?, 
         }.getOrNull()
     }
 }
+
+/**
+ * ۱.۵۱: سفارش TON در انتظار تأیید روی شبکه، ذخیره روی گوشی (رمزشده، مثل [PendingToman]): کاربری که در Tonkeeper پرداخت
+ * می‌کند و اندروید در این فاصله برنامه را می‌بندد، با باز کردن دوباره همان سفارش را می‌بیند. فقط تا [TTL_MS] (مهلت قیمت
+ * سفارش در پنل)، و هر چیزی که خوانده می‌شود همان شکل‌هایی است که AppApi.tonOrder از پنل می‌پذیرد.
+ */
+data class PendingTon(val order: AppApi.TonOrder, val at: Long, val renewing: String?, val before: SubSnapshot?) {
+    fun toJson(): String = JSONObject().put("id", order.orderId).put("ton", order.tonAmount).put("nano", order.tonNano)
+        .put("wallet", order.wallet).put("memo", order.memo).put("at", at).apply {
+            renewing?.let { put("renew", it) }
+            before?.let { put("before", it.toJson()) }
+        }.toString()
+
+    fun left(now: Long): Long = at + TTL_MS - now
+
+    companion object {
+        const val KEY = "ton_pending"
+        /** the panel's price lifetime of an order (PRICE_TTL, 2 h): past it the order is expired there too */
+        const val TTL_MS = 2 * 3_600_000L
+
+        fun validOrderId(id: String) = id.length == 24 && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
+
+        /** null: نبود، خراب، یا گذشته از [TTL_MS] (یا زمانی در آینده) */
+        fun parse(s: String?, now: Long): PendingTon? = runCatching {
+            if (s.isNullOrBlank() || s.length > 4096) return null
+            val o = JSONObject(s)
+            val id = o.optString("id")
+            val nano = o.optString("nano")
+            val wallet = o.optString("wallet")
+            val memo = o.optString("memo")
+            val ton = o.optString("ton")
+            val at = o.optLong("at")
+            if (!validOrderId(id) || at <= 0 || at > now + 60_000L || now - at >= TTL_MS) return null
+            if (nano.isEmpty() || nano.length > 24 || !nano.all { it.isDigit() }) return null
+            if (wallet.length !in 48..80 || !wallet.all { it.isLetterOrDigit() || it in "-_:" }) return null
+            if (memo.length !in 6..40 || !memo.all { it.isLetterOrDigit() || it == '-' }) return null
+            val amount = ton.takeIf { t -> t.length in 1..24 && t.all { it.isDigit() || it == '.' } } ?: nano
+            val renew = o.optString("renew").takeIf { it.isNotEmpty() && PanelLink.parse(it) is PanelLink.Input.Code }
+            val order = AppApi.TonOrder(id, amount, nano, wallet, memo, AppApi.tonUri(wallet, nano, memo))
+            PendingTon(order, at, renew, SubSnapshot.parse(o.optJSONObject("before")))
+        }.getOrNull()
+    }
+}

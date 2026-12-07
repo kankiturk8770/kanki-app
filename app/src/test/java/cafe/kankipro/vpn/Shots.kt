@@ -137,7 +137,6 @@ abstract class ShotsBase {
         // سروری که تانل دارد: هر پروتکل یک ردیف، تانل راست و مستقیم چپ؛ وایرگارد فقط تانل
         fun c(n: String, p: String, t: String, ping: Long, sel: Boolean = false) = CfgRowUi(n, p, t, ping, busy = false, selected = sel, host = null)
         val lines = listOf(
-            CfgLineUi(null, c("de@tunnel", "kankimix", "KANKI MIX", 81), c("de", "kankimix", "KANKI MIX", 68)),
             CfgLineUi(null, c("de@tunnel", "hysteria2", "Hysteria2", -1), c("de", "hysteria2", "Hysteria2", 95)),
             CfgLineUi(null, c("de@tunnel", "amneziawg", "AmneziaWG", 74, sel = true), c("de", "amneziawg-direct", "AmneziaWG", 92)),
             CfgLineUi(null, c("de@tunnel", "wireguard", "WireGuard", 77), null),
@@ -169,11 +168,11 @@ abstract class ShotsBase {
                 home(false, SmartPanelUi(
                     open = true, done = 6, total = 8, status = "سنجش پینگ همه‌ی سرورها…",
                     rows = listOf(
-                        SmartRowUi("tr|kankimix", "🇹🇷", "ترکیه · استانبول · KANKI MIX", 61),
+                        SmartRowUi("tr|amneziawg", "🇹🇷", "ترکیه · استانبول · AmneziaWG", 61),
                         SmartRowUi("de|amneziawg", "🇩🇪", "آلمان · فرانکفورت · AmneziaWG", 74),
                         SmartRowUi("fr|hysteria2", "🇫🇷", "فرانسه · پاریس · Hysteria2", 88),
                     ),
-                    current = "tr|kankimix",
+                    current = "tr|amneziawg",
                 )),
                 HomeActions(),
             )
@@ -202,26 +201,23 @@ abstract class ShotsBase {
     protected fun pgSettings(): @Composable () -> Unit = {
         Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, "fa", 2, "1.18.1"), null, SettingsActions(), {}) }
     }
-    protected fun pgGame(init: String = "kankimix", settings: Boolean = false): @Composable () -> Unit = {
+    protected fun pgGame(init: String = "amnezia", settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME), HomeActions()) }
         // ترکیه: مستقیم ۶۱ و تانلش ۹۰ روبه‌رویش، حتی اگر تانل آلمان (۸۱) بهتر باشد؛ هلند فقط مستقیم
         val servers = listOf(
-            SheetServer("tr", "kankimix", "🇹🇷", "ترکیه · استانبول", "مستقیم", 61, "direct"),
-            SheetServer("tr@tunnel", "kankimix", "🇹🇷", "ترکیه · استانبول", "تانل", 90, "tunnel"),
-            SheetServer("de", "kankimix", "🇩🇪", "آلمان · فرانکفورت", "مستقیم", 68, "direct"),
-            SheetServer("de@tunnel", "kankimix", "🇩🇪", "آلمان · فرانکفورت", "تانل", 81, "tunnel"),
-            SheetServer("nl", "kankimix", "🇳🇱", "هلند · آمستردام", null, 95, "direct"),
+            SheetServer("tr", "amneziawg-direct", "🇹🇷", "ترکیه · استانبول", "مستقیم", 61, "direct"),
+            SheetServer("tr@tunnel", "amneziawg", "🇹🇷", "ترکیه · استانبول", "تانل", 90, "tunnel"),
+            SheetServer("de", "amneziawg-direct", "🇩🇪", "آلمان · فرانکفورت", "مستقیم", 68, "direct"),
+            SheetServer("de@tunnel", "amneziawg", "🇩🇪", "آلمان · فرانکفورت", "تانل", 81, "tunnel"),
+            SheetServer("nl", "amneziawg-direct", "🇳🇱", "هلند · آمستردام", null, 95, "direct"),
         )
         GameSheet(
             visible = true,
             families = listOf(
-                GameFamilyUi("kankimix", "KANKI MIX", "مخصوص بازی", servers),
-                GameFamilyUi("hysteria2", "Hysteria2", "روی UDP", servers.map { it.copy(proto = "hysteria2") }),
-                GameFamilyUi("amnezia", "Amnezia", "ضد فیلتر", servers.map { it.copy(proto = if (it.side == "tunnel") "amneziawg" else "amneziawg-direct") }),
+                GameFamilyUi("amnezia", "Amnezia", "ضد فیلتر", servers),
                 GameFamilyUi("wireguard", "WireGuard", "ساده", servers.filter { it.side == "tunnel" }.map { it.copy(proto = "wireguard") }),
             ),
-            initFamily = init, current = "tr|kankimix", currentAuto = false, busy = false, kmixDup = true,
-            onKmixDup = {}, gameCount = 2, onPickGames = {}, onFamilyShown = {},
+            initFamily = init, current = "tr|amneziawg-direct", currentAuto = false, busy = false, gameCount = 2, onPickGames = {}, onFamilyShown = {},
             onConnect = { _, _ -> }, onFastest = {}, onClose = {}, startInSettings = settings,
         )
     }

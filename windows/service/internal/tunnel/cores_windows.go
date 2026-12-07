@@ -18,8 +18,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/amnezia-vpn/amneziawg-go/tun"
-
 	t2score "github.com/xjasonlyu/tun2socks/v2/core"
 	t2sdev "github.com/xjasonlyu/tun2socks/v2/core/device"
 	t2stun "github.com/xjasonlyu/tun2socks/v2/core/device/tun"
@@ -30,87 +28,9 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"kankivpn/internal/state"
 
-	"kanki-tunnel/mobile"
-
 	"kankivpn/internal/core"
 	"kankivpn/internal/cores"
 )
-
-// packetDev gives a Wintun adapter the "one Read = one IP packet" face the
-// KANKI MIX core was written for (an Android TUN file).
-type packetDev struct {
-	d         tun.Device
-	rmu, wmu  sync.Mutex
-	sizes     []int
-	closeOnce sync.Once
-}
-
-func newPacketDev(mtu int) (*packetDev, winipcfg.LUID, error) {
-	td, err := tun.CreateTUN(AdapterName, mtu)
-	if err != nil {
-		return nil, 0, adapterErr(err)
-	}
-	return &packetDev{d: td, sizes: make([]int, 1)}, winipcfg.LUID(td.(*tun.NativeTun).LUID()), nil
-}
-
-func (p *packetDev) Read(b []byte) (int, error) {
-	p.rmu.Lock()
-	defer p.rmu.Unlock()
-	if _, err := p.d.Read([][]byte{b}, p.sizes, 0); err != nil {
-		return 0, err
-	}
-	return p.sizes[0], nil
-}
-
-func (p *packetDev) Write(b []byte) (int, error) {
-	p.wmu.Lock()
-	defer p.wmu.Unlock()
-	if _, err := p.d.Write([][]byte{b}, 0); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-func (p *packetDev) Close() error {
-	p.closeOnce.Do(func() { p.d.Close() })
-	return nil
-}
-
-// ---------------------------------------------------------------- KANKI MIX
-
-type kmixRun struct {
-	dev  *packetDev
-	luid winipcfg.LUID
-}
-
-func upKmix(t core.Tunnel) (running, winipcfg.LUID, error) {
-	k, err := cores.ParseKmix(t.Text)
-	if err != nil {
-		return nil, 0, err
-	}
-	dev, luid, err := newPacketDev(t.MTU)
-	if err != nil {
-		return nil, 0, err
-	}
-	// t.Endpoint is the resolved address (with the chosen port): the core never asks DNS
-	// the other ports of the server: the core moves to the next one when its port is cut or slowed
-	ports := ""
-	if k.PortLo > 0 {
-		ports = fmt.Sprintf("%d,%d-%d", k.Port, k.PortLo, k.PortHi)
-	}
-	mobile.SetPorts(ports)
-	if err := mobile.StartDevice(dev, t.Endpoint.String(), k.Key, k.FecData, k.FecPrty, k.Gaming); err != nil {
-		dev.Close()
-		return nil, 0, fmt.Errorf("KANKI MIX: %w", err)
-	}
-	return &kmixRun{dev, luid}, luid, nil
-}
-
-func (r *kmixRun) close() { mobile.Stop() } // closes the adapter too
-
-func (r *kmixRun) stats() (rx, tx uint64, alive bool) {
-	return uint64(mobile.RxBytes()), uint64(mobile.TxBytes()), mobile.IsRunning() && mobile.GetPing() >= 0
-}
 
 // ---------------------------------------------------------------- VLESS / Hysteria2
 

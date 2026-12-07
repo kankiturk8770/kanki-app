@@ -83,7 +83,6 @@ class ServersActions(
 
 /** توضیح کوتاه هر پروتکل */
 fun protoDesc(p: String) = when (p) {
-    "kankimix" -> "مخصوص بازی · ضد لگ"
     "amneziawg" -> "پایدار روی شبکه‌ی محدود"
     "amneziawg-direct" -> "اتصال مستقیم · بدون تونل"
     "wireguard" -> "سریع · مناسب گیم"
@@ -95,7 +94,6 @@ fun protoDesc(p: String) = when (p) {
 /** خانواده‌ی هر پروتکل برای دکمه‌های بالای صفحه‌ی سرورها (Amnezia با تانل و مستقیمش یکی است) */
 private fun protoFamily(p: String) = when (p) {
     "amneziawg", "amneziawg-direct" -> "Amnezia"
-    "kankimix" -> "KANKI MIX"
     "wireguard" -> "WireGuard"
     "hysteria2" -> "Hysteria2"
     "xray" -> "Xray"
@@ -103,7 +101,7 @@ private fun protoFamily(p: String) = when (p) {
 }
 
 /** ترتیب دکمه‌های پروتکل (همان ترتیب ثابت برنامه) */
-private val FamilyOrderUi = listOf("KANKI MIX", "Amnezia", "WireGuard", "Xray", "Hysteria2")
+private val FamilyOrderUi = listOf("Amnezia", "WireGuard", "Xray", "Hysteria2")
 
 @Composable
 fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?, act: ServersActions) {

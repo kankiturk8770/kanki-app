@@ -15,24 +15,6 @@ import (
 	"golang.org/x/crypto/curve25519"
 )
 
-func TestParseKmix(t *testing.T) {
-	k, err := ParseKmix("kanki://" + strings.Repeat("ab", 32) + "@de1.example.net:4000?fec=8-2&ports=4001-4010&gaming=1#GERMANY")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if k.Host != "de1.example.net" || k.Port != 4000 || k.FecData != 8 || k.FecPrty != 2 || !k.Gaming || k.PortLo != 4001 {
-		t.Fatalf("%+v", k)
-	}
-	for i := 0; i < 50; i++ {
-		if p := k.PickPort(); p != 4000 && (p < 4001 || p > 4010) {
-			t.Fatal(p)
-		}
-	}
-	if _, err := ParseKmix("kanki://short@h:1"); err == nil {
-		t.Fatal("bad key accepted")
-	}
-}
-
 func TestParseHy2(t *testing.T) {
 	h, err := ParseHy2("hysteria2://pa%3Ass@1.2.3.4:8443/?sni=x.example.com&obfs=salamander&obfs-password=zz&insecure=1#n")
 	if err != nil {

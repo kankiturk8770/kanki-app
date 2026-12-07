@@ -7,10 +7,10 @@ import org.junit.Test
 
 /** امتیاز انتخاب سرور گیمینگ: پینگ + لرزش×۳ + افت×۲۰ (کمتر بهتر) */
 class GameScoreTest {
-    /** گیمینگ فقط KANKI MIX، AmneziaWG و WireGuard (Hysteria2 مال ضد فیلتر است) */
+    /** گیمینگ فقط AmneziaWG و WireGuard (Hysteria2 مال ضد فیلتر است) */
     @Test
     fun gamingFamiliesHaveNoHysteria() {
-        assertEquals(listOf("kankimix", "amnezia", "wireguard"), Modes.GAME_FAMILIES.map { it.first })
+        assertEquals(listOf("amnezia", "wireguard"), Modes.GAME_FAMILIES.map { it.first })
         assertNull(Modes.familyOf("hysteria2"))
     }
 

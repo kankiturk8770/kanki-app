@@ -169,8 +169,20 @@ object KankiDns {
             pool.shutdownNow()
         }
 
-        /** سرور فعلی را دوباره ثبت می‌کند؛ اگر نشد، سرور بعدی */
-        fun reregister() {
+        private val regLock = Any()
+        /** when the last registration round started (nanoTime); null = never */
+        @Volatile private var regAt: Long? = null
+
+        /**
+         * سرور فعلی را دوباره ثبت می‌کند؛ اگر نشد، سرور بعدی. One round at a time, and none within [REG_COOLDOWN_MS] of the
+         * last: on a network switch every pool thread sees REFUSED at once, and only the first registers (the rest wait for
+         * it and then ask the server it chose).
+         */
+        fun reregister() = synchronized(regLock) {
+            val now = System.nanoTime()
+            val last = regAt
+            if (!running || (last != null && now - last < REG_COOLDOWN_MS * 1_000_000L)) return@synchronized
+            regAt = now
             for (k in targets.indices) {
                 val i = (cur.get() + k) % targets.size
                 val t = targets[i]
@@ -178,7 +190,7 @@ object KankiDns {
                     cur.set(i)
                     activeIp = targets[i].ip.hostAddress
                     fails.set(0)
-                    return
+                    return@synchronized
                 }
             }
         }
@@ -187,7 +199,10 @@ object KankiDns {
             val inp = FileInputStream(tun.fileDescriptor)
             val buf = ByteArray(32767)
             while (running) {
-                val n = try { inp.read(buf) } catch (e: Exception) { break }
+                val n = try { inp.read(buf) } catch (e: java.io.IOException) {
+                if (running) android.util.Log.w("KankiDns", "tun read: ${e.javaClass.simpleName}")
+                break
+            }
                 if (n < 0) break
                 handle(buf, n)
             }
@@ -202,38 +217,54 @@ object KankiDns {
             val v = (pkt[0].toInt() shr 4) and 0xf
             if (v != 4 || pkt[9].toInt() != 17) return false
             val ihl = (pkt[0].toInt() and 0xf) * 4
-            if (n < ihl + 8 || !(pkt[16] == fake[0] && pkt[17] == fake[1] && pkt[18] == fake[2] && pkt[19] == fake[3])) return false
+            if (ihl < 20 || n < ihl + 8 || !(pkt[16] == fake[0] && pkt[17] == fake[1] && pkt[18] == fake[2] && pkt[19] == fake[3])) return false
             val dport = ((pkt[ihl + 2].toInt() and 0xff) shl 8) or (pkt[ihl + 3].toInt() and 0xff)
             if (dport != 53) return false
             val sport = ((pkt[ihl].toInt() and 0xff) shl 8) or (pkt[ihl + 1].toInt() and 0xff)
             val total = ((pkt[2].toInt() and 0xff) shl 8) or (pkt[3].toInt() and 0xff)
             val end = minOf(total, n)
-            if (end <= ihl + 8 || end - ihl - 8 > 4096) return true
+            // a DNS message has a 12-byte header at least: anything shorter (or past 4 KiB) is dropped, never asked
+            if (end - ihl - 8 < 12 || end - ihl - 8 > 4096) return true
             val query = pkt.copyOfRange(ihl + 8, end)
             val src = pkt.copyOfRange(12, 16)
             tx.addAndGet(query.size.toLong())
-            runCatching { pool.execute { answer(query, src, sport) } }
+            // a full queue drops the query (DiscardPolicy, like a lost UDP packet); after stop() the pool refuses it
+            try { pool.execute { answer(query, src, sport) } } catch (e: java.util.concurrent.RejectedExecutionException) {
+                if (running) android.util.Log.w("KankiDns", "query refused: ${e.javaClass.simpleName}")
+            }
             return true
         }
 
         private fun ask(t: Target, q: ByteArray): ByteArray? = runCatching {
             DatagramSocket().use { s ->
                 svc.protect(s)
-                s.soTimeout = 2500
                 // جواب فقط از همان سرور DNS (نه هر کسی که شماره‌ی سؤال را حدس بزند)
                 s.connect(t.ip, 53)
                 s.send(DatagramPacket(q, q.size, t.ip, 53))
-                val rb = ByteArray(4096)
-                val p = DatagramPacket(rb, rb.size)
-                var res: ByteArray? = null
-                // only the answer to this question (same id)
-                while (res == null) {
+                answerOf(q, ASK_MS) { left ->
+                    s.soTimeout = left
+                    val rb = ByteArray(4096)
+                    val p = DatagramPacket(rb, rb.size)
                     s.receive(p)
-                    if (p.length >= 12 && rb[0] == q[0] && rb[1] == q[1]) res = rb.copyOf(p.length)
+                    rb.copyOf(p.length)
                 }
-                res
             }
         }.getOrNull()
+
+        /**
+         * the answer to [q] (same id, 12 bytes at least) within [budgetMs] in all: stray datagrams never extend the wait,
+         * and stop() ends it. recv(left) reads one datagram, waiting at most left ms.
+         */
+        internal fun answerOf(q: ByteArray, budgetMs: Int, recv: (Int) -> ByteArray): ByteArray? {
+            val end = System.nanoTime() + budgetMs * 1_000_000L
+            while (running) {
+                val left = ((end - System.nanoTime()) / 1_000_000L).toInt()
+                if (left <= 0) return null
+                val r = try { recv(left) } catch (e: java.net.SocketTimeoutException) { return null }
+                if (r.size >= 12 && r[0] == q[0] && r[1] == q[1]) return r
+            }
+            return null
+        }
 
         private fun answer(q: ByteArray, src: ByteArray, sport: Int) {
             var r = ask(targets[cur.get()], q)
@@ -248,7 +279,17 @@ object KankiDns {
             } else fails.set(0)
             rx.addAndGet(r.size.toLong())
             val pkt = udpPacket(fake, src, 53, sport, r)
-            synchronized(out) { runCatching { out.write(pkt) } }
+            synchronized(out) {
+                try { out.write(pkt) } catch (e: java.io.IOException) {
+                    if (running) android.util.Log.w("KankiDns", "tun write: ${e.javaClass.simpleName}")
+                }
+            }
+        }
+
+        companion object {
+            /** the whole wait for one DNS answer, however many stray datagrams arrive */
+            const val ASK_MS = 2500
+            const val REG_COOLDOWN_MS = 5000L
         }
 
         private fun udpPacket(from: ByteArray, to: ByteArray, sp: Int, dp: Int, data: ByteArray): ByteArray {

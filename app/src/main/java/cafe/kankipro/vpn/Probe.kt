@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit
  * قبلاً فقط آدرس سرور پینگ (ICMP) می‌شد: برای کانفیگ‌های تانل آن آدرس سرور ایران است و همیشه جواب
  * می‌دهد، حتی وقتی کانفیگ از سرور پاک شده یا سرور خارج خاموش است (پینگ «الکی»). حالا با خود کانفیگ:
  *   AmneziaWG / WireGuard  اولین بسته‌ی دست‌دادن با کلید همین کانفیگ (WgHello)
- *   KANKI MIX               بسته‌ی پینگ هسته با کلید همین کاربر (KmixHello)
  *   Hysteria2               فرمان ping خود هسته‌ی hysteria (اتصال QUIC و ورود با رمز همین کاربر)
  *   Xray (TCP)              اتصال TCP به پورت همان اینباند
  * فقط وقتی سرور واقعاً این کاربر را بشناسد جواب می‌آید.
@@ -120,20 +119,6 @@ object Probe {
         }.getOrNull()
     }
 
-    /** KANKI MIX: پینگ هسته با کلید همین کاربر */
-    fun kmix(net: Network?, cfg: String): Long? {
-        val u = runCatching { KmixUri.parse(cfg) }.getOrNull() ?: return null
-        val ip = resolve(net, u.host) ?: return null
-        return runCatching {
-            udp(net).use { s ->
-                var sent: KmixHello.Sent? = null
-                exchange(s, InetSocketAddress(ip, u.port), { listOf(KmixHello.ping(u.key).also { sent = it }.packet) }) { p ->
-                    sent?.let { KmixHello.isPong(p, it) } == true
-                }
-            }
-        }.getOrNull()
-    }
-
     /**
      * سری بسته‌های UDP: هر بسته فقط یک بار فرستاده می‌شود و اگر تا waitMs جواب نیامد گم‌شده حساب می‌شود (پکت‌لاس واقعی).
      * make: یک بسته‌ی تازه و تابعی که جواب همان بسته را می‌شناسد (جواب دیر بسته‌ی قبلی قاطی نمی‌شود).
@@ -165,24 +150,6 @@ object Probe {
             if (i < count - 1) Thread.sleep(gapMs)
         }
         return out
-    }
-
-    /**
-     * سری پینگ UDP برای سنجش گیمینگ: count بسته‌ی پینگ KANKI MIX (هر کدام یک بار، بدون فرستادن دوباره) با gapMs فاصله؛
-     * هر عنصر زمان رفت و برگشت یا null برای بسته‌ی گم‌شده (پکت‌لاس واقعی).
-     */
-    fun kmixSeries(net: Network?, cfg: String, count: Int, gapMs: Long): List<Long?>? {
-        val u = runCatching { KmixUri.parse(cfg) }.getOrNull() ?: return null
-        val ip = resolve(net, u.host) ?: return null
-        val to = InetSocketAddress(ip, u.port)
-        return runCatching {
-            udp(net).use { s ->
-                series(s, to, count, gapMs) {
-                    val h = KmixHello.ping(u.key)
-                    h.packet to { p: ByteArray -> KmixHello.isPong(p, h) }
-                }
-            }
-        }.getOrNull()
     }
 
     /**
@@ -241,23 +208,26 @@ object Probe {
         val tag = "kanki-hyfd-" + java.util.UUID.randomUUID().toString().replace("-", "")
         val fd = if (net != null) FdGate(tag, net).also { it.start() } else null
         val cfgFile = File(ctx.cacheDir, "$tag.yaml")
-        fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        var p: Process? = null
         return try {
             cfgFile.writeText(buildString {
-                append("server: ").append(q(server)).append('\n')
-                append("auth: ").append(q(u.auth)).append('\n')
-                append("tls:\n  sni: ").append(q(u.sni)).append("\n  insecure: ").append(u.insecure).append('\n')
-                u.obfsPassword?.let { append("obfs:\n  type: salamander\n  salamander:\n    password: ").append(q(it)).append('\n') }
-                if (fd != null) append("quic:\n  sockopts:\n    fdControlUnixSocket: ").append(q("@$tag")).append('\n')
+                append("server: ").append(yamlQ(server)).append('\n')
+                append("auth: ").append(yamlQ(u.auth)).append('\n')
+                append("tls:\n  sni: ").append(yamlQ(u.sni)).append("\n  insecure: ").append(u.insecure).append('\n')
+                u.obfsPassword?.let { append("obfs:\n  type: salamander\n  salamander:\n    password: ").append(yamlQ(it)).append('\n') }
+                if (fd != null) append("quic:\n  sockopts:\n    fdControlUnixSocket: ").append(yamlQ("@$tag")).append('\n')
             })
             val pb = ProcessBuilder(bin.path, "ping", "-c", cfgFile.path, "127.0.0.1:1").redirectErrorStream(true)
             pb.environment()["HOME"] = ctx.filesDir.path
             pb.environment()["HYSTERIA_DISABLE_UPDATE_CHECK"] = "1"
-            val p = pb.start()
+            val proc = pb.start().also { p = it }
             val out = StringBuilder()
-            val reader = Thread { runCatching { p.inputStream.bufferedReader().forEachLine { synchronized(out) { out.append(it).append('\n') } } } }
+            val reader = Thread {
+                runCatching { proc.inputStream.bufferedReader().forEachLine { synchronized(out) { out.append(it).append('\n') } } }
+                    .onFailure { synchronized(out) { out.append("read: ").append(it.javaClass.simpleName).append('\n') } }
+            }
             reader.start()
-            if (!p.waitFor(6, TimeUnit.SECONDS)) p.destroy()
+            proc.waitFor(6, TimeUnit.SECONDS)
             reader.join(500)
             val text = synchronized(out) { out.toString() }
             if (!text.contains("connected to server")) return null
@@ -265,11 +235,16 @@ object Probe {
             val v = m.groupValues[1].toDoubleOrNull() ?: return null
             val ms = when (m.groupValues[2]) { "s" -> v * 1000; "ms" -> v; "ns" -> v / 1_000_000; else -> v / 1000 }
             ms.toLong().coerceAtLeast(1)
-        } catch (e: Exception) {
+        } catch (e: java.io.IOException) {
+            null
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
             null
         } finally {
+            // a core that hangs, or a read that threw, never leaves a hysteria process running
+            p?.destroyForcibly()
             fd?.stop()
-            cfgFile.delete()
+            if (cfgFile.exists() && !cfgFile.delete()) android.util.Log.w("KankiProbe", "probe config not removed")
         }
     }
 
@@ -288,6 +263,8 @@ object Probe {
                     val c = runCatching { srv.accept() }.getOrNull() ?: break
                     runCatching {
                         c.use { sock ->
+                            // a peer that connects and sends nothing never holds this thread (nor stop())
+                            sock.soTimeout = 2000
                             // برنامه‌ی دیگری که به این سوکت وصل شود نباید بتواند سوکت خودش را به شبکه‌ی واقعی (بیرون از VPN) ببندد
                             if (sock.peerCredentials.uid != android.os.Process.myUid()) return@use
                             sock.inputStream.read()

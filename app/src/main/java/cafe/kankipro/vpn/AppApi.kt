@@ -134,7 +134,11 @@ object AppApi {
             val id = p.optLong("id", 0)
             val toman = p.optLong("toman", 0)
             if (id <= 0 || toman <= 0) return@mapNotNull null
-            Plan(id, p.optString("name").take(80), p.optDouble("gb", 0.0), p.optInt("days", 0), p.optInt("users", 1).coerceAtLeast(1), toman, p.optString("badge").take(24))
+            // a negative, NaN or infinite size, or negative days, is not a plan the store can show
+            val gb = p.optDouble("gb", 0.0)
+            val days = p.optInt("days", 0)
+            if (!gb.isFinite() || gb < 0.0 || days < 0) return@mapNotNull null
+            Plan(id, p.optString("name").take(80), gb, days, p.optInt("users", 1).coerceAtLeast(1), toman, p.optString("badge").take(24))
         }.take(4)
         val bot = j.optString("bot_username").takeIf { b -> b.length in 5..32 && b.all { it.isLetterOrDigit() || it == '_' } } ?: ""
         return Catalog(bot, j.optBoolean("ton_enabled"), j.optBoolean("toman_enabled"), plans, j.optString("apk_url").takeIf { it.startsWith("https://") } ?: "",
@@ -164,8 +168,17 @@ object AppApi {
         val wallet = j.optString("wallet_address").takeIf { s -> s.length in 48..80 && s.all { it.isLetterOrDigit() || it in "-_:" } } ?: throw OrderError("bad answer")
         val nano = j.optString("ton_nano").takeIf { s -> s.isNotEmpty() && s.length <= 24 && s.all { it.isDigit() } } ?: throw OrderError("bad answer")
         val memo = j.optString("memo").takeIf { s -> s.length in 6..40 && s.all { it.isLetterOrDigit() || it == '-' } } ?: throw OrderError("bad answer")
-        val uri = "ton://transfer/$wallet?amount=$nano&text=$memo"
+        val uri = tonUri(wallet, nano, memo)
         return TonOrder(id, j.optString("ton_amount").takeIf { s -> s.all { it.isDigit() || it == '.' } && s.isNotEmpty() } ?: nano, nano, wallet, memo, uri, orderRates(j))
+    }
+
+    /** the wallet link of an order, built only from the order's checked parts */
+    fun tonUri(wallet: String, nano: String, memo: String) = "ton://transfer/$wallet?amount=$nano&text=$memo"
+
+    /** only a wallet link the app itself built is ever opened: ton://transfer/… (or an https wallet page) */
+    fun openableWalletUri(uri: String): Boolean {
+        val u = runCatching { java.net.URI(uri) }.getOrNull() ?: return false
+        return u.scheme?.lowercase() in setOf("ton", "https") && uri.none { it.isWhitespace() || it.isISOControl() }
     }
 
     /** نرخ‌های سفارش از پاسخ پنل: فقط عدد مثبت و در بازه‌ی معقول؛ رشته، منفی، NaN یا عدد بزرگ = null (آن بخش پنهان می‌شود) */
@@ -227,12 +240,19 @@ object AppApi {
         return Quote(amount, r.usdAmount, r.usdTomanRate, r.tonUsdRate, ton, j.optBoolean("ton_enabled", true), pct)
     }
 
-    /** خواندن وضعیت (هیچ‌وقت چیزی را عوض نمی‌کند) */
-    fun status(hosts: List<String>, orderId: String): Status {
-        val r = call(hosts, "GET", "/api/app/orders/$orderId/status")
+    /**
+     * وضعیت یک سفارش TON (پنل ۳.۸۵، فقط‌خواندنی): `POST /api/app/orders/{id}/status {device_id}`. پنل فقط به همان دستگاهی
+     * جواب می‌دهد که سفارش را ساخت؛ ۴۰۴ (سفارش نیست، یا مال این دستگاه نیست) = expired. «paid» بی کد معتبر هنوز pending است
+     * (کد جعلی هرگز «پرداخت شد» نیست)؛ هر وضعیت ناشناخته‌ی دیگر pending.
+     */
+    fun status(hosts: List<String>, orderId: String, deviceId: String): Status {
+        if (!PendingTon.validOrderId(orderId)) return Status("expired", null)
+        val r = call(hosts, "POST", "/api/app/orders/$orderId/status", JSONObject().put("device_id", deviceId))
+        if (r.status == 404) return Status("expired", null)
         if (r.status != 200) throw OrderError("HTTP ${r.status}")
-        val code = r.json.optString("activation_code").takeIf { PanelLink.parse(it) is PanelLink.Input.Code }
-        return Status(r.json.optString("status"), code)
+        val st = r.json.optString("status").takeIf { it in setOf("pending", "paid", "expired") } ?: "pending"
+        val code = r.json.optString("activation_code").takeIf { it.length <= 120 && PanelLink.parse(it) is PanelLink.Input.Code }
+        return Status(if (st == "paid" && code == null) "pending" else st, code)
     }
 
     /** خرید تومانی از راه ربات: لینک t.me/<bot>?start=pay_<توکن> و خود توکن (برنامه با آن وضعیت خرید را می‌خواند) */

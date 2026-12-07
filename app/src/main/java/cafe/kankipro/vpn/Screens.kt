@@ -505,7 +505,6 @@ private fun ModeSheets(state: AppState) {
         GameFamilyUi(
             key, state.familyTitle(key),
             when (key) {
-                "kankimix" -> tr("پروتکل خود کانکی: وای‌فای و دیتا با هم، کمترین لگ و پکت‌لاس")
                 "hysteria2" -> tr("روی UDP (QUIC): پرسرعت و پایدار، حتی روی اینترنت ضعیف و پرپکت‌لاس")
                 "amnezia" -> tr("پایدار روی شبکه‌ی محدود؛ مستقیم یا از تانل ایران")
                 else -> tr("سبک و سریع، روی اینترنت پایدار")
@@ -517,12 +516,10 @@ private fun ModeSheets(state: AppState) {
     GameSheet(
         visible = state.gameSheet,
         families = families,
-        initFamily = Modes.familyOf(state.gameProto) ?: "kankimix",
+        initFamily = Modes.familyOf(state.gameProto) ?: "amnezia",
         current = state.gameNode?.let { it + "|" + state.gameProto } ?: ("|" + state.gameProto),
         currentAuto = state.gameAuto,
         busy = busy,
-        kmixDup = state.kmixDup,
-        onKmixDup = { state.changeKmixDup(it) },
         gameCount = state.gameApps.size,
         onPickGames = { state.seedGameApps(); state.gameAppsOpen = true },
         // پینگ همه با باز شدن پنل یک بار (با محدودیت همزمانی) گرفته می‌شود؛ اینجا دوباره پینگ نمی‌شود
@@ -601,7 +598,7 @@ private fun ModeSheets(state: AppState) {
 
 // ================================================================== تب سرورها
 
-/** اسم کانفیگ در خانه‌اش (تانل یا مستقیم بودن را ستون می‌گوید): «KANKI MIX»، «Hysteria2»، «Xray · VLESS» */
+/** اسم کانفیگ در خانه‌اش (تانل یا مستقیم بودن را ستون می‌گوید): «Hysteria2»، «Xray · VLESS» */
 private fun cellTitle(l: ConfigLink): String = when (l.protocol) {
     "amneziawg", "amneziawg-direct" -> "AmneziaWG"
     "xray" -> "Xray · " + XrayCfg.protoName(l.url.removePrefix("xray:"))
@@ -611,7 +608,7 @@ private fun cellTitle(l: ConfigLink): String = when (l.protocol) {
 @Composable
 private fun ServersTab(state: AppState) {
     val a = state.account
-    // ترتیب ثابت داخل هر کشور (۱.۲۹، خواسته‌ی صاحب اپ): KANKI MIX اول، بعد Hysteria2، Amnezia، Xray و WireGuard آخر
+    // ترتیب ثابت داخل هر کشور (۱.۲۹، خواسته‌ی صاحب اپ): Hysteria2، Amnezia، Xray و WireGuard آخر
     val order = PROTO_ORDER
     val usable = a?.configs?.filter { it.protocol in order && state.hasCfg(it.node, it.protocol) } ?: emptyList()
     // کارت‌ها بر اساس کشور (Xray هم زیر کشور خودش می‌رود اگر اسمش کشور را بگوید)

@@ -1,5 +1,14 @@
 # Kanki VPN app — state
 
+## 1.51.0 (versionCode 129) — Phase 1 remediation: KANKI MIX removed, TON status per device, races/parsers hardened (with panel 3.85)
+- KANKI MIX gone everywhere: `kmix-core/`, `Kmix.kt`, `KmixHello.kt`, libkmix in Gradle/CI/live scripts, Windows service (`cores`, `tunnel`,
+  go.mod replace) and UI; saved `kankimix` → `retiredProto` → amneziawg; `SubscriptionApi.RETIRED_PROTOS` drops old panels' links.
+- TON: `AppApi.status(hosts, id, deviceId)` = `POST /api/app/orders/:id/status {device_id}`; `PendingTon` (prefs `ton_pending`, 2 h) resumed on
+  open/resume; `PayWatch.onTimeout`; logout `userDisconnect().join()` + clears store state, pending purchases and `coreFiles`.
+- Engine: `HyEngine.shutdownIf/coreExited` (no cleanup race), foreground start (specialUse), `startDns` under lock, `Forwarder.reregister` serialized
+  (5 s cooldown) + `answerOf` single deadline, `AppGate.OwnerCache` TTL, `SmartStages.scan` detached probes, `raceWith(deadlineMs)` one 45 s deadline.
+  awg-core: EOF closes events, SIGTERM, ticker, umask 077 socket + SO_PEERCRED uid check. Tests: `ParserHardeningTest`, `ConcurrencyHardeningTest`, `TonPendingTest`.
+
 ## Windows 1.4.0 — Subscription tab + secure store, no trial (with Android 1.50 / panel 3.84.1)
 - UI: `SubPage` (crown emblem, `SubRing` thin rings, connections, `code` row), `LineIcons` (nav_home/globe/crown/sliders, 1.75
   stroke), `NavTab` lens (no solid block), `GlassPill`; speed test and the account sheet removed; sign out in Settings.

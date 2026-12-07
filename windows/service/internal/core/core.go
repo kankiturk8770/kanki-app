@@ -24,7 +24,7 @@ import (
 
 // Tunnel is everything the engine needs to bring one tunnel up.
 type Tunnel struct {
-	Proto      string       // cores.WireGuard, cores.KankiMix, ...
+	Proto      string       // cores.WireGuard, cores.Hysteria2, ...
 	Config     *conf.Config // WireGuard / AmneziaWG
 	Text       string       // the link of the other protocols
 	Endpoint   netip.AddrPort
@@ -514,12 +514,6 @@ func endpointOf(proto, text string) (string, uint16, error) {
 			return "", 0, err
 		}
 		return c.Peer.Host, c.Peer.Port, nil
-	case cores.KankiMix:
-		k, err := cores.ParseKmix(text)
-		if err != nil {
-			return "", 0, err
-		}
-		return k.Host, uint16(k.PickPort()), nil
 	case cores.Hysteria2:
 		h, err := cores.ParseHy2(text)
 		if err != nil {
@@ -590,13 +584,8 @@ func BuildLink(proto, text string, ep netip.AddrPort, set state.Settings) (*Tunn
 		return nil, err
 	}
 	t.Config, t.Text, t.BlockIPv6 = nil, text, true
-	switch proto {
-	case cores.KankiMix:
-		t.MTU = 1280 // the KANKI MIX core's own packet size
-	default:
-		if set.MTU == 0 {
-			t.MTU = 1500 // tun2socks: the adapter stays inside this computer
-		}
+	if set.MTU == 0 {
+		t.MTU = 1500 // tun2socks: the adapter stays inside this computer
 	}
 	return t, nil
 }
@@ -681,9 +670,6 @@ func (m *Manager) ping(a *sub.Account, srv sub.Server) (int64, error) {
 			return 0, err
 		}
 		return w.Ping(ep)
-	case cores.KankiMix:
-		k, _ := cores.ParseKmix(text)
-		return cores.KmixPing(k, netip.AddrPortFrom(ep.Addr(), uint16(k.Port)))
 	case cores.VLESS:
 		return cores.TCP(ctx, ep)
 	case cores.Hysteria2:
@@ -735,8 +721,6 @@ func samples(proto string) (int, time.Duration) {
 	switch proto {
 	case cores.WireGuard, cores.AmneziaWG:
 		return 8, 60 * time.Millisecond
-	case cores.KankiMix:
-		return 12, 50 * time.Millisecond
 	default:
 		return 4, 0
 	}

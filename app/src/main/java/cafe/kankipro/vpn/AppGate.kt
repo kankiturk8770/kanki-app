@@ -20,11 +20,13 @@ import java.util.concurrent.ConcurrentHashMap
  * بین این کلاس و hev یک جفت سوکت SEQPACKET است که مرز بسته‌ها را مثل کارت شبکه نگه می‌دارد.
  * سؤال‌های DNS (پورت ۵۳/۸۵۳) همیشه رد می‌شوند، چون از طرف سرویس DNS خود اندروید فرستاده می‌شوند.
  * موتور امنزیا/وایرگارد از این استفاده نمی‌کند؛ فقط Hysteria2، Xray، حالت DNS کانکی و «فقط بازی» گیمینگ
- * (KANKI MIX و WireGuard/AmneziaWG گیمینگ، که هسته‌شان به‌جای کارت شبکه سر دیگر همین جفت سوکت را می‌گیرد).
+ * (WireGuard/AmneziaWG گیمینگ، که هسته‌شان به‌جای کارت شبکه سر دیگر همین جفت سوکت را می‌گیرد).
  *
  * بی‌اثر روی پینگ بازی:
  *   - صاحب هر اتصال فقط بار اول پرسیده می‌شود و در حافظه می‌ماند (بسته‌های بعدی بازی فقط یک جست‌وجوی جدول‌اند)؛
- *     اتصالی که صاحبش معلوم نشد تا ۲۵۰ میلی‌ثانیه دوباره پرسیده نمی‌شود.
+ *     اتصالی که صاحبش معلوم نشد تا ۲۵۰ میلی‌ثانیه دوباره پرسیده نمی‌شود. The answer is kept only for a while (UDP 30 s,
+ *     TCP 60 s, and a TCP connection's entry goes with its FIN/RST): a local port the system hands to another app later is
+ *     asked again, so a closed app never rides on a game's old entry and a game is never refused for a closed app's.
  *   - بسته‌ی برنامه‌ی بسته‌شده همان‌جا دور ریخته می‌شود و به هسته نمی‌رسد.
  *   - reject: به TCP برنامه‌ی بسته‌شده (فقط وقتی صاحبش معلوم است) فوری RST و به UDP آن «پورت در دسترس نیست» (ICMP) برمی‌گردد، تا برنامه
  *     بفهمد اینترنت ندارد و پشت سر هم دوباره نفرستد (پردازنده و صف کارت شبکه برای بازی خالی می‌ماند).
@@ -58,6 +60,9 @@ class AppGate(
     }.toSet()
 
     companion object {
+        const val UDP_TTL_MS = 30_000L
+        const val TCP_TTL_MS = 60_000L
+
         /** شناختن صاحب هر اتصال از اندروید ۱۰ ممکن است */
         val supported: Boolean get() = Build.VERSION.SDK_INT >= 29
 
@@ -71,13 +76,13 @@ class AppGate(
     private val allowed: Set<Int> = allowedUids
     private val pair: Array<ParcelFileDescriptor> = ParcelFileDescriptor.createReliableSocketPair()
 
-    /** سر دیگر جفت سوکت؛ به‌جای کارت شبکه به hev (یا هسته‌ی KANKI MIX / libawg) داده می‌شود */
+    /** سر دیگر جفت سوکت؛ به‌جای کارت شبکه به hev (یا هسته‌ی libawg) داده می‌شود */
     val innerFd: Int get() = pair[1].fd
     val inner: ParcelFileDescriptor get() = pair[1]
 
     private val cm: ConnectivityManager? = svc.getSystemService(ConnectivityManager::class.java)
-    private val tcpOwners = ConcurrentHashMap<Long, Int>()
-    private val udpOwners = ConcurrentHashMap<Long, Int>()
+    private val tcpOwners = OwnerCache(TCP_TTL_MS)
+    private val udpOwners = OwnerCache(UDP_TTL_MS)
     /** اتصال‌هایی که صاحبشان معلوم نشد ← زمانی که دوباره پرسیده شوند */
     private val unknown = ConcurrentHashMap<Long, Long>()
     private val tunOut = FileOutputStream(tun.fileDescriptor)
@@ -145,7 +150,7 @@ class AppGate(
         // تکه‌های بعدی یک بسته‌ی بزرگ پورت ندارند؛ با MTU بزرگ کارت تقریباً پیش نمی‌آید
         if (((b(p, 6) and 0x1f) shl 8 or b(p, 7)) != 0) return false
         val hl = (b(p, 0) and 0xf) * 4
-        if (n < hl + 4) return false
+        if (hl < 20 || n < hl + 4) return false
         val sport = (b(p, hl) shl 8) or b(p, hl + 1)
         val dport = (b(p, hl + 2) shl 8) or b(p, hl + 3)
         val dst = (b(p, 16).toLong() shl 24) or (b(p, 17).toLong() shl 16) or (b(p, 18).toLong() shl 8) or b(p, 19).toLong()
@@ -153,14 +158,13 @@ class AppGate(
         if (dnsPort && dst in dnsDst) return true
         val key = (dst shl 32) or (dport.toLong() shl 16) or sport.toLong()
         val map = if (proto == 6) tcpOwners else udpOwners
-        val uid = map[key] ?: run {
-            val now = System.currentTimeMillis()
+        val now = System.nanoTime() / 1_000_000L
+        val uid = map.get(key, now) ?: run {
             val retry = unknown[key]
             if (retry != null && now < retry) return dnsPort
             owner(proto, p, sport, dport).also { u ->
                 if (u >= 0) {
-                    if (map.size > 4096) map.clear()
-                    map[key] = u
+                    map.put(key, u, now)
                     unknown.remove(key)
                 } else {
                     if (unknown.size > 4096) unknown.clear()
@@ -172,6 +176,8 @@ class AppGate(
         val system = uid in 0 until android.os.Process.FIRST_APPLICATION_UID
         val ok = uid in allowed || (system && (!strict || dport == 53)) || (uid < 0 && dnsPort)
         refusable = !ok && uid >= 0
+        // the connection ends with this segment: its local port may go to another app next
+        if (proto == 6 && n >= hl + 14 && (b(p, hl + 13) and 0x05) != 0) map.remove(key)
         return ok
     }
 
@@ -210,12 +216,14 @@ class AppGate(
     private fun refuse(p: ByteArray, n: Int) {
         if (n < 20 || (b(p, 0) shr 4) != 4) return
         val hl = (b(p, 0) and 0xf) * 4
+        if (hl < 20 || n < hl + 8) return
         val out: ByteArray = when (b(p, 9)) {
             6 -> {
                 if (n < hl + 20) return
                 val flags = b(p, hl + 13)
                 if (flags and 0x04 != 0) return                     // به RST جواب داده نمی‌شود
                 val dataOff = (b(p, hl + 12) shr 4) * 4
+                if (dataOff < 20) return
                 val total = (b(p, 2) shl 8) or b(p, 3)
                 val segLen = (total - hl - dataOff).coerceAtLeast(0) + (if (flags and 0x02 != 0) 1 else 0) + (if (flags and 0x01 != 0) 1 else 0)
                 val o = ByteArray(40)
@@ -259,4 +267,31 @@ class AppGate(
             -1
         }
     }
+}
+
+/**
+ * the owner (uid) of each connection key, each answer kept [ttlMs] from when the system gave it (never refreshed by traffic:
+ * a long flow is simply asked again). At [cap] entries the expired ones go first, then all.
+ */
+internal class OwnerCache(private val ttlMs: Long, private val cap: Int = 4096) {
+    private class Seen(val uid: Int, val at: Long)
+    private val m = ConcurrentHashMap<Long, Seen>()
+
+    fun get(key: Long, now: Long): Int? {
+        val s = m[key] ?: return null
+        if (now - s.at >= ttlMs || now < s.at) { m.remove(key, s); return null }
+        return s.uid
+    }
+
+    fun put(key: Long, uid: Int, now: Long) {
+        if (m.size >= cap) {
+            m.entries.removeIf { now - it.value.at >= ttlMs }
+            if (m.size >= cap) m.clear()
+        }
+        m[key] = Seen(uid, now)
+    }
+
+    fun remove(key: Long) { m.remove(key) }
+
+    val size: Int get() = m.size
 }

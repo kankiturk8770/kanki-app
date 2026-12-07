@@ -73,8 +73,18 @@ class StoreFlowTest {
                     else if (j.getLong("plan_id") != 12L || !(j.optBoolean("new_account") xor j.has("activation_code"))) 400 to """{"error":"invalid_body"}"""
                     else 200 to """$ORDER"""
                 }
-                path.startsWith("/api/app/orders/") && path.endsWith("/status") ->
-                    200 to (if (paid) """{"status":"paid","activation_code":"$code"}""" else """{"status":"pending"}""")
+                // like panel 3.85: POST with the device id in the body; another device, or an order it does not
+                // have, gets 404 unknown_order (the order id alone, which is in the wallet memo's reach, reads nothing)
+                path.startsWith("/api/app/orders/") && path.endsWith("/status") && method == "POST" -> {
+                    val id = path.removePrefix("/api/app/orders/").removeSuffix("/status")
+                    if (JSONObject(body).optString("device_id") != DEVICE) 404 to """{"error":"unknown_order"}"""
+                    else when (id) {
+                        "AbCdEfGhIjKlMnOpQrStUvWx" -> 200 to (if (paid) """{"status":"paid","activation_code":"$code"}""" else """{"status":"pending"}""")
+                        "FfOoRrGgEeDdCcOoDdEeXxYy" -> 200 to """{"status":"paid","activation_code":"javascript:alert(1)"}"""
+                        "EeXxPpIiRrEeDdXxXxXxXxXx" -> 200 to """{"status":"expired"}"""
+                        else -> 404 to """{"error":"unknown_order"}"""
+                    }
+                }
                 path == "/api/app/toman-intent/status" && method == "POST" -> {
                     // like panel 3.84.1: only the device that made the purchase gets an answer
                     val j = JSONObject(body)
@@ -172,9 +182,22 @@ class StoreFlowTest {
         LangState.lang = "fa"
         assertEquals("دلار \u206698,765\u2069 ت · تون‌کوین \u2066$3.457\u2069", rateLine(r))
         assertTrue("ASCII digits only, in Persian too", rateLine(r)!!.none { it in '۰'..'۹' })
-        assertEquals(AppApi.Status("pending", null), AppApi.status(hosts(), o.orderId))
+        assertEquals(AppApi.Status("pending", null), AppApi.status(hosts(), o.orderId, DEVICE))
         paid = true
-        assertEquals(AppApi.Status("paid", code), AppApi.status(hosts(), o.orderId))
+        assertEquals(AppApi.Status("paid", code), AppApi.status(hosts(), o.orderId, DEVICE))
+        // panel 3.85: the status is a POST carrying this device's id; another device learns nothing of the order
+        assertTrue(seen.contains("panel POST /api/app/orders/${o.orderId}/status"))
+        assertTrue(seen.none { it.startsWith("panel GET /api/app/orders/") })
+        assertEquals(AppApi.Status("expired", null), AppApi.status(hosts(), o.orderId, "ffffffffffffffff-other"))
+        // a forged code is never paid; the panel's own expired is final; an order it does not know is expired
+        assertEquals(AppApi.Status("pending", null), AppApi.status(hosts(), "FfOoRrGgEeDdCcOoDdEeXxYy", DEVICE))
+        assertEquals(AppApi.Status("expired", null), AppApi.status(hosts(), "EeXxPpIiRrEeDdXxXxXxXxXx", DEVICE))
+        assertEquals(AppApi.Status("expired", null), AppApi.status(hosts(), "UuNnKkNnOoWwNnOoRrDdEeRr", DEVICE))
+        // a malformed order id never leaves the phone
+        val sent = seen.size
+        for (bad in listOf("../../api/app/trial", "", "a".repeat(200), "AbCd EfGh"))
+            assertEquals(bad, AppApi.Status("expired", null), AppApi.status(hosts(), bad, DEVICE))
+        assertEquals(sent, seen.size)
         val renew = AppApi.tonOrder(hosts(), 12, code, "")
         assertEquals(o.memo, renew.memo)
         val err = runCatching { AppApi.tonOrder(hosts(), 12, null, "bad") }.exceptionOrNull()

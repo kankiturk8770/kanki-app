@@ -29,7 +29,7 @@ class RoutesTest {
     @Test fun v4() = check("203.0.113.9", listOf("203.0.113.8", "1.1.1.1", "0.0.0.0", "255.255.255.255"))
     @Test fun v6() = check("2001:db8::9", listOf("2001:db8::8", "2606:4700::1111", "::", "ffff::1"))
 
-    /** KANKI MIX با دو مسیر (۱.۴۴): خود سرور و ورودی تانل ایرانش هر دو بیرون از VPN، بقیه یک بار داخل */
+    /** دو سرور (Hysteria2 با ورودی تانل): هر دو بیرون از VPN، بقیه یک بار داخل */
     @Test fun twoServers() {
         val a = InetAddress.getByName("203.0.113.9").address
         val b = InetAddress.getByName("5.6.7.8").address

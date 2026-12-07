@@ -10,7 +10,7 @@
       ▼
  kanki-svc.exe (Windows Service، SYSTEM)
    ├─ core      اشتراک، تنظیمات، اتصال، نگهبان اتصال، اتصال دوباره، پینگ همه
-   ├─ cores     لینک‌های KANKI MIX / microtun / VLESS / Hysteria2، کانفیگ Xray و Hysteria، پینگ واقعی هر پروتکل
+   ├─ cores     لینک‌های VLESS / Hysteria2، کانفیگ Xray و Hysteria، پینگ واقعی هر پروتکل
    ├─ tunnel    Wintun + هسته‌ی هر پروتکل، آدرس، مسیرها، DNS
    └─ firewall  WFP: کیل سوییچ، جلوگیری از نشت DNS و IPv6، تقسیم ترافیک
  xray.exe / hysteria.exe  برنامه‌های رسمی (همان نسخه‌ی اندروید)، فقط SOCKS روی 127.0.0.1، در Job Object سرویس
@@ -19,7 +19,6 @@
 | پروتکل | موتور روی ویندوز |
 |---|---|
 | WireGuard، AmneziaWG (۲) | `amneziawg-go` روی Wintun |
-| KANKI MIX | همان هسته‌ی Go اندروید (`kmix-core/mobile`، `StartDevice`) روی Wintun |
 | microtun | همان کلاینت Go اندروید (`mtun-core/mtun`) روی Wintun |
 | VLESS | `xray.exe` + tun2socks روی Wintun (مثل اندروید: Xray + hev-socks5-tunnel) |
 | Hysteria2 | `hysteria.exe` + tun2socks روی Wintun |
@@ -53,7 +52,7 @@
 - برای انتشار عمومی امضای کد (Authenticode) لازم است؛ فایل‌ها هنوز امضا ندارند (SmartScreen هشدار می‌دهد).
 
 ### چیزهایی که این نسخه ندارد
-- تقسیم ترافیک بر اساس برنامه (و «فقط بازی» KANKI MIX/microtun): در ویندوز درایور کرنل امضاشده لازم دارد؛ عمداً حذف شد.
+- تقسیم ترافیک بر اساس برنامه : در ویندوز درایور کرنل امضاشده لازم دارد؛ عمداً حذف شد.
 - چت اضطراری و ربات راهنما: عمداً نیستند. OpenVPN: عمداً نیست.
 - پرچم کشورها: ویندوز ایموجی پرچم ندارد؛ کد کشور در دایره نشان داده می‌شود.
 
@@ -71,7 +70,7 @@
 | لینک‌ها، کانفیگ Xray/Hysteria، پینگ هر پروتکل | `service/internal/cores/` |
 | کانفیگ رمزشده (kseal1) | `service/internal/sub/seal.go` |
 | DPAPI | `service/internal/state/dpapi_windows.go` |
-| Wintun، هسته‌ها، آدرس، مسیر، DNS | `service/internal/tunnel/` (`cores_windows.go`: KANKI MIX، microtun، Xray/Hysteria + tun2socks) |
+| Wintun، هسته‌ها، آدرس، مسیر، DNS | `service/internal/tunnel/` (`cores_windows.go`: Xray/Hysteria + tun2socks) |
 | برنامه (WPF) | `ui/KankiVPN/` (`MainWindow.xaml`، تم‌ها `Theme.cs`، تست سرعت `Speed.cs`، کشورها `Countries.cs`، ترجمه `Strings.cs`) |
 | ظاهر کشیده‌شده (کپی کد اندروید) | `Gfx.cs` (رنگ، گرادیان، ساعت انیمیشن)، `Draw.cs` (شیشه، آیکن‌ها، لوگو، گیج، ضربان پینگ، پس‌زمینه)، `Orb.cs` (دکمه‌ی اتصال و تعقیب گیمینگ)، `WorldMap.cs` (نقشه) |
 | داده‌ی نقشه و پرچم‌ها | `Assets/countries.bin` (از Natural Earth با `tools/packmap.py`)، `Assets/flags/*.png` (پرچم‌های Noto) |

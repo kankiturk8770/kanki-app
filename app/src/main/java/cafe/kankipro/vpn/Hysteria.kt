@@ -48,16 +48,18 @@ data class HyUri(
 ) {
     companion object {
         fun parse(text: String): HyUri {
-            val s = text.trim().replaceFirst("hy2://", "hysteria2://")
+            // the #name is only a label (spaces, «|», Persian): java.net.URI would reject it, so it never reaches the parser
+            val s = text.trim().replaceFirst("hy2://", "hysteria2://").substringBefore('#')
             require(s.startsWith("hysteria2://")) { "not a hysteria2 link" }
+            require(s.none { it == '\r' || it == '\n' }) { "hysteria2: bad link" }
             val u = java.net.URI(s)
             val host = u.host?.removePrefix("[")?.removeSuffix("]")?.takeIf { it.isNotBlank() } ?: error("hysteria2: no server address")
             val q = (u.rawQuery ?: "").split("&").filter { it.contains("=") }.associate {
                 val p = it.split("=", limit = 2)
-                p[0] to URLDecoder.decode(p[1], "UTF-8")
+                p[0] to pct(p[1])
             }
             return HyUri(
-                auth = URLDecoder.decode(u.rawUserInfo ?: "", "UTF-8"),
+                auth = pct(u.rawUserInfo ?: ""),
                 host = host,
                 port = if (u.port > 0) u.port else 443,
                 sni = q["sni"]?.takeIf { it.isNotBlank() } ?: host,
@@ -66,6 +68,9 @@ data class HyUri(
             )
         }
 
+        /** percent-decoding only: a «+» in a password stays «+» (URLDecoder alone would make it a space) */
+        internal fun pct(v: String): String = URLDecoder.decode(v.replace("+", "%2B"), "UTF-8")
+
         /**
          * متنی که برنامه برای Hysteria2 نگه می‌دارد، شبیه کانفیگ وایرگارد ساخته می‌شود
          * تا تنظیمات DNS و MTU و برنامه‌های مستثنی با همان توابع قبلی روی آن اعمال شوند.
@@ -73,7 +78,8 @@ data class HyUri(
         fun wrap(uri: String): String {
             val u = uri.trim()
             val h = parse(u)
-            return "[Interface]\n[Hysteria2]\nEndpoint = ${h.host}:${h.port}\nURI = $u\n"
+            val host = if (h.host.contains(':')) "[${h.host}]" else h.host
+            return "[Interface]\n[Hysteria2]\nEndpoint = $host:${h.port}\nURI = $u\n"
         }
     }
 }
@@ -95,8 +101,6 @@ object HyEngine {
     @Volatile internal var dnsGate = false
     /** وقتی هسته‌ی hysteria خودش (بدون دستور کاربر) از بین برود true می‌شود */
     @Volatile internal var crashed = false
-    /** اتصال فعلی KANKI MIX است (هسته‌ی Go داخل همین پروسه) */
-    @Volatile internal var kmix = false
     /** اتصال فعلی WireGuard/AmneziaWG گیمینگ است (هسته‌ی libawg.so)؛ دریافت و ارسال از گزارش‌های خود هسته */
     @Volatile internal var awg = false
     @Volatile internal var coreRx = 0L
@@ -104,14 +108,14 @@ object HyEngine {
     /** حالت DNS بدون دروازه: شمارنده‌های کل گوشی در لحظه‌ی اتصال (سرعت واقعی اینترنت گوشی) */
     @Volatile internal var dnsBase: Pair<Long, Long>? = null
 
-    /** این متن با این موتور بالا می‌آید: Hysteria2، Xray، DNS کانکی یا KANKI MIX */
-    fun isHy(text: String) = text.contains("hysteria2://") || XrayCfg.isXray(text) || KankiDns.isDns(text) || KmixUri.isKmix(text) || isAwgGated(text)
+    /** این متن با این موتور بالا می‌آید: Hysteria2، Xray، DNS کانکی یا WireGuard/AmneziaWG با هسته‌ی کانکی */
+    fun isHy(text: String) = text.contains("hysteria2://") || XrayCfg.isXray(text) || KankiDns.isDns(text) || isAwgGated(text)
 
     /**
      * WireGuard / AmneziaWG در گیمینگ (خط GameOnly): موتور خود کتابخانه‌ی امنزیا کارت VPN را خودش می‌سازد و دروازه نمی‌تواند جلویش
      * بنشیند؛ پس در گیمینگ همین سرویس با هسته‌ی جدای libawg.so (awg-core، همان amneziawg-go کتابخانه) وصل می‌شود.
      */
-    fun isAwgGated(text: String) = text.contains("[Peer]", ignoreCase = true) && !KmixUri.isKmix(text) &&
+    fun isAwgGated(text: String) = text.contains("[Peer]", ignoreCase = true) &&
         text.lines().any { (it.trim().startsWith("GameOnly", ignoreCase = true) || it.trim().startsWith(AWG_OWN, ignoreCase = true)) && it.contains("=") }
 
     /** این خط یعنی WireGuard/AmneziaWG بی دروازه هم با هسته‌ی خود کانکی (libawg.so) بالا بیاید (وقتی موتور کتابخانه‌ی امنزیا رد کرد) */
@@ -129,7 +133,8 @@ object HyEngine {
         state = STARTING
         val app = ctx.applicationContext
         try {
-            app.startService(Intent(app, KankiHyService::class.java).setAction(KankiHyService.START))
+            // Android 8+: a service started from the background (Always-On, the tile) must be a foreground service
+            androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, KankiHyService::class.java).setAction(KankiHyService.START))
         } catch (e: Exception) {
             state = IDLE
             throw IllegalStateException("hysteria2: open the app and connect from there (${e.javaClass.simpleName})")
@@ -163,7 +168,6 @@ object HyEngine {
      */
     fun stats(): Pair<Long, Long>? = when {
         state != UP -> null
-        kmix -> KmixCore.stats()
         awg -> coreRx to coreTx
         dnsMode && !dnsGate -> deviceStats()?.let { now ->
             val b = dnsBase ?: now.also { dnsBase = it }
@@ -189,8 +193,6 @@ class KankiHyService : VpnService() {
         const val START = "cafe.kankipro.vpn.HY_START"
         /** MTU پیش‌فرض کارت شبکه برای tun2socks (فقط داخل گوشی است؛ بزرگ‌تر یعنی بسته‌ی کمتر و سرعت بیشتر) */
         const val TUN_MTU = 8500
-        /** MTU کارت شبکه‌ی KANKI MIX؛ باید با tunMTU در kmix-core/mobile/mobile.go یکی باشد */
-        const val KMIX_MTU = 1280
 
         /** the running service (for protect() of probe sockets); null when no VPN of ours runs */
         @Volatile private var running: java.lang.ref.WeakReference<KankiHyService>? = null
@@ -220,6 +222,8 @@ class KankiHyService : VpnService() {
     private fun cancelled(my: Int) = gen != my
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // started with startForegroundService (the app, Always-On, the tile): foreground at once, before any work
+        goForeground()
         if (intent?.action == START) {
             val my = synchronized(this) { ++gen }
             val text = HyEngine.pending
@@ -234,24 +238,57 @@ class KankiHyService : VpnService() {
         return START_NOT_STICKY
     }
 
+    private fun goForeground() {
+        val n = KankiNotif.build(this, LastConfig.title(this), tr("در حال اتصال…"))
+        if (Build.VERSION.SDK_INT >= 34) startForeground(KankiNotif.ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(KankiNotif.ID, n)
+    }
+
     private fun doStart(text: String?, my: Int) {
         try {
             start(text ?: error("hysteria2: no config"), my)
         } catch (t: Throwable) {
-            // تلاش لغو‌شده را کسی که لغوش کرده (shutdown) جمع کرده؛ خطا گزارش نمی‌شود
-            if (cancelled(my)) return
-            HyEngine.lastError = t.message ?: t.javaClass.simpleName
-            HyEngine.state = HyEngine.FAILED
-            shutdown()
+            // تلاش لغو‌شده را کسی که لغوش کرده (shutdown) جمع کرده؛ خطا گزارش نمی‌شود. وگرنه اول همین تلاش جمع می‌شود و بعد
+            // FAILED، همه زیر یک قفل: شکست دیرهنگام یک تلاش هرگز اتصال تلاش تازه‌تر را نمی‌بندد
+            synchronized(this) {
+                if (cancelled(my)) return
+                HyEngine.lastError = t.message ?: t.javaClass.simpleName
+                shutdownIf(my)
+                HyEngine.state = HyEngine.FAILED
+            }
         }
     }
 
+    /** shutdown only while attempt [my] is still the current one (a newer attempt is never torn down by an older one) */
+    private fun shutdownIf(my: Int) = synchronized(this) {
+        if (cancelled(my)) return@synchronized
+        shutdown()
+    }
+
+    /**
+     * a core of attempt [my] exited on its own: if that attempt is the live connection, it is torn down and reported,
+     * atomically (a newer attempt that started meanwhile is left alone)
+     */
+    private fun coreExited(my: Int, why: String) = synchronized(this) {
+        if (cancelled(my) || HyEngine.state != HyEngine.UP) return@synchronized
+        HyEngine.crashed = true
+        HyEngine.lastError = why
+        shutdownIf(my)
+        HyEngine.state = HyEngine.IDLE
+    }
+
+    private fun keepLog(line: String) = synchronized(log) {
+        log.append(line).append('\n')
+        if (log.length > 6000) log.delete(0, log.length - 4000)
+    }
+
     private fun start(text: String, my: Int) {
+        // the log of the attempt before never shows up in this attempt's error
+        synchronized(log) { log.setLength(0) }
         val lines = text.lines().map { it.trim() }
         fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
         if (XrayCfg.isXray(text)) return startXray(v("URI") ?: error("xray: link missing"), lines, my)
         if (KankiDns.isDns(text)) return startDns(lines, my)
-        if (KmixUri.isKmix(text)) return startKmix(v("URI") ?: error("kanki mix: link missing"), lines, my)
         if (HyEngine.isAwgGated(text)) return startAwg(text, my)
         val uri = HyUri.parse(v("URI") ?: error("hysteria2: link missing"))
         val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
@@ -269,15 +306,14 @@ class KankiHyService : VpnService() {
         val auth = SocksAuth.random()
         val socksPort = auth.freePort()
 
-        fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         val hyCfg = buildString {
-            append("server: ").append(q(server)).append('\n')
-            append("auth: ").append(q(uri.auth)).append('\n')
-            append("tls:\n  sni: ").append(q(uri.sni)).append("\n  insecure: ").append(uri.insecure).append('\n')
-            uri.obfsPassword?.let { append("obfs:\n  type: salamander\n  salamander:\n    password: ").append(q(it)).append('\n') }
+            append("server: ").append(yamlQ(server)).append('\n')
+            append("auth: ").append(yamlQ(uri.auth)).append('\n')
+            append("tls:\n  sni: ").append(yamlQ(uri.sni)).append("\n  insecure: ").append(uri.insecure).append('\n')
+            uri.obfsPassword?.let { append("obfs:\n  type: salamander\n  salamander:\n    password: ").append(yamlQ(it)).append('\n') }
             append("fastOpen: true\n")
-            append("socks5:\n  listen: ").append(q("${auth.host}:$socksPort"))
-                .append("\n  username: ").append(q(auth.user)).append("\n  password: ").append(q(auth.pass))
+            append("socks5:\n  listen: ").append(yamlQ("${auth.host}:$socksPort"))
+                .append("\n  username: ").append(yamlQ(auth.user)).append("\n  password: ").append(yamlQ(auth.pass))
                 .append("\n  disableUDP: false\n")
         }
         val hyFile = File(filesDir, "hy2.yaml").apply { writeText(hyCfg) }
@@ -292,26 +328,12 @@ class KankiHyService : VpnService() {
             killStaleCores()
             pb.start().also { proc = it }
         }
-        Thread({
-            runCatching {
-                p.inputStream.bufferedReader().forEachLine { line ->
-                    synchronized(log) {
-                        log.append(line).append('\n')
-                        if (log.length > 6000) log.delete(0, log.length - 4000)
-                    }
-                }
-            }
-        }, "kanki-hy2-log").start()
+        readLog(p, "hy2")
 
         // اگر هسته بعد از اتصال از بین رفت (مثلاً اندروید پروسه را کشت)، تونل بسته و وضعیت گزارش می‌شود
         Thread({
-            runCatching { p.waitFor() }
-            if (!cancelled(my) && HyEngine.state == HyEngine.UP) {
-                HyEngine.crashed = true
-                HyEngine.lastError = "hysteria core exited. " + lastLog()
-                shutdown()
-                HyEngine.state = HyEngine.IDLE
-            }
+            awaitExit(p)
+            coreExited(my, "hysteria core exited. " + lastLog())
         }, "kanki-hy2-mon").start()
 
         // صبر تا هسته به سرور وصل شود و پراکسی محلی را باز کند
@@ -438,9 +460,7 @@ class KankiHyService : VpnService() {
                 if (cancelled(my)) error("dns: cancelled")
                 KankiDns.buildGateTun(this, TUN_MTU).also { tun = it }
             }
-            val f = KankiDns.Forwarder(this, fd, targets)
-            dnsFwd = f
-            f.reregister()
+            val f = forwarder(fd, targets, my)
             val hevFile = writeHev(TUN_MTU, KankiDns.GATE_IP, socksPort, auth)
             synchronized(this) {
                 if (cancelled(my)) error("dns: cancelled")
@@ -463,10 +483,11 @@ class KankiHyService : VpnService() {
             if (cancelled(my)) error("dns: cancelled")
             KankiDns.buildTun(this, excluded, included).also { tun = it }
         }
-        val f = KankiDns.Forwarder(this, fd, targets)
-        dnsFwd = f
-        f.reregister()
-        Thread({ f.run() }, "kanki-dns").start()
+        val f = forwarder(fd, targets, my)
+        synchronized(this) {
+            if (cancelled(my)) error("dns: cancelled")
+            Thread({ f.run() }, "kanki-dns").start()
+        }
         keepRegistered(f, my)
         synchronized(this) {
             if (cancelled(my)) error("dns: cancelled")
@@ -475,8 +496,26 @@ class KankiHyService : VpnService() {
         }
     }
 
+    /**
+     * the forwarder of attempt [my]: owned by the service (shutdown stops it) only while that attempt is current, checked
+     * under the same lock as shutdown before and after the registration (a slow registration never leaks its 16-thread pool)
+     */
+    private fun forwarder(fd: ParcelFileDescriptor, targets: List<KankiDns.Target>, my: Int): KankiDns.Forwarder {
+        val f = KankiDns.Forwarder(this, fd, targets)
+        synchronized(this) {
+            if (cancelled(my)) { f.stop(); error("dns: cancelled") }
+            dnsFwd = f
+        }
+        f.reregister()
+        synchronized(this) {
+            if (cancelled(my) || dnsFwd !== f) { f.stop(); error("dns: cancelled") }
+        }
+        return f
+    }
+
     /** the address stays allowed for hours on the server; register again every 20 minutes anyway */
     private fun keepRegistered(f: KankiDns.Forwarder, my: Int) {
+        if (cancelled(my)) return
         Thread({
             while (!cancelled(my) && dnsFwd === f) {
                 runCatching { Thread.sleep(20 * 60_000L) }.onFailure { return@Thread }
@@ -498,24 +537,10 @@ class KankiHyService : VpnService() {
             killStaleCores()
             pb.start().also { proc = it }
         }
+        readLog(p, tag)
         Thread({
-            runCatching {
-                p.inputStream.bufferedReader().forEachLine { line ->
-                    synchronized(log) {
-                        log.append(line).append('\n')
-                        if (log.length > 6000) log.delete(0, log.length - 4000)
-                    }
-                }
-            }
-        }, "kanki-$tag-log").start()
-        Thread({
-            runCatching { p.waitFor() }
-            if (!cancelled(my) && HyEngine.state == HyEngine.UP) {
-                HyEngine.crashed = true
-                HyEngine.lastError = "$tag core exited. " + lastLog()
-                shutdown()
-                HyEngine.state = HyEngine.IDLE
-            }
+            awaitExit(p)
+            coreExited(my, "$tag core exited. " + lastLog())
         }, "kanki-$tag-mon").start()
         val end = System.currentTimeMillis() + waitMs
         while (System.currentTimeMillis() < end) {
@@ -603,25 +628,19 @@ class KankiHyService : VpnService() {
                             HyEngine.coreTx = o.optLong("tx")
                         }
                         line == "WAIT" -> {}
-                        else -> synchronized(log) {
+                        else -> {
                             android.util.Log.i("KankiAwg", line.take(200))
-                            log.append(line).append('\n')
-                            if (log.length > 6000) log.delete(0, log.length - 4000)
+                            keepLog(line)
                         }
                     }
                 }
-            }
+            }.onFailure { keepLog("awg output: ${it.javaClass.simpleName}") }
         }, "kanki-awg-log").start()
         Thread({
-            runCatching { p.waitFor() }
-            uapiFile.delete()
+            awaitExit(p)
+            if (uapiFile.exists() && !uapiFile.delete()) android.util.Log.w("KankiAwg", "settings file not removed")
             ready.put("")
-            if (!cancelled(my) && HyEngine.state == HyEngine.UP) {
-                HyEngine.crashed = true
-                HyEngine.lastError = "wireguard core exited. " + lastLog()
-                shutdown()
-                HyEngine.state = HyEngine.IDLE
-            }
+            coreExited(my, "wireguard core exited. " + lastLog())
         }, "kanki-awg-mon").start()
 
         val b = Builder().setSession("Kanki · WireGuard").setMtu(mtu)
@@ -637,7 +656,7 @@ class KankiHyService : VpnService() {
             if (cancelled(my)) error("wireguard: cancelled")
             (b.establish() ?: error("VPN permission is missing")).also { tun = it }
         }
-        sendTun(sock, gated(fd, games, my), my)
+        sendTun(sock, gated(fd, games, my), p, my)
         val r = ready.poll(15, java.util.concurrent.TimeUnit.SECONDS)
         if (r.isNullOrEmpty()) error("wireguard: " + (lastLog().ifBlank { "the core did not start" }))
         synchronized(this) {
@@ -657,10 +676,12 @@ class KankiHyService : VpnService() {
     }
 
     /** کارت VPN را از راه سوکت یونیکس (SCM_RIGHTS) به هسته می‌دهد؛ هسته سوکت را کمی بعد از ADDR باز می‌کند */
-    private fun sendTun(sock: File, fd: ParcelFileDescriptor, my: Int) {
+    private fun sendTun(sock: File, fd: ParcelFileDescriptor, p: Process, my: Int) {
         val end = System.currentTimeMillis() + 5_000
         var last: Exception? = null
         while (System.currentTimeMillis() < end && !cancelled(my)) {
+            // the core already exited: no one will ever take the VPN, its own words are the error
+            if (!p.isAlive) error("wireguard: " + lastLog().ifBlank { "the core exited" })
             try {
                 android.net.LocalSocket().use { s ->
                     s.connect(android.net.LocalSocketAddress(sock.path, android.net.LocalSocketAddress.Namespace.FILESYSTEM))
@@ -688,8 +709,26 @@ class KankiHyService : VpnService() {
             if (pid == me) return@forEach
             runCatching {
                 val cmd = File(d, "cmdline").readText()
-                if (cmd.contains("libhysteria.so") || cmd.contains("libxray.so") || cmd.contains("libkmix.so") || cmd.contains("libawg.so")) android.os.Process.killProcess(pid)
+                if (cmd.contains("libhysteria.so") || cmd.contains("libxray.so") || cmd.contains("libawg.so")) android.os.Process.killProcess(pid)
             }
+        }
+    }
+
+    /** the core's output, kept for the error report */
+    private fun readLog(p: Process, tag: String) {
+        Thread({
+            runCatching { p.inputStream.bufferedReader().forEachLine { keepLog(it) } }
+                .onFailure { keepLog("$tag output: ${it.javaClass.simpleName}") }
+        }, "kanki-$tag-log").start()
+    }
+
+    /** waits for the core to exit; an interrupted wait kills it (no orphan core) */
+    private fun awaitExit(p: Process) {
+        try {
+            p.waitFor()
+        } catch (e: InterruptedException) {
+            p.destroyForcibly()
+            Thread.currentThread().interrupt()
         }
     }
 
@@ -711,126 +750,10 @@ class KankiHyService : VpnService() {
         }
     }
 
-    /**
-     * KANKI MIX: کارت شبکه‌ی VPN مستقیم به هسته‌ی Go (برنامه‌ی جدای libkmix.so) داده می‌شود؛ بدون tun2socks.
-     * آی‌پی سرور از مسیرهای VPN بیرون است تا سوکت‌های خود هسته دور خودشان نچرخند.
-     * MTU ثابت ۱۲۸۰ است (باید با tunMTU هسته یکی باشد): بسته‌ی رمزشده هیچ‌وقت روی موبایل تکه نمی‌شود.
-     */
-    private fun startKmix(link: String, lines: List<String>, my: Int) {
-        fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
-        val u = KmixUri.parse(link)
-        val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
-        val excluded = (v("ExcludedApplications") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val included = included(lines)
-        val gaming = v("Gaming")?.let { it == "1" } ?: u.gaming
-        val games = gameOnly(lines)
-
-        val addrs = InetAddress.getAllByName(u.host)
-        val ip = addrs.firstOrNull { it is Inet4Address } ?: addrs.first()
-        val server = if (ip is Inet4Address) "${ip.hostAddress}:${u.pickPort()}" else "[${ip.hostAddress}]:${u.pickPort()}"
-
-        val b = Builder()
-            .setSession("Kanki · KANKI MIX")
-            .setMtu(KMIX_MTU)
-            .addAddress("10.77.0.2", 32)
-        serverRoutes(b, ip)
-        tunDns = dns
-        dns.forEach { d -> runCatching { b.addDnsServer(d) } }
-        // «فقط بازی»: همه‌ی برنامه‌ها (حتی مستثنی‌ها) داخل VPN می‌مانند تا دروازه بقیه را ببندد
-        if (games == null) {
-            if (included.isNotEmpty()) included.forEach { pkg -> runCatching { b.addAllowedApplication(pkg) } }
-            else excluded.forEach { pkg -> runCatching { b.addDisallowedApplication(pkg) } }
-        }
-        // گیمینگ: کارت شبکه «حجمی» است تا اندروید و برنامه‌ها به‌روزرسانی و دانلود سنگین را روی آن نگذارند؛ IPv4 و IPv6
-        // هر دو گرفته می‌شوند (serverRoutes) و هیچ برنامه‌ای اجازه‌ی دور زدن ندارد (allowBypass صدا زده نمی‌شود)
-        if (Build.VERSION.SDK_INT >= 29) b.setMetered(true)
-
-        val bin = KmixCore.binary(this)
-        if (!bin.exists()) error("kanki mix: core is missing in this build")
-        val fd = synchronized(this) {
-            if (cancelled(my)) error("kanki mix: cancelled")
-            killStaleCores()
-            (b.establish() ?: error("VPN permission is missing")).also { tun = it }
-        }
-        // «فقط بازی»: هسته به‌جای کارت شبکه سر دیگر دروازه را می‌گیرد
-        val coreFd = if (games != null) synchronized(this) {
-            if (cancelled(my)) error("kanki mix: cancelled")
-            gameGate(fd, games).also { gate = it; it.start() }.inner
-        } else fd
-        // تا ~۲۲ ثانیه: هسته بالا می‌آید و سرور کلید این کاربر را می‌سنجد (کلید اشتباه یا سرور خاموش = خطای روشن)
-        KmixCore.start(bin, coreFd, server, u.key, u.fecData, u.fecParity, gaming, u.portSpec()) { why ->
-            // هسته بعد از اتصال خودش از بین رفت (مثلاً اندروید پروسه‌اش را کشت): تونل بسته و وضعیت گزارش می‌شود
-            if (!cancelled(my) && HyEngine.state == HyEngine.UP) {
-                HyEngine.crashed = true
-                HyEngine.lastError = why
-                shutdown()
-                HyEngine.state = HyEngine.IDLE
-            }
-        }
-        synchronized(this) {
-            if (cancelled(my)) { KmixCore.stop(); error("kanki mix: cancelled") }
-            HyEngine.kmix = true
-            HyEngine.state = HyEngine.UP
-        }
-        // در حالت گیمینگ وای‌فای و دیتا با هم: هسته بسته را روی بهترین و فقط ترمیم لازم را روی دیگری می‌فرستد
-        if (gaming) kmixPaths(my)
-    }
-
-    /** درخواست‌های شبکه (وای‌فای، دیتا) که تا قطع باز می‌مانند */
-    private val kmNets = java.util.concurrent.CopyOnWriteArrayList<android.net.ConnectivityManager.NetworkCallback>()
-
-    /**
-     * هر شبکه‌ی گوشی یک مسیر KANKI MIX: سوکت UDP خودش، بیرون از VPN (protect) و بسته به همان شبکه. دیتای موبایل حتی وقتی
-     * وای‌فای وصل است بالا می‌ماند (requestNetwork). اینترنت خود گوشی هیچ‌وقت بسته نمی‌شود.
-     */
-    private fun kmixPaths(my: Int) {
-        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        for ((name, transport) in listOf("wifi" to android.net.NetworkCapabilities.TRANSPORT_WIFI, "cell" to android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
-            val req = android.net.NetworkRequest.Builder()
-                .addTransportType(transport)
-                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .build()
-            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
-                @Volatile var cur: android.net.Network? = null
-                override fun onAvailable(network: android.net.Network) {
-                    if (cancelled(my) || cur == network) return
-                    cur = network
-                    Thread({ runCatching { kmixPath(name, network) } }, "kanki-kmix-$name").start()
-                }
-                override fun onLost(network: android.net.Network) {
-                    if (cur != network) return
-                    cur = null
-                    Thread({ runCatching { KmixCore.dropPath(name) } }, "kanki-kmix-$name").start()
-                }
-            }
-            runCatching { cm.requestNetwork(req, cb); kmNets.add(cb) }
-        }
-    }
-
-    private fun kmixPath(name: String, network: android.net.Network) {
-        val ds = java.net.DatagramSocket(null as java.net.SocketAddress?)
-        try {
-            ds.bind(InetSocketAddress(0))
-            protect(ds)
-            network.bindSocket(ds)
-            ParcelFileDescriptor.fromDatagramSocket(ds).use { pfd -> KmixCore.addPath(name, pfd) }
-        } finally {
-            ds.close()
-        }
-    }
-
     @Synchronized
     fun shutdown() {
         gen++   // هر تلاش در حال اجرا لغو می‌شود
-        // هسته‌ی KANKI MIX حتی وقتی هنوز منتظر جواب سرور است (kmix هنوز false) بسته می‌شود، تا آن تلاش فوراً تمام شود
-        // روی رشته‌ی اصلی (onRevoke / onDestroy) نه: stop تا چند ثانیه منتظر جواب هسته می‌ماند
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) KmixCore.stopAsync()
-        else KmixCore.stop()
-        HyEngine.kmix = false
         HyEngine.awg = false
-        kmNets.forEach { cb -> runCatching { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(cb) } }
-        kmNets.clear()
         dnsFwd?.stop()
         dnsFwd = null
         HyEngine.dnsMode = false
@@ -860,6 +783,10 @@ class KankiHyService : VpnService() {
 
 /** همه‌ی آدرس‌های یک خانواده به‌جز یکی (۳۲ مسیر برای IPv4، ۱۲۸ برای IPv6 که روی‌هم همه‌چیز را می‌پوشانند) */
 /** همه‌ی IPv4 به‌جز چند نشانی (سرور و ورودی‌های تانلش)؛ با یک نشانی همان routesExcluding */
+/** a double-quoted YAML scalar: no value (password, SNI) can end the string or start a new line of the config */
+internal fun yamlQ(s: String): String = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
+    .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+
 internal fun routesExcludingAll(ips: List<ByteArray>): List<Pair<String, Int>> {
     val xs = ips.filter { it.size == 4 }.map { java.math.BigInteger(1, it).toLong() }.distinct()
     if (xs.size <= 1) return routesExcluding(ips.first())

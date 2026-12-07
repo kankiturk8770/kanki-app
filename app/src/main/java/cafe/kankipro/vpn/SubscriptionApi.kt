@@ -139,7 +139,7 @@ object SubscriptionApi {
      * همان race برای هر کاری روی هر آدرس (block)؛ اگر همه شکست خوردند، مفیدترین دلیل (PanelError) برمی‌گردد: «کد
      * ناشناخته»ی یک پنل واقعی مهم‌تر از قطع بودن یک واسطه است.
      */
-    fun raceWith(items: List<String>, block: (String) -> String): Pair<String, String> {
+    fun raceWith(items: List<String>, deadlineMs: Long = RACE_MS, block: (String) -> String): Pair<String, String> {
         if (items.isEmpty()) throw PanelError(PanelError.Kind.NO_HOSTS)
         if (items.size == 1) return try { items[0] to block(items[0]) } catch (e: Exception) { throw PanelError.of(e) }
         val done = java.util.concurrent.LinkedBlockingQueue<Result<Pair<String, String>>>()
@@ -154,8 +154,15 @@ object SubscriptionApi {
             }.apply { isDaemon = true; start() }
         }
         var best: PanelError? = null
+        // one deadline for the whole race (not 45 s per host)
+        val end = System.nanoTime() + deadlineMs * 1_000_000L
         repeat(items.size) {
-            val r = done.poll(45, java.util.concurrent.TimeUnit.SECONDS) ?: return@repeat
+            val left = (end - System.nanoTime()) / 1_000_000L
+            if (left <= 0) { threads.forEach { it.interrupt() }; throw best ?: PanelError(PanelError.Kind.NETWORK) }
+            val r = done.poll(left, java.util.concurrent.TimeUnit.MILLISECONDS) ?: run {
+                threads.forEach { it.interrupt() }
+                throw best ?: PanelError(PanelError.Kind.NETWORK)
+            }
             r.onSuccess { ok ->
                 over.set(true)
                 threads.forEach { it.interrupt() }
@@ -165,6 +172,9 @@ object SubscriptionApi {
         }
         throw best ?: PanelError(PanelError.Kind.NETWORK)
     }
+
+    /** the whole wait of [raceWith], however many hosts */
+    const val RACE_MS = 45_000L
 
     /** سرآیند کد اشتراک (پنل ۳.۶۷.۱ به بعد)؛ کد دیگر در هیچ آدرسی نیست */
     const val CODE_HEADER = "X-Kanki-Sub"
@@ -310,6 +320,9 @@ object SubscriptionApi {
 
     private val protocolTitles = setOf("openvpn", "wireguard", "amneziawg", "hysteria2")
 
+    /** protocols an older panel may still list that this app no longer runs */
+    internal val RETIRED_PROTOS = setOf("kankimix")
+
     /** پیام ادمین از JSON داخل صفحه‌ی اشتراک (<script id="data">)؛ پنل‌های قدیمی آن را ندارند */
     /** JSON داخل <script id="data"> صفحه‌ی اشتراک؛ null اگر نباشد */
     private fun dataJson(html: String): org.json.JSONObject? {
@@ -317,14 +330,16 @@ object SubscriptionApi {
         return runCatching { org.json.JSONObject(raw) }.getOrNull()
     }
 
-    private fun notice(html: String): AppNotice? {
-        val raw = Regex("""(?is)<script[^>]*id="data"[^>]*>(.*?)</script>""").find(html)?.groupValues?.get(1) ?: return null
-        val m = runCatching { org.json.JSONObject(raw).optJSONObject("app_msg") }.getOrNull() ?: return null
+    private fun notice(d: org.json.JSONObject?): AppNotice? {
+        val m = d?.optJSONObject("app_msg") ?: return null
         val text = m.optString("text").trim()
         return if (text.isEmpty()) null else AppNotice(m.optString("id"), text, m.optLong("until") * 1000)
     }
 
-    fun parse(html: String, base: String): Account {
+    fun parse(html: String, baseIn: String): Account {
+        val base = canon(baseIn)
+        // the page data, parsed once
+        val d0 = dataJson(html)
         val clean = html.replace(Regex("(?is)<script.*?</script>|<style.*?</style>"), "")
         val lines = decode(clean.replace(Regex("<[^>]+>"), "\n"))
             .lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -352,19 +367,22 @@ object SubscriptionApi {
             // config links carry private keys: only fetch them from the panel we logged in to
             val url = if (raw.startsWith("http")) raw else base + raw
             if (!url.startsWith("$base/")) return@mapNotNull null
-            val node = Regex("""[?&]node=([^&]+)""").find(raw)?.groupValues?.get(1) ?: "local"
+            val node = Regex("""[?&]node=([^&#]+)""").find(raw)?.groupValues?.get(1)
+                ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+                ?.takeIf { n -> n.isNotBlank() && n.length <= 120 && n.none { it.isISOControl() } } ?: "local"
             val name = headings.lastOrNull { it.first < m.range.first }?.second ?: node
             // Hysteria2 در صفحه‌ی اشتراک فقط دکمه‌ی QR دارد؛ همان آدرس بدون /qr متن لینک hysteria2:// را می‌دهد
-            // KANKI MIX هم مثل Hysteria2 فقط QR دارد. دکمه‌های QR و «لینک» بقیه (amneziawg/qr، wireguard/uri) هم همان کانفیگ‌اند:
+            // دکمه‌های QR و «لینک» بقیه (amneziawg/qr، wireguard/uri) هم همان کانفیگ‌اند:
             // آدرس بدون پسوند، متن خود کانفیگ است؛ پس هر کانفیگ فقط یک بار شمرده می‌شود
             val proto = m.groupValues[2].substringBefore("/")
+            // a protocol the app no longer runs (KANKI MIX, retired in 1.51) is not offered at all
+            if (proto in RETIRED_PROTOS) return@mapNotNull null
             ConfigLink(protocol = proto, node = node, nodeName = name, url = url.replace(Regex("/$proto/[a-z0-9]+\\?"), "/$proto?"))
         }.distinctBy { it.url }.toList()
 
         // اطلاعات واقعی که پنل در data-* صفحه گذاشته (مرورگر با جاوااسکریپت از همین‌ها حساب می‌کند)
         fun attr(name: String) = Regex("""$name="([^"]*)"""").find(html)?.groupValues?.get(1)?.trim().orEmpty()
         // پنل ۳ عددها را در داده‌ی صفحه می‌گذارد (data-traffic-* دیگر نیست)؛ اگر صفت قدیمی بود همان
-        val d0 = dataJson(html)
         val expiresAt = PanelTime.parse(attr("data-expires"))
             ?: d0?.optLong("expires_ts", 0L)?.takeIf { it > 946684800L }?.times(1000)
         val limitGb = attr("data-traffic-limit").toDoubleOrNull() ?: d0?.takeIf { it.has("limit_gb") }?.optDouble("limit_gb")?.takeIf { !it.isNaN() }
@@ -390,10 +408,10 @@ object SubscriptionApi {
             createdAt = d0?.optLong("created_ts", 0L)?.takeIf { it > 946684800L }?.times(1000),
             limitGb = limitGb,
             usedGb = usedGb,
-            notice = notice(html),
-            dns = dataJson(html)?.optJSONObject("dns")?.let { parseDns(it) },
-            dnsUnavailable = dataJson(html)?.optJSONObject("dns")?.optBoolean("unavailable", false) == true,
-            xray = dataJson(html)?.optJSONArray("xray")?.let { a ->
+            notice = notice(d0),
+            dns = d0?.optJSONObject("dns")?.let { parseDns(it) },
+            dnsUnavailable = d0?.optJSONObject("dns")?.optBoolean("unavailable", false) == true,
+            xray = d0?.optJSONArray("xray")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
                     .map {
                         XrayLink(
@@ -404,14 +422,15 @@ object SubscriptionApi {
                     }
                     .filter { XrayCfg.supported(it.link) }
             } ?: emptyList(),
-            exits = dataJson(html)?.optJSONArray("nodes")?.let { parseExits(it) } ?: emptyMap(),
-            awg = dataJson(html)?.optJSONArray("nodes")?.let { parseAwg(it) } ?: emptyMap(),
-            viaProto = dataJson(html)?.optJSONArray("nodes")?.let { parseVia(it) } ?: emptyMap(),
+            exits = d0?.optJSONArray("nodes")?.let { parseExits(it) } ?: emptyMap(),
+            awg = d0?.optJSONArray("nodes")?.let { parseAwg(it) } ?: emptyMap(),
+            viaProto = d0?.optJSONArray("nodes")?.let { parseVia(it) } ?: emptyMap(),
         ).also {
             // ۱.۳۷ (بررسی امنیتی): فقط صفحه‌ای که از خود آدرس‌های کانکی آمده می‌تواند آدرس تازه‌ی کانکی اضافه کند؛ پنل دیگری
             // (کاربر می‌تواند با لینک هر پنلی وارد شود) نباید آدرسی بگذارد که بعداً کد اشتراک کانکی به آن برود
-            if (canon(base) in KANKI_HOSTS) dataJson(html)?.optString("sub_base")?.trim()?.trimEnd('/')
-                ?.takeIf { it.startsWith("https://") && it.length < 120 && !it.contains(' ') && !it.contains('@') && it.count { c -> c == '/' } == 2 }
+            // only a bare https origin (https://host[:port]) the same as PanelLink reads it: no user part, path or odd characters
+            if (base in KANKI_HOSTS) d0?.optString("sub_base")?.trim()?.trimEnd('/')
+                ?.takeIf { it.startsWith("https://") && it.length < 120 && PanelLink.origin(it) == it }
                 ?.let { b -> panelSubBase = b }
         }
     }
@@ -479,14 +498,6 @@ data class ConfigInfo(
 
     companion object {
         fun parse(text: String): ConfigInfo {
-            if (KmixUri.isKmix(text)) {
-                val u = runCatching { KmixUri.parse(text) }.getOrNull()
-                return ConfigInfo(
-                    endpoint = u?.let { "${it.host}:${it.port}" } ?: "—", address = "—", dns = "—", mtu = "1280",
-                    obfuscation = u?.let { "ChaCha20 · KCP" + (if (it.fecParity > 0) " + FEC ${it.fecData}+${it.fecParity}" else "") + if (it.ports != null) " · ${it.ports.first}-${it.ports.last}" else "" },
-                    transport = "UDP", cipher = "KANKI MIX",
-                )
-            }
             if (XrayCfg.isXray(text)) {
                 val link = text.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) }?.substringAfter("=")?.trim().orEmpty()
                 val (h, p) = runCatching { XrayCfg.endpoint(link) }.getOrDefault("—" to 0)
@@ -514,11 +525,10 @@ data class ConfigInfo(
 /**
  * اعمال MTU دلخواه روی کانفیگ وایرگارد/امنزیا. فقط کمتر از MTU خود کانفیگ (که پنل ۳.۳۲ به بعد از روی هسته و تانل‌های سر راه
  * حساب می‌کند تا بسته روی اینترنت موبایل تکه نشود)؛ عدد بزرگ‌تر نادیده گرفته می‌شود (قبلاً MTU دلخواه ۱۳۸۰ جای ۱۳۲۰ پنل
- * می‌نشست و بسته‌ی ۱۴۴۰ بایتی تکه می‌شد). کانفیگ‌های دیگر (KANKI MIX) اصلاً عوض نمی‌شوند: اندازه‌شان را هسته می‌گیرد.
+ * می‌نشست و بسته‌ی ۱۴۴۰ بایتی تکه می‌شد).
  */
 fun applyMtu(cfg: String, mtu: String): String {
     val v = mtu.trim().toIntOrNull()?.takeIf { it in 576..9000 } ?: return cfg
-    if (KmixUri.isKmix(cfg)) return cfg
     val lines = cfg.lines().toMutableList()
     val i = lines.indexOfFirst { it.trim().startsWith("MTU", ignoreCase = true) && it.contains("=") }
     val panel = if (i >= 0) lines[i].substringAfter("=").trim().toIntOrNull() else null

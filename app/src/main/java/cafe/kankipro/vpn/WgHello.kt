@@ -140,11 +140,14 @@ class WgHello private constructor(
             return v
         }
 
+        /** a header type is a 32-bit field: anything outside it is clamped (a span past it made pick() divide by zero) */
+        private const val U32 = 0xffffffffL
+
         /** «123» یا «100-200» (AmneziaWG 2)؛ پیش‌فرض نوع ساده‌ی وایرگارد */
-        private fun range(v: String?, def: Long): LongRange {
+        internal fun range(v: String?, def: Long): LongRange {
             val s = v?.trim().orEmpty()
             if (s.isEmpty()) return def..def
-            val p = s.split("-").mapNotNull { it.trim().toLongOrNull() }
+            val p = s.split("-").mapNotNull { it.trim().toLongOrNull()?.coerceIn(0L, U32) }
             return when {
                 p.size == 2 && p[0] <= p[1] -> p[0]..p[1]
                 p.size == 1 -> p[0]..p[0]
@@ -170,7 +173,7 @@ class WgHello private constructor(
             if (host.isBlank()) return null
             fun i(k: String) = kv[k]?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val awg = Awg(
-                jc = i("jc").coerceAtMost(16), jmin = i("jmin"), jmax = i("jmax"),
+                jc = i("jc").coerceAtMost(16), jmin = i("jmin").coerceAtMost(1280), jmax = i("jmax").coerceAtMost(1280),
                 s1 = i("s1").coerceAtMost(1024), s2 = i("s2").coerceAtMost(1024),
                 h1 = range(kv["h1"], 1), h2 = range(kv["h2"], 2), h3 = range(kv["h3"], 3),
             )

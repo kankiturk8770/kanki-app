@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"hash"
 	"net"
@@ -79,41 +78,6 @@ func TCP(ctx context.Context, to netip.AddrPort) (int64, error) {
 		return 0, errors.New("no answer")
 	}
 	return best, nil
-}
-
-// ---------------------------------------------------------------- KANKI MIX (KmixHello.kt)
-
-const kmixPing, kmixPong = 0x03, 0x04
-
-// KmixPing: a ping packet sealed with the user's key; the server answers a pong.
-func KmixPing(k *Kmix, to netip.AddrPort) (int64, error) {
-	key, _ := hex.DecodeString(k.Key)
-	aead, err := chacha20poly1305.New(key)
-	if err != nil {
-		return 0, err
-	}
-	var payload [16]byte
-	return exchange(to, func() [][]byte {
-		_, _ = rand.Read(payload[:])
-		nonce := make([]byte, 12)
-		_, _ = rand.Read(nonce)
-		var padb [1]byte
-		_, _ = rand.Read(padb[:])
-		plain := make([]byte, 3+len(payload)+int(padb[0])%65)
-		plain[0], plain[1], plain[2] = kmixPing, 0, byte(len(payload))
-		copy(plain[3:], payload[:])
-		return [][]byte{aead.Seal(nonce, nonce, plain, nil)}
-	}, func(p []byte) bool {
-		if len(p) < 12+16+3 {
-			return false
-		}
-		plain, err := aead.Open(nil, p[:12], p[12:], nil)
-		if err != nil || len(plain) < 3 {
-			return false
-		}
-		n := int(plain[1])<<8 | int(plain[2])
-		return plain[0] == kmixPong && n == len(payload) && len(plain) >= 3+n && string(plain[3:3+n]) == string(payload[:])
-	})
 }
 
 // ---------------------------------------------------------------- WireGuard / AmneziaWG (WgHello.kt)

@@ -12,7 +12,7 @@ namespace KankiVPN
         public string Id = "";
         public Color Gold, GoldLight, GoldDeep, Shine, Ink, Text, Sub, BgTop, BgMid, BgBottom;
         public Color Surface, Surface2, Panel, OnGold, Accent, Connected;
-        public Color ModeSmart, ModeGame, ModeAnti, ModeDns, Mix, Danger, Warn, UserCountry, ToggleOn;
+        public Color ModeSmart, ModeGame, ModeAnti, ModeDns, Danger, Warn, UserCountry, ToggleOn;
         public Color GameAlt, Tracer, NavTop, NavBottom, OnNav;
         /// <summary>Colour of the gaming runners; null = the gaming colour.</summary>
         public Color? Runner;
@@ -29,7 +29,7 @@ namespace KankiVPN
                 Surface = L(a.Surface, b.Surface), Surface2 = L(a.Surface2, b.Surface2), Panel = L(a.Panel, b.Panel),
                 OnGold = L(a.OnGold, b.OnGold), Accent = L(a.Accent, b.Accent), Connected = L(a.Connected, b.Connected),
                 ModeSmart = L(a.ModeSmart, b.ModeSmart), ModeGame = L(a.ModeGame, b.ModeGame), ModeAnti = L(a.ModeAnti, b.ModeAnti),
-                ModeDns = L(a.ModeDns, b.ModeDns), Mix = L(a.Mix, b.Mix), Danger = L(a.Danger, b.Danger), Warn = L(a.Warn, b.Warn),
+                ModeDns = L(a.ModeDns, b.ModeDns), Danger = L(a.Danger, b.Danger), Warn = L(a.Warn, b.Warn),
                 UserCountry = L(a.UserCountry, b.UserCountry), ToggleOn = L(a.ToggleOn, b.ToggleOn),
                 GameAlt = L(a.GameAlt, b.GameAlt), Tracer = L(a.Tracer, b.Tracer),
                 NavTop = L(a.NavTop, b.NavTop), NavBottom = L(a.NavBottom, b.NavBottom), OnNav = L(a.OnNav, b.OnNav),
@@ -56,7 +56,7 @@ namespace KankiVPN
                 Surface = H(0xE6000000), Surface2 = H(0xF0070600), Panel = H(0xFF000000), OnGold = H(0xFF0D0B00),
                 Accent = H(0xFFFFF3B0), Connected = H(0xFFFFE566),
                 ModeSmart = H(0xFFFFD60A), ModeGame = H(0xFFFF9F0A), ModeAnti = H(0xFFFFF3B0), ModeDns = H(0xFFE0AE2E),
-                Mix = H(0xFFFF9F0A), Danger = H(0xFFFF453A), Warn = H(0xFFFF9F0A), UserCountry = H(0xFFFFF3B0), ToggleOn = H(0xFFFFD60A),
+                Danger = H(0xFFFF453A), Warn = H(0xFFFF9F0A), UserCountry = H(0xFFFFF3B0), ToggleOn = H(0xFFFFD60A),
                 GameAlt = H(0xFFFFE566), Tracer = H(0xFFFFFFFF),
                 NavTop = H(0xFFFFE566), NavBottom = H(0xFFFFD60A), OnNav = H(0xFF0D0B00),
             },
@@ -68,7 +68,7 @@ namespace KankiVPN
                 Surface = H(0xE6070203), Surface2 = H(0xF00E0406), Panel = H(0xFF070203), OnGold = H(0xFFFFFFFF),
                 Accent = H(0xFFF2C879), Connected = H(0xFFF2C879),
                 ModeSmart = H(0xFFE8203F), ModeGame = H(0xFFF2C879), ModeAnti = H(0xFFFF6B8E), ModeDns = H(0xFFB565D9),
-                Mix = H(0xFFF2C879), Danger = H(0xFFFF4D4D), Warn = H(0xFFF5B342), UserCountry = H(0xFFF2C879), ToggleOn = H(0xFFE8203F),
+                Danger = H(0xFFFF4D4D), Warn = H(0xFFF5B342), UserCountry = H(0xFFF2C879), ToggleOn = H(0xFFE8203F),
                 GameAlt = H(0xFFFF5C74), Tracer = H(0xFFFFE08A),
                 NavTop = H(0xFFC0152F), NavBottom = H(0xFF6E0918), OnNav = H(0xFFFFFFFF),
             },

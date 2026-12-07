@@ -3,7 +3,6 @@
 // packets differs:
 //
 //	WireGuard / AmneziaWG  amneziawg-go (with no obfuscation keys it is plain WireGuard)
-//	KANKI MIX              the kmix-core Go core, reading and writing the adapter
 //	VLESS / Hysteria2      the official Xray / Hysteria program (SOCKS on 127.0.0.1)
 //	                       and tun2socks between the adapter and that SOCKS port
 //
@@ -102,8 +101,6 @@ func (e *Engine) Up(t core.Tunnel) (err error) {
 	case cores.WireGuard, cores.AmneziaWG, "":
 		r, luid, err = upWireGuard(e.log, t)
 		addrs = t.Config.Addresses
-	case cores.KankiMix:
-		r, luid, err = upKmix(t)
 		addrs = []netip.Prefix{netip.MustParsePrefix("10.77.0.2/32")}
 	case cores.VLESS, cores.Hysteria2:
 		r, luid, err = e.upProgram(t)

@@ -1,4 +1,4 @@
-// libawg.so: WireGuard / AmneziaWG of the Kanki app in gaming mode, a program of its own like libkmix.so (its Go
+// libawg.so: WireGuard / AmneziaWG of the Kanki app in gaming mode, a program of its own like libhysteria2.so (its Go
 // runtime never shares the app's process). Gaming mode puts every app inside the VPN and a gate in front of the
 // core (AppGate): only the chosen games get through. The amnezia library's own engine opens the VPN card itself,
 // so the gate cannot sit in front of it; this core takes whatever the app hands it (the gate's socket or the card).
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,9 +57,12 @@ func newPktDev(f *os.File, mtu int) *pktDev {
 
 func (d *pktDev) File() *os.File { return d.f }
 
+// Read: on EOF (the app closed its end) or any other read error the events channel closes, so the device's event
+// reader ends and dev.Wait() returns instead of hanging as a zombie
 func (d *pktDev) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 	n, err := d.f.Read(bufs[0][offset:])
 	if err != nil {
+		d.closeEvents()
 		return 0, err
 	}
 	sizes[0] = n
@@ -78,54 +82,92 @@ func (d *pktDev) MTU() (int, error)        { return d.mtu, nil }
 func (d *pktDev) Name() (string, error)    { return "kanki", nil }
 func (d *pktDev) Events() <-chan tun.Event { return d.events }
 func (d *pktDev) BatchSize() int           { return 1 }
+func (d *pktDev) closeEvents()             { d.once.Do(func() { close(d.events) }) }
 func (d *pktDev) Close() error {
-	d.once.Do(func() { close(d.events) })
+	d.closeEvents()
 	return d.f.Close()
 }
 
 // takeOne: the first connection to the socket brings the packet end (SCM_RIGHTS)
+// The socket file is created under umask 077, so it is 0600 from the first instant (no chmod window), and only a
+// peer running as this process's own uid may hand over the packet end.
 func takeOne(path string) (*os.File, error) {
-	_ = os.Remove(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	old := syscall.Umask(0o077)
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	syscall.Umask(old)
 	if err != nil {
 		return nil, err
 	}
 	defer l.Close()
-	_ = os.Chmod(path, 0o600)
-	_ = l.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := l.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		return nil, err
+	}
 	for {
 		c, err := l.AcceptUnix()
 		if err != nil {
 			return nil, err
 		}
-		f := recvFD(c)
+		f, err := recvFD(c, uint32(os.Getuid()))
 		c.Close()
-		if f != nil {
-			return f, nil
+		if err != nil {
+			say("log: handover refused: " + err.Error())
+			continue
 		}
+		return f, nil
 	}
 }
 
-func recvFD(c *net.UnixConn) *os.File {
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+// peerUID: the uid of the process on the other end (SO_PEERCRED, set by the kernel, cannot be forged)
+func peerUID(c *net.UnixConn) (uint32, error) {
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var cred *syscall.Ucred
+	var cerr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, cerr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); err != nil {
+		return 0, err
+	}
+	if cerr != nil {
+		return 0, cerr
+	}
+	return cred.Uid, nil
+}
+
+func recvFD(c *net.UnixConn, uid uint32) (*os.File, error) {
+	got, err := peerUID(c)
+	if err != nil {
+		return nil, err
+	}
+	if got != uid {
+		return nil, fmt.Errorf("peer uid %d is not %d", got, uid)
+	}
+	if err := c.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return nil, err
+	}
 	b, oob := make([]byte, 16), make([]byte, syscall.CmsgSpace(4*4))
 	_, oobn, _, _, err := c.ReadMsgUnix(b, oob)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	msgs, err := syscall.ParseSocketControlMessage(oob[:oobn])
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	for _, m := range msgs {
 		if fds, err := syscall.ParseUnixRights(&m); err == nil && len(fds) > 0 {
 			for _, extra := range fds[1:] {
 				syscall.Close(extra)
 			}
-			return os.NewFile(uintptr(fds[0]), "tun")
+			return os.NewFile(uintptr(fds[0]), "tun"), nil
 		}
 	}
-	return nil
+	return nil, errors.New("no descriptor in the message")
 }
 
 // stats from the device's own report: received, sent, seconds since the last handshake (-1: none)
@@ -142,7 +184,10 @@ func stats(d *device.Device) (rx, tx, hs int64) {
 		if !ok {
 			continue
 		}
-		n, _ := strconv.ParseInt(v, 10, 64)
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			continue
+		}
 		switch k {
 		case "rx_bytes":
 			rx += n
@@ -154,10 +199,19 @@ func stats(d *device.Device) (rx, tx, hs int64) {
 			}
 		}
 	}
-	if sec > 0 {
-		hs = time.Now().Unix() - sec
-	}
+	hs = handshakeAge(time.Now().Unix(), sec)
 	return
+}
+
+// handshakeAge: seconds since the last handshake, -1 if none; a backward clock step never gives a negative age
+func handshakeAge(now, sec int64) int64 {
+	if sec <= 0 {
+		return -1
+	}
+	if hs := now - sec; hs > 0 {
+		return hs
+	}
+	return 0
 }
 
 func flags(args []string) map[string]string {
@@ -176,12 +230,15 @@ func run(f map[string]string) error {
 		return errors.New("--uapi and --sock are needed")
 	}
 	uapi, err := os.ReadFile(f["uapi"])
-	_ = os.Remove(f["uapi"]) // the private key does not stay on disk
+	// the private key does not stay on disk
+	if rerr := os.Remove(f["uapi"]); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		say("log: settings file not removed: " + rerr.Error())
+	}
 	if err != nil {
 		return err
 	}
-	mtu, _ := strconv.Atoi(f["mtu"])
-	if mtu < 576 || mtu > 9000 {
+	mtu, err := strconv.Atoi(f["mtu"])
+	if err != nil || mtu < 576 || mtu > 9000 {
 		mtu = 1280
 	}
 	say("WAIT")
@@ -198,15 +255,27 @@ func run(f map[string]string) error {
 		return err
 	}
 	say("READY")
-	go func() {
-		for range time.Tick(2 * time.Second) {
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-dev.Wait():
+			return errors.New("device closed")
+		case s := <-sig:
+			dev.Close()
+			return fmt.Errorf("stopped by %v", s)
+		case <-tick.C:
 			rx, tx, hs := stats(dev)
-			b, _ := json.Marshal(map[string]int64{"rx": rx, "tx": tx, "hs": hs})
+			b, err := json.Marshal(map[string]int64{"rx": rx, "tx": tx, "hs": hs})
+			if err != nil {
+				return err
+			}
 			say("STAT " + string(b))
 		}
-	}()
-	<-dev.Wait()
-	return errors.New("device closed")
+	}
 }
 
 func main() {

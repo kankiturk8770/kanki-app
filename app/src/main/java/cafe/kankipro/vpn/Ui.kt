@@ -52,7 +52,7 @@ import kotlin.math.sin
 // ------------------------------------------------------------------ رنگ‌ها
 
 /**
- * یک تم رنگی کامل. هر تم یک خانواده‌ی رنگی بسته است و همه‌ی رنگ‌های معنایی (وصل، چهار حالت، KANKI MIX، خطا،
+ * یک تم رنگی کامل. هر تم یک خانواده‌ی رنگی بسته است و همه‌ی رنگ‌های معنایی (وصل، چهار حالت، خطا،
  * هشدار، کشور شما روی نقشه، کلید روشن، آدمک‌ها و تیرهای گیمینگ) را خودش و از همان خانواده می‌دهد.
  */
 class Palette(
@@ -65,8 +65,6 @@ class Palette(
     val connected: Color,
     /** رنگ چهار حالت: چهار رنگ هماهنگ با تم (هم‌شدت و هم‌روشنی) تا کاشی‌ها از هم جدا و کنار هم یکدست باشند */
     val modeSmart: Color, val modeGame: Color, val modeAnti: Color, val modeDns: Color,
-    /** KANKI MIX (و پروتکل‌های دیگر از همین تُن‌ها؛ protoColor) */
-    val mix: Color,
     /** خطا (فقط جای خطا) و هشدار (حجم یا زمان کم، پینگ متوسط) */
     val danger: Color, val warn: Color,
     /** کشور خود کاربر روی نقشه */
@@ -90,7 +88,7 @@ class Palette(
 
 /**
  * تم‌های شیشه‌ای (۱.۳۲، طرح «Kanki Glass»): هر تم فقط یک زمینه و یک رنگ نئونی دارد و همه‌ی رنگ‌های معنایی
- * (وصل، چهار حالت، KANKI MIX، نوار پایین، …) از همین دو ساخته می‌شوند، تا کل برنامه یکدست بماند.
+ * (وصل، چهار حالت، نوار پایین، …) از همین دو ساخته می‌شوند، تا کل برنامه یکدست بماند.
  * خطا و هشدار در همه‌ی تم‌ها یکی‌اند.
  */
 private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, ink: Long = 0xFF0A0D0B, text: Long = 0xFFF2F5F1, sub: Long = 0xFFA9B3AB): Palette {
@@ -107,7 +105,6 @@ private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, ink: L
         accent = hi,
         connected = a,
         modeSmart = a, modeGame = a, modeAnti = a, modeDns = a,
-        mix = a,
         danger = Color(0xFFFF6C65), warn = Color(0xFFFFC24A),
         userCountry = hi,
         toggleOn = a,
@@ -145,7 +142,7 @@ fun lerpPalette(a: Palette, b: Palette, f: Float) = Palette(
     connected = lerp(a.connected, b.connected, f),
     modeSmart = lerp(a.modeSmart, b.modeSmart, f), modeGame = lerp(a.modeGame, b.modeGame, f),
     modeAnti = lerp(a.modeAnti, b.modeAnti, f), modeDns = lerp(a.modeDns, b.modeDns, f),
-    mix = lerp(a.mix, b.mix, f), danger = lerp(a.danger, b.danger, f), warn = lerp(a.warn, b.warn, f),
+    danger = lerp(a.danger, b.danger, f), warn = lerp(a.warn, b.warn, f),
     userCountry = lerp(a.userCountry, b.userCountry, f), toggleOn = lerp(a.toggleOn, b.toggleOn, f),
     gameAlt = lerp(a.gameAlt, b.gameAlt, f), tracer = lerp(a.tracer, b.tracer, f),
     navTop = lerp(a.navTop, b.navTop, f), navBottom = lerp(a.navBottom, b.navBottom, f), onNav = lerp(a.onNav, b.onNav, f),

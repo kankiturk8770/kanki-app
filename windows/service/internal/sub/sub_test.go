@@ -55,8 +55,9 @@ func TestParse(t *testing.T) {
 		byProto[s.Proto+map[bool]string{true: "@t"}[s.Tunnel]] = s
 	}
 	// an old panel's microtun link (gone in 1.44) is left out
-	if len(a.Servers) != 6 {
-		t.Fatalf("want wg, awg, hy2, kmix, awg tunnel, vless; got %+v", a.Servers)
+	// and an old panel's KANKI MIX row (retired with panel 3.85) too
+	if len(a.Servers) != 5 {
+		t.Fatalf("want wg, awg, hy2, awg tunnel, vless; got %+v", a.Servers)
 	}
 	if byProto["openvpn"].ID != "" {
 		t.Fatal("OpenVPN must not be offered")
@@ -64,8 +65,11 @@ func TestParse(t *testing.T) {
 	if h := byProto["hysteria2"]; h.URL != "https://p.example.com:2053/api/config/12/hysteria2?sub=kanki-12-abcd1234&node=local" {
 		t.Fatalf("hy2: %+v", h)
 	}
-	if k := byProto["kankimix"]; k.URL == "" || k.Lat != 50.1 {
-		t.Fatalf("kmix: %+v", k)
+	if k, ok := byProto["kankimix"]; ok {
+		t.Fatalf("KANKI MIX must not be offered: %+v", k)
+	}
+	if h := byProto["hysteria2"]; h.Lat != 50.1 {
+		t.Fatalf("hy2 exit: %+v", h)
 	}
 	if _, ok := byProto["microtun"]; ok {
 		t.Fatal("microtun is gone")
@@ -148,7 +152,7 @@ func TestLoadAndConfig(t *testing.T) {
 	c := NewClient()
 	c.HTTP = srv.Client()
 	a, err := c.Load(context.Background(), srv.URL, "kanki-12-abcd1234")
-	if err != nil || len(a.Servers) != 6 {
+	if err != nil || len(a.Servers) != 5 {
 		t.Fatal(a, err)
 	}
 	text, err := c.Config(context.Background(), a, a.Servers[0])
@@ -224,7 +228,6 @@ func TestParseRealPanelPage(t *testing.T) {
 	}
 	for _, id := range []string{
 		"de/amneziawg", "de@tunnel/amneziawg", "de@tunnel/wireguard", "de/hysteria2", "de@tunnel/hysteria2",
-		"local/kankimix", "de/kankimix", "de@tunnel/kankimix",
 	} {
 		if _, ok := got[id]; !ok {
 			t.Errorf("missing %s (have %v)", id, len(got))
@@ -233,8 +236,11 @@ func TestParseRealPanelPage(t *testing.T) {
 	if got["de/amneziawg"].Tunnel || !got["de@tunnel/amneziawg"].Tunnel || !got["de@tunnel/wireguard"].Tunnel {
 		t.Error("direct and tunnel copies mixed up")
 	}
-	if !strings.Contains(got["de/hysteria2"].URL, "/hysteria2?") || !strings.Contains(got["de/kankimix"].URL, "/kankimix?") {
-		t.Error("Hysteria2 / KANKI MIX must use the link text, not the QR")
+	if !strings.Contains(got["de/hysteria2"].URL, "/hysteria2?") {
+		t.Error("Hysteria2 must use the link text, not the QR")
+	}
+	if _, ok := got["de/kankimix"]; ok {
+		t.Error("KANKI MIX must not be offered")
 	}
 	if a.Status != "Active" || a.LimitGB != 10 || a.UsedGB != 2.5 || a.Expires != 1796550432 {
 		t.Errorf("status %q limit %v used %v expires %v", a.Status, a.LimitGB, a.UsedGB, a.Expires)

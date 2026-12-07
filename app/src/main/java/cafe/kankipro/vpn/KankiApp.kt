@@ -1,9 +1,7 @@
 package cafe.kankipro.vpn
 
 import android.app.Application
-import android.content.ComponentName
 import android.content.Context
-import android.service.quicksettings.TileService
 import org.amnezia.awg.backend.AbstractBackend
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,11 +33,13 @@ object AlwaysOn {
             try {
                 val cfg = LastConfig.cfg(app)
                 if (cfg != null && !VpnEngine.isUp(app)) {
-                    runCatching {
+                    try {
                         VpnEngine.upBlocking(app, cfg)
                         KankiNotif.show(app, LastConfig.title(app), tr("متصل"))
+                    } catch (e: Exception) {
+                        android.util.Log.w("KankiVPN", "always-on: ${e.javaClass.simpleName}")
                     }
-                    runCatching { TileService.requestListeningState(app, ComponentName(app, KankiTileService::class.java)) }
+                    KankiTileService.requestRefresh(app)
                 }
             } finally {
                 busy.set(false)

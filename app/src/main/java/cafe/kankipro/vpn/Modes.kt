@@ -33,11 +33,9 @@ enum class KMode(val key: String, val title: String, val sub: String) {
 
 object Modes {
     /**
-     * گیمینگ: سه خانواده‌ی پروتکل UDP، به ترتیب نمایش (KANKI MIX، پروتکل خود کانکی، اول).
-     * Amnezia هر دو راه را دارد: مستقیم و تانل.
+     * گیمینگ: دو خانواده‌ی پروتکل UDP، به ترتیب نمایش. Amnezia هر دو راه را دارد: مستقیم و تانل.
      */
     val GAME_FAMILIES = listOf(
-        "kankimix" to listOf("kankimix"),
         "amnezia" to listOf("amneziawg-direct", "amneziawg"),
         "wireguard" to listOf("wireguard"),
     )

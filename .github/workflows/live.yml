@@ -3,7 +3,7 @@ name: تست زنده با اشتراک تست
 on:
   push:
     branches: ["ccr-93b13567-5n0xqx"]
-    paths: [".github/live/**", ".github/workflows/live.yml", "app/**", "awg-core/**", "kmix-core/**"]
+    paths: [".github/live/**", ".github/workflows/live.yml", "app/**", "awg-core/**"]
 permissions:
   contents: read
 env:
@@ -38,7 +38,7 @@ jobs:
             go build -tags tcp -trimpath -ldflags "-X main.Version=${{ matrix.ver }}" -o $env:RUNNER_TEMP\kanki-svc-plain.exe .\cmd\kanki-svc
           } else {
             go install mvdan.cc/garble@v0.17.0
-            # only our own code is obfuscated: gVisor (used by tun2socks, KANKI MIX) walks its structs with reflect
+            # only our own code is obfuscated: gVisor (used by tun2socks) walks its structs with reflect
             $env:GOGARBLE = "kankivpn"
             $flags = $b.Substring(7).Split(' ')
             & garble @flags build -tags tcp -trimpath -ldflags "-X main.Version=${{ matrix.ver }}" -o $env:RUNNER_TEMP\kanki-svc-plain.exe .\cmd\kanki-svc
@@ -66,8 +66,8 @@ jobs:
           java-version: "17"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: kmix-core/go.mod
-          cache-dependency-path: kmix-core/go.sum
+          go-version-file: awg-core/go.mod
+          cache-dependency-path: awg-core/go.sum
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: "8.13"

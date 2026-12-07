@@ -124,9 +124,19 @@ object PanelLink {
      * The account's code named in its own page (a config link's `sub=`, an app download `/sub/<code>/app/`).
      * `endsWith`: the digits the user typed; the code found must be theirs.
      */
-    fun codeInPage(html: String, endsWith: String? = null): String? =
-        FULL_CODE.findAll(html).map { it.value }
-            .firstOrNull { c -> endsWith == null || c.endsWith("-$endsWith") }
+    fun codeInPage(html: String, endsWith: String? = null): String? {
+        fun mine(c: String?) = c != null && FULL_CODE_ONLY.matches(c) && (endsWith == null || c.endsWith("-$endsWith"))
+        // the page's own statement of its account first: data-token="…", then the page data's "sub"; a code quoted anywhere
+        // else in the page (a link, a message) only when neither is there
+        TOKEN_ATTR.findAll(html).map { it.groupValues[1] }.firstOrNull { mine(it) }?.let { return it }
+        DATA_SCRIPT.find(html)?.groupValues?.get(1)?.let { raw ->
+            runCatching { org.json.JSONObject(raw).optString("sub") }.getOrNull()?.takeIf { mine(it) }?.let { return it }
+        }
+        return FULL_CODE.findAll(html).map { it.value }.firstOrNull { mine(it) }
+    }
+
+    private val TOKEN_ATTR = Regex("""data-token="([^"]{1,200})"""")
+    private val DATA_SCRIPT = Regex("""(?is)<script[^>]*id="data"[^>]*>(.*?)</script>""")
 }
 
 /** why the subscription could not be read, told apart so the user sees what to do */

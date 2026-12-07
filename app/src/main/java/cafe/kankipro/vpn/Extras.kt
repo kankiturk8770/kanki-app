@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
-import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------ آخرین کانفیگ وصل‌شده (برای دکمه‌ی منوی کشویی)
 
@@ -50,6 +49,13 @@ object KankiNotif {
     }
 
     fun show(ctx: Context, title: String, text: String) {
+        val n = build(ctx, title, text)
+        runCatching { NotificationManagerCompat.from(ctx).notify(ID, n) }
+            .onFailure { android.util.Log.w("KankiNotif", "notify: ${it.javaClass.simpleName}") }
+    }
+
+    /** the status notification (also the VPN service's foreground notification, same [ID]) */
+    fun build(ctx: Context, title: String, text: String): android.app.Notification {
         channel(ctx)
         val open = PendingIntent.getActivity(
             ctx, 1, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -70,7 +76,7 @@ object KankiNotif {
             .addAction(0, tr("قطع اتصال"), stop)
             .addAction(0, tr("تغییر سرور"), open)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(ID, n) }
+        return n
     }
 
     fun hide(ctx: Context) { runCatching { NotificationManagerCompat.from(ctx).cancel(ID) } }
@@ -81,21 +87,27 @@ class KankiActionReceiver : BroadcastReceiver() {
     companion object { const val STOP = "cafe.kankipro.vpn.STOP" }
 
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == STOP) {
-            val r = goAsync()
-            Thread {
-                VpnEngine.downBlocking(ctx)
-                KankiNotif.hide(ctx)
-                TileService.requestListeningState(ctx, android.content.ComponentName(ctx, KankiTileService::class.java))
-                r.finish()
-            }.start()
-        }
+        if (intent.action != STOP) return
+        // the user's own Disconnect: wantOn is cleared too, so the auto-reconnect never brings the tunnel back
+        val r = goAsync()
+        AppState.from(ctx).userDisconnect().invokeOnCompletion { r.finish() }
     }
 }
 
 // ------------------------------------------------------------------ دکمه‌ی منوی کشویی اندروید
 
 class KankiTileService : TileService() {
+    companion object {
+        /** asks the system to redraw the tile (it calls onStartListening on the main thread); safe from any thread */
+        fun requestRefresh(ctx: Context) {
+            try {
+                requestListeningState(ctx, android.content.ComponentName(ctx, KankiTileService::class.java))
+            } catch (e: RuntimeException) {
+                android.util.Log.w("KankiTile", "refresh: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     override fun onStartListening() { refresh() }
 
     override fun onClick() {
@@ -113,27 +125,12 @@ class KankiTileService : TileService() {
             return
         }
         qsTile?.apply { state = Tile.STATE_UNAVAILABLE; updateTile() }
-        val st = AppState.from(ctx)
-        // وصل نیست و اشتراک هست: «اتصال هوشمند» (پینگ همه و بهترین)، مثل دکمه‌ی هوشمند خانه؛ بی‌اشتراک: آخرین کانفیگ
-        if (!up && st.loggedIn) {
-            kotlinx.coroutines.MainScope().launch {
-                if (st.account == null) runCatching { st.startupLoad() }
-                if (st.account != null) st.tapMode(KMode.SMART)
-                else if (cfg != null) runCatching { VpnEngine.up(ctx, cfg) }
-                refresh()
-            }
-            return
-        }
-        if (up && st.vstate != VState.OFF) { st.userDisconnect(); refresh(); return }
-        Thread {
-            runCatching {
-                if (up) { VpnEngine.downBlocking(ctx); KankiNotif.hide(ctx) }
-                else if (cfg != null) { VpnEngine.upBlocking(ctx, cfg); KankiNotif.show(ctx, LastConfig.title(ctx), tr("متصل")) }
-            }
-            refresh()
-        }.start()
+        // the work runs in the app's one scope (AppState), never in a scope of its own per click; the tile is redrawn when the
+        // state settles (AppState asks for it)
+        AppState.from(ctx).tileToggle(up, cfg)
     }
 
+    /** main thread only (onStartListening) */
     private fun refresh() {
         val up = VpnEngine.isUp(applicationContext)
         qsTile?.apply {
