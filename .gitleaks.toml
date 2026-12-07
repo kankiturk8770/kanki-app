@@ -8,4 +8,6 @@ paths = [
   '''app/src/test/''',
   '''windows/service/internal/.*_test\.go''',
   '''windows/service/internal/sub/testdata/''',
+  # the retired KANKI MIX core (removed in 1.51) stays in history: the scan covers every commit, so its fake test keys stay allowed
+  '''kmix-core/.*_test\.go''',
 ]
