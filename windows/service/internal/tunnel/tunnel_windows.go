@@ -101,7 +101,6 @@ func (e *Engine) Up(t core.Tunnel) (err error) {
 	case cores.WireGuard, cores.AmneziaWG, "":
 		r, luid, err = upWireGuard(e.log, t)
 		addrs = t.Config.Addresses
-		addrs = []netip.Prefix{netip.MustParsePrefix("10.77.0.2/32")}
 	case cores.VLESS, cores.Hysteria2:
 		r, luid, err = e.upProgram(t)
 		addrs = []netip.Prefix{netip.MustParsePrefix("198.18.0.1/32")}
