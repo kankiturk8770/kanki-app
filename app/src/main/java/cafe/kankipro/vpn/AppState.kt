@@ -20,6 +20,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 const val BOT_URL = "https://t.me/kankivpn_bot"
+/** ۱.۵۳: هیچ برنامه‌ای (تلگرام یا مرورگر) لینک ربات را باز نکرد */
+const val NO_TELEGRAM = "تلگرام یا مرورگری برای باز کردن ربات پیدا نشد."
+/** ۱.۵۳: تمدیدی که در ربات شروع شد، جلوی صفحه هر ۳۰ ثانیه تا ۱۵ دقیقه بعد از هر برگشت خوانده می‌شود */
+const val RENEW_TICK_MS = 30_000L
+const val RENEW_WATCH_MS = 15 * 60_000L
 const val SUPPORT_URL = "https://t.me/KANKI_VPN_ADMIN"
 /** پسوند شناسه‌ی کانفیگ دوم (از راه تانل) در اشتراک؛ همان TUNNEL_SUFFIX پنل */
 const val TUNNEL_TWIN = "@tunnel"
@@ -1183,6 +1188,8 @@ class AppState private constructor(context: Context) {
         // «فقط بازی‌ها اینترنت داشته باشند» برداشته شد (ورود بازی‌ها با سرویس‌های گوگل از آن رد نمی‌شد):
         // تنظیم قدیمی پاک می‌شود تا هیچ اتصالی دیگر برنامه‌ای را بیرون نگذارد
         prefs.edit().remove("gamesOnly").remove("autoGames").remove("appsAdded").remove("appsRemoved").apply()
+        // ۱.۵۳: خرید داخل برنامه برداشته شد: سفارش TON و خرید تومانی در انتظار نسخه‌های قبلی (توکن‌ها) از گوشی پاک می‌شوند
+        prefs.edit().remove("toman_pending").remove("ton_pending").apply()
         watchNetwork()
         watchState()
         watchHealth()
@@ -1887,26 +1894,13 @@ class AppState private constructor(context: Context) {
         try { probe(nodeId, p) } finally { pinging[key] = false }
     }
 
-    // ---------------- فروشگاه، تست رایگان، Tonkeeper و خرید تومانی از راه ربات (API خود برنامه در پنل)
+    // ---------------- ۱.۵۳: تست رایگان، تخفیف تست، و خرید / تمدید فقط در ربات تلگرام (برنامه هیچ چیزی نمی‌فروشد)
 
-    var storeOpen by mutableStateOf(false)
-    /** تمدید همین اشتراک (وقتی وارد شده) یا اشتراک تازه */
-    var storeRenew by mutableStateOf(false)
     var catalog by mutableStateOf<AppApi.Catalog?>(null)
-    var storeBusy by mutableStateOf(false)
-    var storeMsg by mutableStateOf<String?>(null)
-    /** سفارش TON در انتظار تأیید روی شبکه (برای QR و کپی اگر Tonkeeper نصب نیست) */
-    var tonOrder by mutableStateOf<AppApi.TonOrder?>(null)
-    var tonWalletMissing by mutableStateOf(false)
+    private var catalogBusy = false
     var trialBusy by mutableStateOf(false)
-    /** ۱.۴۷: فروشگاه دو مرحله دارد: ۱ پلن و کد تخفیف، ۲ قیمت لحظه‌ای و روش پرداخت */
-    var storeStep by mutableIntStateOf(1)
-    var storePlan by mutableStateOf<AppApi.Plan?>(null)
-    var storeDiscount by mutableStateOf("")
-    var quote by mutableStateOf<AppApi.Quote?>(null)
-    var quoteBusy by mutableStateOf(false)
-    var quoteMsg by mutableStateOf<String?>(null)
-    private var quoteJob: kotlinx.coroutines.Job? = null
+    /** «تمدید اشتراک» در حال گرفتن لینک ربات از پنل (لمس دوباره در این فاصله کاری نمی‌کند) */
+    var renewBusy by mutableStateOf(false)
     /** ۱.۴۷: تخفیف خرید اول این گوشی بعد از تست (از پنل)؛ null یعنی ندارد */
     var offer by mutableStateOf<AppApi.Offer?>(null)
     private var offerAt = 0L
@@ -1928,246 +1922,69 @@ class AppState private constructor(context: Context) {
             }
         }
     }
-    private var payWatch: PayWatch? = null
-    /** «بررسی وضعیت پرداخت» در حال خواندن */
-    var payChecking by mutableStateOf(false)
-
-    /** فروشگاه از صفحه‌ی ورود (اشتراک تازه)، اطلاعات حساب «تمدید سرویس» یا آیکون فروشگاه خانه */
-    fun openStore(renew: Boolean) {
-        if (tonOrder == null) resumeTon()
-        storeRenew = renew && loggedIn
-        storeMsg = null
-        // سفارش TON در انتظار: همان مرحله‌ی پرداخت؛ وگرنه از انتخاب پلن
-        storeStep = if (tonOrder != null) 2 else 1
-        storeOpen = true
-        if (catalog == null && !storeBusy) loadCatalog()
-        loadOffer()
-    }
-
-    /** مرحله‌ی ۱ → ۲: پلن و کد تخفیف انتخاب شد؛ قیمت لحظه‌ای از پنل خوانده می‌شود */
-    fun storeNext(plan: AppApi.Plan, discount: String) {
-        storePlan = plan
-        storeDiscount = discount.trim()
-        storeMsg = null
-        storeStep = 2
-        loadQuote()
-    }
-
-    /** «بازگشت» و دکمه‌ی برگشت گوشی: از مرحله‌ی ۲ به ۱ (سفارش TON در انتظار سر جایش می‌ماند)، از مرحله‌ی ۱ بستن */
-    fun storeBack() {
-        if (storeStep == 2) { storeStep = 1; storeMsg = null } else storeOpen = false
-    }
-
-    fun loadQuote() {
-        val p = storePlan ?: return
-        quoteJob?.cancel()
-        quote = null; quoteMsg = null; quoteBusy = true
-        val discount = storeDiscount
-        val job = bg.launch {
-            try {
-                quote = withContext(Dispatchers.IO) { AppApi.quote(AppApi.hosts(base), p.id, discount, DeviceId.of(ctx)) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: AppApi.OrderError) {
-                quoteMsg = orderErrorText(e.code)
-            } catch (e: Exception) {
-                quoteMsg = PanelError.of(e).persian
-            }
-        }
-        quoteJob = job
-        // فقط درخواست آخر «در حال خواندن» را خاموش می‌کند (درخواست لغوشده‌ی قبلی نه)
-        job.invokeOnCompletion { if (quoteJob === job) quoteBusy = false }
-    }
-
+    /** کاتالوگ (ربات فروش، روشن بودن تست): یک بار؛ بی جواب، دکمه‌ی تست پیش‌فرض دیده می‌شود و ربات خود برنامه باز می‌شود */
     fun loadCatalog() {
-        storeBusy = true
+        if (catalogBusy || catalog != null) return
+        catalogBusy = true
         bg.launch {
             try {
                 catalog = withContext(Dispatchers.IO) { AppApi.catalog(AppApi.hosts(base)) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                storeMsg = PanelError.of(e).persian
+                android.util.Log.i("KankiStore", "catalog: " + PanelError.of(e).kind.name)
             } finally {
-                storeBusy = false
+                catalogBusy = false
             }
         }
     }
 
-    private fun storeCode(): String? = if (storeRenew && loggedIn) code else null
-
-    /** Tonkeeper: سفارش با قیمت خود پنل، باز کردن کیف پول، و هر ۳ ثانیه خواندن وضعیت تا پنل پرداخت را روی شبکه تأیید کند */
-    fun payTon(plan: AppApi.Plan, discount: String) {
-        if (storeBusy) return
-        storeBusy = true; storeMsg = null; tonWalletMissing = false
-        bg.launch {
-            try {
-                val renewing = storeCode()
-                val o = withContext(Dispatchers.IO) { AppApi.tonOrder(AppApi.hosts(base), plan.id, renewing, discount, DeviceId.of(ctx)) }
-                // ۱.۵۱: the order is kept on the phone before the wallet opens, so a kill while paying never loses it
-                val pending = PendingTon(o, System.currentTimeMillis(), renewing, account?.let { SubSnapshot.of(it) })
-                saveTon(pending)
-                tonOrder = o
-                openTonWallet(o.uri)
-                pollOrder(pending)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: AppApi.OrderError) {
-                storeMsg = orderErrorText(e.code)
-            } catch (e: Exception) {
-                storeMsg = PanelError.of(e).persian
-            } finally {
-                storeBusy = false
-            }
-        }
-    }
-
-    private fun orderErrorText(code: String): String = when (code) {
-        "ton_unavailable", "rate_unavailable" -> "پرداخت با TON الان در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
-        "invalid_discount_code" -> "کد تخفیف معتبر نیست."
-        "quote_unavailable" -> "نرخ لحظه‌ای دریافت نشد."
-        "unknown_activation_code" -> "این اشتراک پیدا نشد؛ یک بار خارج و دوباره وارد شوید."
-        "sales_closed" -> "فروش موقتاً بسته است."
-        "bot_unavailable" -> "ربات فعلاً در دسترس نیست؛ کمی بعد دوباره امتحان کنید."
-        "plan_not_offered", "unknown_plan", "plan_required" -> "این پلن دیگر فروخته نمی‌شود."
-        else -> "درخواست انجام نشد؛ دوباره امتحان کنید."
+    /** «خرید اشتراک» بی حساب: فروشگاه ربات (`?start=buy`) */
+    fun buyInBot() {
+        if (!openUrl(ctx, AppApi.buyLink(catalog?.bot))) toast = tr(NO_TELEGRAM)
     }
 
     /**
-     * Tonkeeper (or any wallet for ton://): only a ton://transfer/ link of the shape the app builds is opened; with no wallet
-     * to open it, [tonWalletMissing] shows the QR and copy fallback
+     * ۱.۵۳: «تمدید اشتراک»: پنل یک لینک یک‌بارمصرف ربات برای همین حساب می‌دهد و تلگرام روی پلن‌های تمدید همان حساب باز
+     * می‌شود (همه‌ی روش‌های پرداخت ربات). پیش از رفتن، عکس اشتراک ذخیره می‌شود تا برگشتن به برنامه تمدید نشسته را ببیند.
+     * بی حساب = خرید. پنل قدیمی‌تر از ۳.۸۹ (بی `/api/app/renew`): خود ربات باز می‌شود و گفته می‌شود «تمدید» را بزنید.
      */
-    fun openTonWallet(uri: String) {
-        if (!AppApi.openableWalletUri(uri)) { tonWalletMissing = true; return }
-        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (i.resolveActivity(ctx.packageManager) == null) { tonWalletMissing = true; return }
-        try {
-            ctx.startActivity(i)
-        } catch (e: android.content.ActivityNotFoundException) {
-            tonWalletMissing = true
-        } catch (e: SecurityException) {
-            tonWalletMissing = true
-        }
-    }
-
-    private fun loadTon(): PendingTon? {
-        val p = PendingTon.parse(prefs.getString(PendingTon.KEY, null), System.currentTimeMillis())
-        if (p == null && prefs.contains(PendingTon.KEY)) saveTon(null)
-        return p
-    }
-
-    private fun saveTon(p: PendingTon?) {
-        if (p == null) prefs.edit().remove(PendingTon.KEY).apply() else prefs.edit().putString(PendingTon.KEY, p.toJson()).apply()
-    }
-
-    /** a TON order saved before the app was closed: its waiting view and status reads come back */
-    private fun resumeTon() {
-        if (payWatch?.active == true) return
-        val p = loadTon() ?: return
-        tonOrder = p.order
-        pollOrder(p)
-    }
-
-    /** the order is over (paid, expired, timed out, sign-out): the phone forgets it and the store leaves its waiting view */
-    private fun endTon() {
-        saveTon(null)
-        tonOrder = null
-        payChecking = false
-    }
-
-    /**
-     * خواندن وضعیت هر ۳ ثانیه (تا پایان مهلت سفارش) و فوری با برگشتن از Tonkeeper یا دکمه‌ی «بررسی وضعیت پرداخت». فقط «paid» از
-     * پنل اشتراک را فعال می‌کند؛ برنامه هرگز خودش پرداخت را تأیید نمی‌کند. The status is read with this device's id (panel 3.85:
-     * only the device that made the order gets an answer), and «paid» goes through [PurchaseAction] like a toman purchase.
-     */
-    private fun pollOrder(p: PendingTon) {
-        payWatch?.cancel()
-        val left = p.left(System.currentTimeMillis())
-        if (left <= 0) { endTon(); return }
-        val orderId = p.order.orderId
-        payWatch = PayWatch(bg, fetch = { woken ->
-            val manual = woken && payChecking
-            val st = try {
-                withContext(Dispatchers.IO) { AppApi.status(AppApi.hosts(base), orderId, DeviceId.of(ctx)) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (manual) storeMsg = PanelError.of(e).persian
-                null
-            } finally {
-                if (manual) payChecking = false
-            }
-            if (manual && st != null && st.status == "pending") toast = tr("پرداخت هنوز روی شبکه دیده نشده؛ چند ثانیه بعد دوباره بررسی می‌شود.")
-            st
-        }, onFinal = { st ->
-            endTon()
-            when (st.status) {
-                "paid" -> confirmTon(p, st.code)
-                else -> storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."
-            }
-        }, lifetimeMs = left, onTimeout = {
-            endTon()
-            storeMsg = "مهلت این سفارش تمام شد؛ دوباره سفارش دهید."
-        })
-    }
-
-    /** a paid TON order: the same rules as a toman purchase ([PurchaseAction]); another account is never switched to */
-    private suspend fun confirmTon(p: PendingTon, paid: String?) {
-        when (val act = PurchaseAction.of(loggedIn, code, p.renewing, paid)) {
-            PurchaseAction.Refresh -> {
-                storeOpen = false
-                toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
-                refresh()
-            }
-            is PurchaseAction.Login -> if (login(act.code)) {
-                storeOpen = false
-                toast = tr("پرداخت روی شبکه تأیید شد؛ اشتراک فعال شد ✅")
-            }
-            PurchaseAction.OtherAccount -> toast = tr("خرید شما تأیید شد؛ کد اشتراک تازه در ربات تلگرام برایتان فرستاده شد.")
-            PurchaseAction.Nothing -> Unit
-        }
-    }
-
-    /** برگشتن به برنامه (onResume): سفارش TON باز و خرید تومانی در انتظار همین حالا خوانده می‌شوند */
-    fun onAppResume() {
-        foreground = true
-        if (payWatch?.wake() != true) resumeTon()
-        if (tomanWatch?.wake() != true) loadPending()?.let { watchToman(it, now = true) }
-    }
-
-    /** برنامه پشت صفحه رفت: خرید تومانی در پس‌زمینه خوانده نمی‌شود (باتری و حجم)؛ با برگشتن فوری خوانده می‌شود */
-    fun onAppPause() {
-        foreground = false
-    }
-
-    /** دکمه‌ی «بررسی وضعیت پرداخت» (لمس‌های پشت‌سرهم یکی حساب می‌شوند) */
-    fun checkPayment() {
-        if (payWatch?.manual() == true) { payChecking = true; storeMsg = null }
-    }
-
-    /** خرید تومانی: توکن یک‌بارمصرف از پنل و باز کردن ربات تلگرام روی صفحه‌ی پرداخت همان پلن */
-    fun payToman(plan: AppApi.Plan) {
-        if (storeBusy) return
-        storeBusy = true; storeMsg = null
+    fun renewInBot() {
+        val c = code
+        if (!loggedIn || c == null) { buyInBot(); return }
+        if (renewBusy) return
+        renewBusy = true
         bg.launch {
             try {
-                val renewing = storeCode()
-                val intent = withContext(Dispatchers.IO) { AppApi.tomanIntent(AppApi.hosts(base), plan.id, renewing, DeviceId.of(ctx)) }
-                // ۱.۵۰: عکس اشتراک پیش از خرید و توکن همین خرید؛ برنامه خودش تأیید ربات را می‌بیند (بی لینک بازگشت)
-                val p = PendingToman(intent.token, System.currentTimeMillis(), renewing, account?.let { SubSnapshot.of(it) })
-                savePending(p)
-                watchToman(p)
-                openUrl(ctx, intent.link)
+                val link = withContext(Dispatchers.IO) { AppApi.renew(AppApi.hosts(base), c, DeviceId.of(ctx)) }
+                // signed out or switched account while the link was made: nothing opens for the old account
+                if (code != c) return@launch
+                val before = account?.let { SubSnapshot.of(it) }
+                if (before != null) savePendingRenew(PendingRenew(System.currentTimeMillis(), c, before))
+                if (!openUrl(ctx, link)) toast = tr(NO_TELEGRAM)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: AppApi.OrderError) {
-                storeMsg = orderErrorText(e.code)
+            } catch (e: AppApi.RenewError) {
+                android.util.Log.w("KankiStore", "renew: ${e.code}")
+                if (e.code == "HTTP 404") {
+                    if (openUrl(ctx, "https://t.me/" + (catalog?.bot?.takeIf { AppApi.validBot(it) } ?: BOT_URL.removePrefix("https://t.me/"))))
+                        toast = tr("در ربات «تمدید اشتراک» را بزنید.")
+                    else toast = tr(NO_TELEGRAM)
+                } else toast = tr(renewErrorText(e.code))
             } catch (e: Exception) {
-                storeMsg = PanelError.of(e).persian
+                toast = PanelError.of(e).persian
             } finally {
-                storeBusy = false
+                renewBusy = false
             }
         }
+    }
+
+    /** پیام کوتاه هر خطای پنل برای لینک تمدید */
+    fun renewErrorText(code: String): String = when (code) {
+        "sales_closed" -> "فروش موقتاً بسته است؛ کمی بعد دوباره امتحان کنید."
+        "unknown_activation_code" -> "این اشتراک در پنل پیدا نشد؛ با پشتیبانی تماس بگیرید."
+        "bot_unavailable" -> "ربات فروش الان در دسترس نیست؛ با پشتیبانی تماس بگیرید."
+        else -> "لینک تمدید گرفته نشد؛ دوباره امتحان کنید."
     }
 
     /** «دریافت تست رایگان»: یک تست برای هر دستگاه؛ کد فعال‌سازی که پنل داد همان لحظه وارد و فعال می‌شود */
@@ -2191,86 +2008,74 @@ class AppState private constructor(context: Context) {
         }
     }
 
-    // ---------------- ۱.۵۰: خرید تومانی از راه ربات، بی لینک بازگشت
+    // ---------------- ۱.۵۳: تمدیدی که در ربات شروع شد: با برگشتن به برنامه دیده می‌شود
 
-    private var tomanWatch: PayWatch? = null
-    @Volatile private var foreground = true
+    private var renewWatch: kotlinx.coroutines.Job? = null
     /** کارت شیشه‌ای «اشتراک شما با موفقیت فعال / تمدید شد» */
     var purchaseDone by mutableStateOf<PurchaseDone?>(null)
 
-    private fun loadPending(): PendingToman? {
-        val p = PendingToman.parse(prefs.getString(PendingToman.KEY, null), System.currentTimeMillis())
-        if (p == null && prefs.contains(PendingToman.KEY)) savePending(null)
+    /** تمدید در انتظار همین حساب؛ کهنه، خراب یا مال حساب دیگر پاک می‌شود */
+    private fun loadPendingRenew(): PendingRenew? {
+        val now = System.currentTimeMillis()
+        val p = PendingRenew.parse(prefs.getString(PendingRenew.KEY, null), now)?.takeIf { it.validFor(code, now) }
+        if (p == null && prefs.contains(PendingRenew.KEY)) savePendingRenew(null)
         return p
     }
 
-    private fun savePending(p: PendingToman?) {
-        if (p == null) prefs.edit().remove(PendingToman.KEY).apply() else prefs.edit().putString(PendingToman.KEY, p.toJson()).apply()
+    private fun savePendingRenew(p: PendingRenew?) {
+        if (p == null) prefs.edit().remove(PendingRenew.KEY).apply() else prefs.edit().putString(PendingRenew.KEY, p.toJson()).apply()
+    }
+
+    /** برگشتن به برنامه (onResume): تمدیدی که در ربات شروع شده همین حالا خوانده می‌شود */
+    fun onAppResume() {
+        watchRenewal()
+    }
+
+    /** برنامه پشت صفحه رفت: در پس‌زمینه چیزی خوانده نمی‌شود (باتری و حجم)؛ با برگشتن دوباره */
+    fun onAppPause() {
+        renewWatch?.cancel()
+        renewWatch = null
     }
 
     /**
-     * وضعیت خرید تومانی هر ۵ ثانیه، فقط وقتی برنامه جلوی صفحه است، و فوری با هر برگشت به برنامه؛ تا پایان مهلت آن خرید.
-     * فقط «paid»، «rejected» یا «expired» از پنل تمامش می‌کند. now: همین حالا یک بار بخوان.
+     * فقط وقتی برنامه جلوی صفحه است: همین حالا، بعد هر [RENEW_TICK_MS] تا [RENEW_WATCH_MS] (تأیید رسید دستی است؛ برگشت
+     * بعدی دوباره شروع می‌کند). فقط صفحه‌ی اشتراک خوانده می‌شود؛ وقتی حجم یا زمان بیشتر شد، همه‌چیز تازه و تأیید نشان داده
+     * می‌شود.
      */
-    private fun watchToman(p: PendingToman, now: Boolean = false) {
-        tomanWatch?.cancel()
-        val left = p.left(System.currentTimeMillis())
-        if (left <= 0) { savePending(null); return }
-        val w = PayWatch(bg, fetch = { woken ->
-            if (!foreground && !woken) return@PayWatch null
+    private fun watchRenewal() {
+        if (loadPendingRenew() == null) return
+        renewWatch?.cancel()
+        renewWatch = bg.launch {
+            val end = android.os.SystemClock.elapsedRealtime() + RENEW_WATCH_MS
+            while (isActive && android.os.SystemClock.elapsedRealtime() < end) {
+                val p = loadPendingRenew() ?: return@launch
+                val change = renewalChange(p)
+                if (change != null) {
+                    savePendingRenew(null)
+                    refresh()
+                    showDone(change)
+                    return@launch
+                }
+                kotlinx.coroutines.delay(RENEW_TICK_MS)
+            }
+        }
+    }
+
+    /** اشتراک همین حساب بی‌کش از پنل، در مقایسه با عکس پیش از تمدید (null: هنوز هیچ، یا پنل جواب نداد) */
+    private suspend fun renewalChange(p: PendingRenew): PurchaseChange? {
+        val b = base ?: return null
+        return syncLock.withLock {
+            if (code != p.code) return@withLock null
             try {
-                withContext(Dispatchers.IO) { AppApi.tomanStatus(AppApi.hosts(base), p.token, DeviceId.of(ctx)) }
+                val a = withContext(Dispatchers.IO) { loadAccount(b, p.code) }
+                if (lastFromCache) null else PurchaseDiff.changed(p.before, SubSnapshot.of(a))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("Kanki", "toman status: ${PanelError.of(e).kind}")
+                android.util.Log.w("KankiStore", "renewal check: ${PanelError.of(e).kind}")
                 null
             }
-        }, onFinal = { st -> finishToman(p, st) }, tickMs = 5000, lifetimeMs = left, finals = setOf("paid", "rejected", "expired"),
-            onTimeout = { savePending(null) })
-        tomanWatch = w
-        if (now) w.wake()
-    }
-
-    private suspend fun finishToman(p: PendingToman, st: AppApi.Status) {
-        savePending(null)
-        when (st.status) {
-            "paid" -> confirmPurchase(p, st.code)
-            "rejected" -> toast = tr("پرداخت تومانی شما تأیید نشد؛ برای پیگیری به پشتیبانی پیام دهید.")
-            else -> Unit
         }
-    }
-
-    /**
-     * ربات خرید را تحویل داد: اشتراک و کانفیگ‌ها بی‌کش از پنل خوانده و با عکس پیش از خرید مقایسه می‌شوند؛ اگر هنوز
-     * عوض نشده بود، ۳ ثانیه بعد یک بار دیگر. کد بیرونی هرگز جای حساب واردشده را نمی‌گیرد ([PurchaseAction]).
-     */
-    private suspend fun confirmPurchase(p: PendingToman, paid: String?) {
-        when (val act = PurchaseAction.of(loggedIn, code, p.renewing, paid)) {
-            PurchaseAction.Refresh -> {
-                var change = refreshAndDiff(p.before)
-                if (change == null) {
-                    kotlinx.coroutines.delay(3000)
-                    change = refreshAndDiff(p.before)
-                }
-                storeOpen = false
-                // پنل «پرداخت شد» گفته: حتی اگر عددها هنوز همان بود، خرید تأیید شده است
-                showDone(change ?: if (p.before?.active == true) PurchaseChange.RENEWED else PurchaseChange.ACTIVATED)
-            }
-            is PurchaseAction.Login -> if (login(act.code)) {
-                storeOpen = false
-                showDone(PurchaseChange.ACTIVATED)
-            }
-            PurchaseAction.OtherAccount -> toast = tr("خرید شما تأیید شد؛ کد اشتراک تازه در ربات تلگرام برایتان فرستاده شد.")
-            PurchaseAction.Nothing -> Unit
-        }
-    }
-
-    /** اشتراک بی‌کش از پنل؛ چه عوض شد (null: هنوز هیچ، یا پنل جواب نداد و نسخه‌ی ذخیره‌شده آمد) */
-    private suspend fun refreshAndDiff(before: SubSnapshot?): PurchaseChange? {
-        refresh()
-        if (lastFromCache) return null
-        return account?.let { PurchaseDiff.changed(before, SubSnapshot.of(it)) }
     }
 
     private fun showDone(c: PurchaseChange) {
@@ -2380,16 +2185,11 @@ class AppState private constructor(context: Context) {
     suspend fun logout() {
         // any attempt in flight (and the auto-reconnect) ends first, the same way as the user's own Disconnect
         userDisconnect().join()
-        // ۱.۵۰ / ۱.۵۱: خرید تومانی و سفارش TON در انتظار مال همین حساب بودند؛ فروشگاه هم از نو
-        tomanWatch?.cancel(); tomanWatch = null; purchaseDone = null
-        payWatch?.cancel(); payWatch = null
-        quoteJob?.cancel(); quoteJob = null
-        tonOrder = null; tonWalletMissing = false; payChecking = false
-        storePlan = null; storeDiscount = ""; quote = null; quoteMsg = null; quoteBusy = false
+        // ۱.۵۳: تمدید در انتظار و تخفیف تست مال همین حساب بودند
+        renewWatch?.cancel(); renewWatch = null; purchaseDone = null
         offer = null; offerAt = 0L
-        storeOpen = false; storeStep = 1; storeMsg = null; storeRenew = false
         val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("last_usage").remove("ugeo").remove("uiso").remove("sub_base")
-            .remove(PendingToman.KEY).remove(PendingTon.KEY)
+            .remove(PendingRenew.KEY)
         // ۱.۳۷: آدرس‌هایی که از پنل این حساب آمده‌اند با خروج پاک می‌شوند (به حساب بعدی نمی‌رسند)
         SubscriptionApi.panelSubBase = null; SubscriptionApi.preferred = null
         prefs.all.keys

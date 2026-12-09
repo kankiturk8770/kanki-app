@@ -49,6 +49,9 @@ object KankiNotif {
     }
 
     fun show(ctx: Context, title: String, text: String) {
+        // Android 13+: without the notification permission nothing is shown (the VPN still runs; the service's own notice stays)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val n = build(ctx, title, text)
         runCatching { NotificationManagerCompat.from(ctx).notify(ID, n) }
             .onFailure { android.util.Log.w("KankiNotif", "notify: ${it.javaClass.simpleName}") }
@@ -120,7 +123,8 @@ class KankiTileService : TileService() {
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 startActivityAndCollapse(PendingIntent.getActivity(ctx, 3, i, PendingIntent.FLAG_IMMUTABLE))
             } else {
-                @Suppress("DEPRECATION") startActivityAndCollapse(i)
+                // the only form below Android 14
+                @Suppress("DEPRECATION") @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated") startActivityAndCollapse(i)
             }
             return
         }

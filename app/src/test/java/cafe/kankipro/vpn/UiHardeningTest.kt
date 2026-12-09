@@ -82,7 +82,7 @@ class UiHardeningTest {
             assertFalse(bad, openUrl(app, bad))
         }
         assertNull("nothing was started for a refused link", sh.nextStartedActivity)
-        assertTrue(isWebUrl("https://t.me/kanki_test_bot?start=pay_x"))
+        assertTrue(isWebUrl("https://t.me/kanki_test_bot?start=rn_x"))
         assertTrue(isWebUrl("HTTP://example.com/a"))
         openUrl(app, "https://t.me/kanki")
         assertEquals("https://t.me/kanki", sh.nextStartedActivity?.data?.toString())

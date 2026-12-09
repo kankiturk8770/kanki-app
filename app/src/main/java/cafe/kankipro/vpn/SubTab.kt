@@ -129,7 +129,7 @@ fun shortCode(code: String): String = if (code.length <= 16) code else code.take
  * همه وسط ارتفاع صفحه، تا پایین صفحه خالی نماند. صفحه‌ی کوتاه: اسکرول.
  */
 @Composable
-fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: SubTabActions) {
+fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: SubTabActions, renewing: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // صفحه‌ی بلندتر: حلقه‌ها و فاصله‌ها کمی بزرگ‌تر (۰ روی گوشی کوتاه تا ۱ روی گوشی خیلی بلند)، تا پایین صفحه خالی نماند
         val k = ((maxHeight - 540.dp) / 240.dp).coerceIn(0f, 1f)
@@ -191,7 +191,7 @@ fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: 
                 }
             }
             Column {
-                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth(), onClick = act.renew)
+                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth(), loading = renewing, onClick = act.renew)
                 Spacer(Modifier.height(D.S3))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                     GlassPill("بروزرسانی", Modifier.weight(1f), busy = refreshing, onClick = act.refresh) { refreshGlyph(it) }
@@ -318,7 +318,7 @@ private fun GlassPill(label: String, modifier: Modifier, busy: Boolean = false, 
     }
 }
 
-/** ۱.۵۰: خرید تومانی ربات تأیید شد: چه شد و حجم و انقضای تازه (همان عددهای تب اشتراک) */
+/** ۱.۵۳: تمدید یا خرید در ربات روی همین حساب نشست: چه شد و حجم و انقضای تازه (همان عددهای تب اشتراک) */
 data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val expiry: String?)
 
 /** کارت شیشه‌ای وسط صفحه: تیک سبز، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */

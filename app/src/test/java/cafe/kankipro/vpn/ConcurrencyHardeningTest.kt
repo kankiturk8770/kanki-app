@@ -3,16 +3,12 @@ package cafe.kankipro.vpn
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,10 +20,9 @@ import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
-/** 1.51: the races and waits fixed at their root: DNS forwarder, smart scan, the gate's owner cache, the panel race, the TON watch */
+/** 1.51: the races and waits fixed at their root: DNS forwarder, smart scan, the gate's owner cache, the panel race, the gate's fragments */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class ConcurrencyHardeningTest {
@@ -183,6 +178,46 @@ class ConcurrencyHardeningTest {
         assertTrue(c.size <= 4)
     }
 
+    /** an IPv4 fragment header: [id], fragment [offset] in 8-byte units, more-fragments flag [mf] */
+    private fun frag(id: Int, offset: Int, mf: Boolean, dst: Int = 0x01020304, src: Int = 0x0a000002, proto: Int = 17): ByteArray {
+        val p = ByteArray(40)
+        p[0] = 0x45
+        p[4] = (id shr 8).toByte(); p[5] = id.toByte()
+        p[6] = ((if (mf) 0x20 else 0) or ((offset shr 8) and 0x1f)).toByte(); p[7] = offset.toByte()
+        p[8] = 64; p[9] = proto.toByte()
+        for (i in 0..3) { p[12 + i] = (src shr (24 - 8 * i)).toByte(); p[16 + i] = (dst shr (24 - 8 * i)).toByte() }
+        return p
+    }
+
+    @Test
+    fun a_games_fragmented_datagram_passes_whole_and_nothing_else_rides_on_it() {
+        // 1.53 gaming bug: every fragment after the first was dropped, so a game datagram bigger than the tunnel MTU never arrived
+        val f = Fragments(ttlMs = 5000, cap = 4)
+        val first = frag(id = 7, offset = 0, mf = true)
+        assertEquals(0, Fragments.offset(first)); assertTrue(Fragments.more(first))
+        f.first(first, now = 0)
+        val middle = frag(id = 7, offset = 185, mf = true)
+        assertEquals(185, Fragments.offset(middle))
+        assertTrue(f.later(middle, now = 10))
+        assertTrue(f.later(frag(id = 7, offset = 370, mf = false), now = 20))
+        // the last fragment closed the datagram: a replayed tail is dropped
+        assertFalse(f.later(frag(id = 7, offset = 370, mf = false), now = 21))
+        assertEquals(0, f.size)
+        // fail-closed: a fragment whose first fragment was never passed (a blocked app's), another destination, protocol or id
+        f.first(frag(id = 9, offset = 0, mf = true), now = 0)
+        assertFalse(f.later(frag(id = 8, offset = 185, mf = false), now = 1))
+        assertFalse(f.later(frag(id = 9, offset = 185, mf = false, dst = 0x05060708), now = 1))
+        assertFalse(f.later(frag(id = 9, offset = 185, mf = false, proto = 6), now = 1))
+        assertFalse(f.later(frag(id = 9, offset = 185, mf = false, src = 0x0a000003), now = 1))
+        // a stale entry (past the TTL, or from a clock that went back) lets nothing through
+        assertFalse(f.later(frag(id = 9, offset = 185, mf = true), now = 5000))
+        f.first(frag(id = 10, offset = 0, mf = true), now = 9000)
+        assertFalse(f.later(frag(id = 10, offset = 185, mf = true), now = 8000))
+        // bounded: never more than cap entries
+        for (id in 100..120) f.first(frag(id = id, offset = 0, mf = true), now = 20_000)
+        assertTrue(f.size <= 4)
+    }
+
     @Test
     fun the_panel_race_has_one_deadline_for_all_hosts() {
         val t0 = System.nanoTime()
@@ -198,26 +233,5 @@ class ConcurrencyHardeningTest {
         assertEquals("https://b.example" to "ok", SubscriptionApi.raceWith(listOf("https://a.example", "https://b.example"), deadlineMs = 5000) {
             if (it.contains("a.")) throw java.io.IOException("down") else "ok"
         })
-    }
-
-    @Test
-    fun a_ton_watch_that_runs_out_clears_itself_but_not_after_cancel() = runBlocking<Unit> {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        try {
-            val clock = AtomicLong(0)
-            val timeouts = Channel<Unit>(Channel.UNLIMITED)
-            val w = PayWatch(scope, fetch = { clock.addAndGet(400); AppApi.Status("pending", null) }, onFinal = { error("not final") },
-                tickMs = 10, lifetimeMs = 1000, clock = { clock.get() }, onTimeout = { timeouts.send(Unit) })
-            withTimeout(3000) { timeouts.receive() }
-            withTimeout(3000) { w.job.join() }
-            // cancelled (sign-out, a new order): the timeout never runs
-            val c = PayWatch(scope, fetch = { AppApi.Status("pending", null) }, onFinal = { error("not final") },
-                tickMs = 10, lifetimeMs = 60_000, onTimeout = { timeouts.send(Unit) })
-            c.cancel()
-            withTimeout(3000) { c.job.join() }
-            assertNull(withTimeoutOrNull(300) { timeouts.receive() })
-        } finally {
-            scope.cancel()
-        }
     }
 }

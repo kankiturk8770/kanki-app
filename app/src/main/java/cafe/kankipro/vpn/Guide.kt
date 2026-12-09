@@ -87,8 +87,8 @@ val guideSteps = listOf(
         "Server picker", "Your country and active protocol, tagged Direct or Tunnel. Tap it to pick another country with the same protocol."),
     GuideStep("dns_bar", "DNS کانکی", "اگه اشتراکت داشته باشه: VPN نیست، فقط سایت‌ها و بازی‌های تحریمی رو باز می‌کنه و بقیه مستقیم می‌رن.",
         "Kanki DNS", "If your subscription has it: not a VPN, it only unblocks sanctioned sites and games; everything else goes direct."),
-    GuideStep("store", "فروشگاه و اشتراک", "خرید یا تمدید با Tonkeeper یا تومانی از ربات. آیکون لینک کنارش حجم، روزهای باقی‌مونده و لینک اشتراکت رو نشون می‌ده.",
-        "Store and account", "Buy or renew with Tonkeeper or in Toman via the bot. The link icon next to it shows your data, days left and subscription link."),
+    GuideStep("store", "تمدید و خرید", "با این دکمه مستقیم می‌ری توی ربات تلگرام و اشتراکت رو تمدید می‌کنی؛ برگشتی، خودم تمدید رو اینجا نشونت می‌دم. حجم و روزهای باقی‌مونده توی تب «اشتراک» هست.",
+        "Renew and buy", "This button takes you straight to the Telegram bot to renew your plan; when you come back, I'll show the renewal here. Data and days left are in the «Plan» tab."),
     GuideStep("robot", "من همین‌جام", "هر وقت سؤال داشتی روی من بزن تا این راهنما دوباره باز بشه.",
         "I'm right here", "Tap me whenever you have a question and this guide opens again."),
 )

@@ -27,7 +27,7 @@ object PanelLink {
 
     /** RTL marks, isolates, zero-width characters, the BOM and every control character */
     private fun invisible(c: Char): Boolean =
-        c.isISOControl() || c in '​'..'‏' || c in '‪'..'‮' || c in '⁦'..'⁩' || c == '﻿' || c == '­'
+        c.isISOControl() || c in '\u200B'..'\u200F' || c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069' || c == '\uFEFF' || c == '\u00AD'
 
     /** text as the user meant it: invisible characters out, Persian/Arabic digits as ASCII */
     fun clean(s: String): String {

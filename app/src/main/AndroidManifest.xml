@@ -16,11 +16,6 @@
         </intent>
         <!-- فقط پرس‌وجوی لانچر (پیدا کردن بازی‌ها برای «فقط بازی» و تونل انتخابی). نام بسته‌ی هیچ برنامه‌ی دیگری (گوگل، OpenVPN)
              این‌جا نیست: اسکنرها (Play Protect) این الگو را مشکوک می‌شمارند. -->
-        <!-- ۱.۴۶: آیا کیف پولی لینک پرداخت ton:// را باز می‌کند (Tonkeeper)؟ وگرنه QR و کپی نشان داده می‌شود -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="ton" />
-        </intent>
     </queries>
 
     <application

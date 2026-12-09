@@ -1,5 +1,13 @@
 # Kanki VPN app — state
 
+## 1.53.0 (versionCode 131) — Store moves to the bot, gaming fragments (with panel 3.89)
+- Store gone from the app: `StoreUi.kt`, `PayWatch.kt`, zxing, TON/toman/quote/status in `AppApi`, `PendingTon/PendingToman`, the `ton://` query.
+  `AppApi.renew(hosts, code, deviceId)` = `POST /api/app/renew` → one-time `t.me/<bot>?start=rn_<22>` (`RENEW_LINK` only); `buyLink` = `?start=buy`.
+  `AppState.renewInBot/buyInBot`; `PendingRenew` (prefs `renew_pending`, 24 h) + `watchRenewal` (foreground, 30 s, 15 min) shows the done card.
+  `ServerPickerSheet/KSheet` now in `PickerUi.kt`. Old panel (404) → opens the bot root.
+- Gaming: `AppGate` passes later IPv4 fragments of a passed datagram (`Fragments`: src/dst/proto/id, 5 s, cap 1024; fail-closed otherwise).
+  Tests: `RenewFlowTest`, `PurchaseTest` (PendingRenew), `ConcurrencyHardeningTest` (fragments).
+
 ## 1.52.0 (versionCode 130) — Phase 2: UI hardening, build/CI secrets, tests aligned
 - UI: `pressable` uses `rememberUpdatedState`; `isWebUrl`/`openUrl` (http/https only, returns Boolean); `AppState.openTonWallet` (ton://transfer/ only,
   `AppApi.openableWalletUri`); `DnsOptions.isIp/normalize` (≤4 IPs, no control chars) used by `DnsPicker` (inline error), `AppState.dns` load and `apply`;

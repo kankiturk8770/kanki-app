@@ -166,7 +166,7 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: ()
     }
 }
 
-/** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، دو دکمه‌ی گرد برجسته (فروشگاه، ربات) در طرف دیگر؛ اشتراک فقط در تب «اشتراک» */
+/** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، دو دکمه‌ی گرد برجسته (تمدید و خرید در ربات تلگرام، ربات راهنما) در طرف دیگر؛ اشتراک فقط در تب «اشتراک» */
 @Composable
 fun AppHeader(onRobot: () -> Unit, onStore: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, top = D.S2, bottom = D.S2), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +174,7 @@ fun AppHeader(onRobot: () -> Unit, onStore: () -> Unit = {}) {
         Spacer(Modifier.width(D.S2))
         BrandTitle(15.sp)
         Spacer(Modifier.weight(1f))
-        Box(Modifier.semantics { contentDescription = tr("فروشگاه") }.guideTarget("store")) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
+        Box(Modifier.semantics { contentDescription = tr("تمدید و خرید") }.guideTarget("store")) { HeaderIcon(K.Gold, onStore) { storeIcon(it) } }
         Spacer(Modifier.width(D.S3))
         Box(Modifier.guideTarget("robot")) { HeaderIcon(K.Gold, onRobot) { robotHeadIcon(it) } }
     }

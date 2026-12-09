@@ -141,14 +141,24 @@ class AppGate(
     /** آخرین بسته‌ی ردشده مال برنامه‌ای بود که صاحبش معلوم است (فقط روی رشته‌ی خروجی خوانده و نوشته می‌شود) */
     private var refusable = false
 
+    /** later fragments of datagrams whose first fragment passed (outbound thread only) */
+    private val frags = Fragments()
+
     /** این بسته از برنامه‌ی مجاز است؟ */
     private fun pass(p: ByteArray, n: Int): Boolean {
         refusable = false
+        val ok = decide(p, n)
+        if (ok && n >= 20 && Fragments.offset(p) == 0 && Fragments.more(p)) frags.first(p, System.nanoTime() / 1_000_000L)
+        return ok
+    }
+
+    private fun decide(p: ByteArray, n: Int): Boolean {
         if (n < 20 || (b(p, 0) shr 4) != 4) return false      // IPv6 روی این کارت آدرس ندارد
         val proto = b(p, 9)
         if (proto != 6 && proto != 17) return false
-        // تکه‌های بعدی یک بسته‌ی بزرگ پورت ندارند؛ با MTU بزرگ کارت تقریباً پیش نمی‌آید
-        if (((b(p, 6) and 0x1f) shl 8 or b(p, 7)) != 0) return false
+        val now = System.nanoTime() / 1_000_000L
+        // later fragments of a big datagram carry no ports: they follow the verdict of their own first fragment
+        if (Fragments.offset(p) != 0) return frags.later(p, now)
         val hl = (b(p, 0) and 0xf) * 4
         if (hl < 20 || n < hl + 4) return false
         val sport = (b(p, hl) shl 8) or b(p, hl + 1)
@@ -158,7 +168,6 @@ class AppGate(
         if (dnsPort && dst in dnsDst) return true
         val key = (dst shl 32) or (dport.toLong() shl 16) or sport.toLong()
         val map = if (proto == 6) tcpOwners else udpOwners
-        val now = System.nanoTime() / 1_000_000L
         val uid = map.get(key, now) ?: run {
             val retry = unknown[key]
             if (retry != null && now < retry) return dnsPort
@@ -174,11 +183,11 @@ class AppGate(
         }
         // سرویس‌های خود اندروید (uid زیر ۱۰۰۰۰: شبکه، زمان، دانلود سیستم) رد می‌شوند؛ در گیمینگ فقط DNS آن‌ها
         val system = uid in 0 until android.os.Process.FIRST_APPLICATION_UID
-        val ok = uid in allowed || (system && (!strict || dport == 53)) || (uid < 0 && dnsPort)
-        refusable = !ok && uid >= 0
+        val allow = uid in allowed || (system && (!strict || dport == 53)) || (uid < 0 && dnsPort)
+        refusable = !allow && uid >= 0
         // the connection ends with this segment: its local port may go to another app next
         if (proto == 6 && n >= hl + 14 && (b(p, hl + 13) and 0x05) != 0) map.remove(key)
-        return ok
+        return allow
     }
 
     /** جمع متمم یک (چک‌سام IP، TCP و ICMP) */
@@ -294,4 +303,52 @@ internal class OwnerCache(private val ttlMs: Long, private val cap: Int = 4096) 
     fun remove(key: Long) { m.remove(key) }
 
     val size: Int get() = m.size
+}
+
+/**
+ * IPv4 fragments of datagrams the gate let through. Only the first fragment carries ports, so the owner can be found for it alone;
+ * each later fragment (same source, destination, protocol and IP id) passes only while its first fragment's pass is fresh
+ * ([ttlMs]), and the last one closes the entry. A later fragment with no passed first fragment is dropped (fail-closed).
+ * At [cap] entries the expired ones go first, then all. Used from the gate's outbound thread only.
+ */
+internal class Fragments(private val ttlMs: Long = 5_000L, private val cap: Int = 1024) {
+    private class Key(val src: Int, val dst: Int, val idProto: Int) {
+        override fun equals(other: Any?) = other is Key && other.src == src && other.dst == dst && other.idProto == idProto
+        override fun hashCode() = (src * 31 + dst) * 31 + idProto
+    }
+    private val m = HashMap<Key, Long>()
+
+    private fun key(p: ByteArray): Key {
+        fun i32(at: Int) = ((p[at].toInt() and 0xff) shl 24) or ((p[at + 1].toInt() and 0xff) shl 16) or
+            ((p[at + 2].toInt() and 0xff) shl 8) or (p[at + 3].toInt() and 0xff)
+        val id = ((p[4].toInt() and 0xff) shl 8) or (p[5].toInt() and 0xff)
+        return Key(i32(12), i32(16), (id shl 8) or (p[9].toInt() and 0xff))
+    }
+
+    /** a passed first fragment (offset 0, more fragments follow) */
+    fun first(p: ByteArray, now: Long) {
+        if (m.size >= cap) {
+            m.entries.removeIf { now - it.value >= ttlMs || now < it.value }
+            if (m.size >= cap) m.clear()
+        }
+        m[key(p)] = now
+    }
+
+    /** whether a later fragment (offset > 0) belongs to a passed datagram */
+    fun later(p: ByteArray, now: Long): Boolean {
+        val k = key(p)
+        val at = m[k] ?: return false
+        if (now - at >= ttlMs || now < at) { m.remove(k); return false }
+        if (!more(p)) m.remove(k)
+        return true
+    }
+
+    val size: Int get() = m.size
+
+    companion object {
+        /** fragment offset (in 8-byte units) of an IPv4 packet of at least 20 bytes */
+        fun offset(p: ByteArray): Int = ((p[6].toInt() and 0x1f) shl 8) or (p[7].toInt() and 0xff)
+        /** the "more fragments" flag */
+        fun more(p: ByteArray): Boolean = (p[6].toInt() and 0x20) != 0
+    }
 }

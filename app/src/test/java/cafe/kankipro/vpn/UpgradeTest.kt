@@ -127,29 +127,13 @@ class UpgradeTest {
     }
 
     @Test
-    fun the_store_follows_only_the_panels_own_links() {
-        val cat = AppApi.parseCatalog(JSONObject("""{"bot_username":"kanki_bot","ton_enabled":true,"toman_enabled":true,"apk_url":"http://x",
-            "plans":[{"id":1,"name":"a","gb":20,"days":30,"users":1,"toman":125000},{"id":0,"toman":5},{"id":2,"gb":50,"days":30,"users":1,"toman":185000,"badge":"🔥"},
-            {"id":3,"gb":50,"days":30,"users":2,"toman":230000},{"id":4,"gb":100,"days":30,"users":2,"toman":320000},{"id":5,"gb":1,"days":1,"users":1,"toman":1}]}"""))
-        assertEquals(listOf(1L, 2L, 3L, 4L), cat.plans.map { it.id })
-        assertEquals("kanki_bot", cat.bot)
-        assertEquals("", cat.apkUrl)
-        assertEquals("", AppApi.parseCatalog(JSONObject("""{"bot_username":"x/../evil"}""")).bot)
-        assertTrue(AppApi.validBotLink("https://t.me/kanki_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv"))
-        for (bad in listOf("https://t.me/kanki_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv&x=1", "http://t.me/kanki_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv",
-            "https://evil.example/kanki_bot?start=pay_AbCdEfGhIjKlMnOpQrStUv", "https://t.me/kanki_bot?start=ref_1", "tg://resolve?domain=x")) {
-            assertFalse(bad, AppApi.validBotLink(bad))
-        }
-    }
-
-    @Test
     fun english_dates_and_times_have_no_persian() {
         LangState.lang = "en"
         val at = java.time.ZonedDateTime.of(2026, 11, 30, 14, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals("30 Nov 2026 · 14:05", PanelTime.dateShown(at))
         val left = PanelTime.remainingShown(System.currentTimeMillis() + 3 * 86_400_000L + 4 * 3_600_000L + 60_000L)
         assertEquals("3 days 4 h", left)
-        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("خرید تومانی از طریق ربات تلگرام") + tr("دریافت تست رایگان")))
+        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("تمدید و خرید") + tr("دریافت تست رایگان")))
         LangState.lang = "fa"
         // شمسی با رقم لاتین و بی ویرگول فارسی (دیگر «18:31 ,1405 ۹ دی» در متن راست‌به‌چپ نمی‌شود)
         assertEquals("1405/09/09 · 14:05", PanelTime.dateShown(at))

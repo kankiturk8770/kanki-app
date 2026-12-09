@@ -85,8 +85,6 @@ fun LoginScreen(state: AppState) {
         state.error = null
     }
     LaunchedEffect(Unit) { Sfx.preload(ctx, R.raw.kanki_switch) }
-    // the store opened from the login (free trial, buy) closes step by step with the phone's back, like inside the app
-    androidx.activity.compose.BackHandler(enabled = state.storeOpen) { state.storeBack() }
 
     // صفحه‌ی ورود (۱.۳۲.۶): ظاهر شیشه‌ای ۱.۳۲ با همان متن‌ها و دکمه‌های ۱.۳۱. متن‌هایی مثل «کد را از ربات تلگرام بگیر و این‌جا بگذار»
     // و آیکون کلید احتمالاً Play Protect را به یاد صفحه‌های دزدیدن کد تلگرام می‌انداخت (۱.۳۲.۰ تا ۱.۳۲.۵ «مضر»)؛ برنگردند.
@@ -153,23 +151,22 @@ fun LoginScreen(state: AppState) {
         }
 
         Spacer(Modifier.height(14.dp))
-        // ۱.۴۶: یک تست رایگان برای هر دستگاه، و خرید اشتراک تازه (Tonkeeper یا تومانی از راه ربات)
+        // ۱.۴۶: یک تست رایگان برای هر دستگاه؛ ۱.۵۳: «خرید اشتراک» فروشگاه ربات تلگرام را باز می‌کند
         // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ متن دکمه کوتاه («تست رایگان») و حجم و
         // زمانش بعد از فعال شدن روی صفحه‌ی اتصال دیده می‌شود. اگر پنل تست را خاموش کرده، دکمه نمی‌آید. قفل یک تست برای
         // هر دستگاه همان `claimTrial` است.
-        LaunchedEffect(Unit) { if (state.catalog == null && !state.storeBusy) state.loadCatalog(); state.loadOffer() }
+        LaunchedEffect(Unit) { state.loadCatalog() }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.catalog?.trialOn != false) {
                 GoldButton("تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
                     scope.launch { state.claimTrial() }
                 }
             }
-            LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.openStore(renew = false) }
+            LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.buyInBot() }
         }
         Spacer(Modifier.height(12.dp))
     }
     }
-    StoreSheet(state)
 }
 
 // ================================================================== قاب اصلی
@@ -214,7 +211,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     // بیرون رفتن از تب سرورها کشور باز را می‌بندد (برگشتن: همه بسته، مرتب)
     LaunchedEffect(tab) { if (tab != KTab.SERVERS) state.openNode = null }
-    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.openStore(renew = true) }) {
+    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) {
         when (tab) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
             KTab.SERVERS -> ServersTab(state)
@@ -223,11 +220,12 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                 code = state.code,
                 refreshing = state.loading,
                 act = SubTabActions(
-                    renew = { state.openStore(renew = true) },
+                    renew = { state.renewInBot() },
                     refresh = { scope.launch { state.refresh(); if (state.error == null) toast(ctx, "اطلاعات بروز شد") } },
                     copyCode = { copyCode(ctx, clip, state.code) },
                     support = { openSupport(ctx) },
                 ),
+                renewing = state.renewBusy,
             )
             KTab.SETTINGS -> SettingsContent(
                 SettingsUi(state.dns, state.autoConnect, state.sounds, LangState.lang, state.excluded.size, appVersion(ctx)),
@@ -244,7 +242,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                         toast(ctx, "Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید")
                     },
                     guide = { startGuide() },
-                    buy = { state.openStore(renew = true) },
+                    buy = { state.renewInBot() },
                     support = { openSupport(ctx) },
                     share = {
                         runCatching {
@@ -267,9 +265,8 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val a = state.account
 
     // دکمه‌ی «برگشت» گوشی اول پنل باز را می‌بندد، بعد به تب خانه برمی‌گردد
-    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || showSplit || state.gameAppsOpen || state.storeOpen || state.pickerOpen || tab != KTab.HOME) {
+    androidx.activity.compose.BackHandler(enabled = state.gameSheet || state.filterSheet || showSplit || state.gameAppsOpen || state.pickerOpen || tab != KTab.HOME) {
         when {
-            state.storeOpen -> state.storeBack()
             state.pickerOpen -> state.pickerOpen = false
             showSplit -> showSplit = false
             state.gameAppsOpen -> state.gameAppsOpen = false
@@ -282,13 +279,12 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     // پنل گیمینگ (روی همه‌ی صفحه، روی نقشه‌ی کم‌رنگ‌شده)
     if (tab == KTab.HOME) ModeSheets(state)
     ServerPickerSheet(state)
-    StoreSheet(state)
 
     if (showSplit) SplitTunnelPanel(state) { showSplit = false }
     if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
     // پیام کوتاه شناور (مثل «اشتراک شما DNS ندارد»): بالای نوار پایین، ۳ ثانیه بعد خودش محو می‌شود
     GlassToast(state.toast) { state.toast = null }
-    // ۱.۵۰: خرید تومانی ربات تأیید شد
+    // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
     state.purchaseDone?.let { PurchaseDoneCard(it) { state.purchaseDone = null } }
 
     // «برگشت» گوشی روی سؤال اول یعنی «بعداً»
@@ -450,7 +446,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             dns = DnsActions(pickDns = { state.changeDnsPick(it) }),
             alertAction = { id ->
                 when (id) {
-                    "renew", "offer" -> state.openStore(renew = true)
+                    "renew", "offer" -> state.renewInBot()
                     "support" -> openSupport(ctx)
                     "smart" -> { state.error = null; state.errorDetail = null; state.pickMode(KMode.SMART); state.smartConnect() }
                 }
