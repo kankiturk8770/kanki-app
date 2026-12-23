@@ -74,7 +74,7 @@ fun SideTag(text: String, c: Color) {
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.material3.Text(
-            tr(text), maxLines = 1,
+            latinDigits(tr(text)), maxLines = 1,
             style = androidx.compose.ui.text.TextStyle(
                 fontFamily = Vazir, fontWeight = FontWeight.Black, fontSize = 10.sp, color = c, lineHeight = 10.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -91,9 +91,7 @@ fun SideTag(text: String, c: Color) {
 data class SheetServer(val node: String, val proto: String, val flag: String, val name: String, val kind: String, val ping: Long?, val side: String = "direct", val q: Modes.GameQ? = null, val group: String = "")
 
 /** یک خانواده‌ی پروتکل در پنل گیمینگ یا ضد فیلتر (Amnezia، Xray، …) با سرورهای خودش */
-data class GameFamilyUi(val key: String, val title: String, val servers: List<SheetServer>) {
-    val best: Long? get() = servers.mapNotNull { it.ping }.filter { it > 0 }.minOrNull()
-}
+data class GameFamilyUi(val key: String, val title: String, val servers: List<SheetServer>)
 
 /** راه هر سرور برای فیلتر سه‌حالته‌ی بالای فهرست */
 fun sideOf(sv: SheetServer): String = if (sv.side == "tunnel") "tunnel" else "direct"
@@ -103,6 +101,9 @@ fun serverKey(sv: SheetServer): String = if (sv.proto == "xray") "x:" + sv.group
 
 /** فهرست یک پروتکل با فیلتر «همه / مستقیم / تانل» */
 fun filterSide(list: List<SheetServer>, side: String): List<SheetServer> = if (side == "all") list else list.filter { sideOf(it) == side }
+
+/** بهترین پینگ همان سرورهایی که با این فیلتر دیده می‌شوند (ردیف انتخاب خودکار بالای فهرست)؛ null: هیچ کدام جواب نداده‌اند */
+fun bestPing(list: List<SheetServer>, side: String): Long? = filterSide(list, side).mapNotNull { it.ping }.filter { it > 0 }.minOrNull()
 
 /** کپسول یک پروتکل در نوار افقی بالای پاپ‌آپ */
 @Composable
@@ -134,7 +135,7 @@ private fun ProtoBar(families: List<GameFamilyUi>, sel: String, modifier: Modifi
 private fun SideSwitch(sel: String, c: Color, counts: Map<String, Int>, onPick: (String) -> Unit) {
     val sh = RoundedCornerShape(50)
     Row(
-        Modifier.fillMaxWidth().height(D.SideH).clip(sh).background(Color.Black.copy(alpha = .28f)).border(1.dp, Color.White.copy(alpha = .10f), sh).padding(3.dp),
+        Modifier.fillMaxWidth().height(D.SideH).clip(sh).background(Color.Black.copy(alpha = .28f)).border(1.dp, K.Rim.copy(alpha = .10f), sh).padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         listOf("all" to "همه", "direct" to "مستقیم", "tunnel" to "تانل").forEach { (k, name) ->
@@ -237,7 +238,7 @@ private fun serverStatus(ping: Long?, q: Modes.GameQ?): Pair<String, Color> = wh
         val lv = Modes.stability(q)
         val name = when (lv) { 0 -> tr("پایدار"); 1 -> tr("متوسط"); else -> tr("ضعیف") }
         // درصد افت فقط وقتی سنجش به‌اندازه‌ی کافی بسته داشت
-        (if (q.n >= Modes.LOSS_MIN_SAMPLES) name + " · " + trf("افت %d٪", q.loss) else name) to when (lv) { 0 -> K.Good; 1 -> K.Warn; else -> K.Red }
+        (if (q.n >= Modes.LOSS_MIN_SAMPLES) name + " · " + trf("افت %d%%", q.loss) else name) to when (lv) { 0 -> K.Good; 1 -> K.Warn; else -> K.Red }
     }
     ping != null -> tr("آماده اتصال") to K.Good
     else -> tr("در حال سنجش…") to K.Sub
@@ -406,7 +407,7 @@ fun GameSheet(
                     families, fam, { fam = it }, side, { side = it }, current, currentAuto, busy, gaming = true, listTarget = "game_list",
                     fastest = { f ->
                         FastestRow(
-                            currentAuto && Modes.familyOf(current?.substringAfter("|") ?: "") == f.key, familyColor(f.key), f.best, !busy,
+                            currentAuto && Modes.familyOf(current?.substringAfter("|") ?: "") == f.key, familyColor(f.key), bestPing(f.servers, side), !busy,
                             "بهترین سرور برای بازی", "انتخاب خودکار پایدارترین سرور",
                         ) { onFastest(f.key) }
                     },
@@ -464,7 +465,7 @@ fun FilterSheet(
                     families, fam, { fam = it }, side, { side = it }, current, auto, busy, gaming = false, listTarget = "filter_cards",
                     fastest = {
                         FastestRow(
-                            auto, mc, pool.mapNotNull { it.ping }.filter { it > 0 }.minOrNull(), !busy && pool.isNotEmpty(),
+                            auto, mc, bestPing(pool, side), !busy && pool.isNotEmpty(),
                             "اتصال خودکار ضد فیلتر", "انتخاب خودکار بهترین راه", onClick = onAuto,
                         )
                     },

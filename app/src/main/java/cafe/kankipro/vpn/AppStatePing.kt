@@ -43,7 +43,7 @@ internal fun AppState.keepSeries(k: String, series: List<Long?>) {
 }
 
 /** پینگ یک سری کامل: میانه‌ی جواب‌ها (یک بسته‌ی کند عدد را عوض نمی‌کند)؛ -1 اگر هیچ بسته‌ای جواب نگرفت */
-internal fun seriesPing(series: List<Long?>): Long = series.filterNotNull().sorted().let { if (it.isEmpty()) -1L else it[(it.size - 1) / 2] }
+private fun seriesPing(series: List<Long?>): Long = series.filterNotNull().sorted().let { if (it.isEmpty()) -1L else it[(it.size - 1) / 2] }
 
 /** true از وقتی که پس از همین لحظه وصل یا قطع تازه‌ای شروع شود: سنجش نیمه‌کاره کنار می‌رود و نتیجه‌ای ثبت نمی‌کند */
 internal fun AppState.newAttempt(): () -> Boolean {

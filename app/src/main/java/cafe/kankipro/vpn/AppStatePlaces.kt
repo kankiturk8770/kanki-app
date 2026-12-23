@@ -203,7 +203,7 @@ internal fun AppState.locateNodes() {
 }
 
 /**
- * شهر یک سرور برای نمایش. دو سرور جدا در یک شهر شماره می‌خورند (استکهلم ۲)؛ کانفیگ‌هایی که
+ * شهر یک سرور برای نمایش. دو سرور جدا در یک شهر شماره می‌خورند (استکهلم 2)؛ کانفیگ‌هایی که
  * از یک IP خارج می‌شوند (مثلاً WireGuard و Xray روی یک سرور) یک سرورند و یک اسم دارند.
  */
 fun AppState.placeCity(id: String): String? {
@@ -216,7 +216,7 @@ fun AppState.placeCity(id: String): String? {
         .filter { isoOfNode(it) == iso && exitCityName(iso, cityOf(it)) == city }
         .map { who(it) }.distinct()
     if (same.size < 2) return city
-    return city + " " + faDigits((same.indexOf(who(id)) + 1).toString())
+    return city + " " + (same.indexOf(who(id)) + 1)
 }
 
 /**
@@ -224,7 +224,7 @@ fun AppState.placeCity(id: String): String? {
  * ادمین در پنل گذاشته (مثل TeST). اگر کشورش معلوم نیست، همان اسم پنل.
  */
 fun AppState.placeName(id: String): String {
-    val c = countryName(isoOfNode(id)) ?: return account?.configs?.firstOrNull { it.node == id }?.nodeName ?: id
+    val c = countryName(isoOfNode(id)) ?: return latinDigits(account?.configs?.firstOrNull { it.node == id }?.nodeName ?: id)
     return placeCity(id)?.let { "$c · $it" } ?: c
 }
 

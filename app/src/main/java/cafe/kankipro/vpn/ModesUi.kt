@@ -8,13 +8,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -25,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,51 +94,50 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
 }
 
 /**
- * یک حالت کنار دکمه‌ی اتصال: مرکز دایره دقیقاً وسط قاب (هم‌تراز با مرکز دکمه‌ی اتصال) و اسمش زیر دایره، بی آن‌که دایره را
- * جابه‌جا کند. off: پلن این حالت را ندارد (کم‌رنگ؛ لمسش فقط پیام می‌دهد). guide: اسم این دکمه برای نور آموزش.
+ * یک حالت کنار دکمه‌ی اتصال: مرکز دایره دقیقاً وسط قاب (هم‌تراز با مرکز دکمه‌ی اتصال) و اسمش با فاصله‌ی [LABEL_GAP] زیر دایره، بی آن‌که
+ * دایره را جابه‌جا کند. پهنایش هیچ‌وقت از جایی که ردیف می‌دهد بیشتر نمی‌شود (اسم بلند کمی کوچک می‌شود). off: پلن این حالت را ندارد (کم‌رنگ؛
+ * لمسش فقط پیام می‌دهد). guide: اسم این دکمه برای نور آموزش.
  */
 @Composable
 fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boolean, guide: String, onTap: (KMode) -> Unit, onLong: (KMode) -> Unit) {
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLong)
-    Box(Modifier.size(width = MODE_LABEL_W, height = size + MODE_LABEL_ROOM * 2), contentAlignment = Alignment.Center) {
-        // قاب نور آموزش: دایره‌ای دور خود دکمه و اسم زیرش (لبه‌اش از روی اسم رد نشود)
-        Box(Modifier.offset(y = 9.dp).requiredSize(size + 32.dp).guideTarget(guide))
+    val under = LABEL_GAP + LABEL_H
+    Box(Modifier.fillMaxWidth().height(size + under * 2), contentAlignment = Alignment.Center) {
+        // قاب نور آموزش: خود دکمه و اسم زیرش
+        Box(Modifier.offset(y = under / 2).requiredSize(size + GLOW * 2, size + under).guideTarget(guide))
         Box(Modifier.alpha(if (off) .4f else 1f)) { ModeOrb(m, selected, enabled, size, { tap(it) }, { long(it) }) }
-        // حالت فعال: اسمش یک قرص کوچک با نشان فهرست است، یعنی «دوباره بزن: سرورهایش باز می‌شود»
+        // حالت فعال: کنار اسمش یک فلش کوچک رو به پایین، یعنی «دوباره بزن: سرورهایش باز می‌شود»
+        val ink = if (selected) lerp(K.Gold, Color.White, .35f) else K.Sub
         Row(
-            Modifier.align(Alignment.BottomCenter).height(22.dp)
-                .then(if (selected) Modifier.softGlass(CircleShape, selected = true).pressable(enabled = enabled, onClick = { tap(m) }).padding(horizontal = D.S2) else Modifier),
+            Modifier.align(Alignment.BottomCenter).height(LABEL_H).testTag("label_$guide")
+                .then(if (selected) Modifier.pressable(enabled = enabled, onClick = { tap(m) }) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T(m.title, size = 11.5.sp, color = if (selected) lerp(K.Gold, Color.White, .35f) else K.Sub, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
-            if (selected) { Spacer(Modifier.width(4.dp)); Canvas(Modifier.size(11.dp)) { listGlyph(lerp(K.Gold, Color.White, .35f)) } }
+            T(m.title, size = 11.5.sp, color = ink, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
+            if (selected) { Spacer(Modifier.width(3.dp)); Canvas(Modifier.size(8.dp)) { iconPath("M4 8.5l8 8 8-8", ink, 3.4f) } }
         }
     }
 }
 
-/** فهرست سرورها: سه خط و فلش رو به پایین */
-private fun DrawScope.listGlyph(c: Color) {
-    iconPath("M3 5.5h18M3 11.5h9M3 17.5h9", c, 2.6f)
-    iconPath("M14.6 13.6 18 17l3.4-3.4", c, 2.6f)
-}
+/** اسم زیر دایره: فاصله‌اش از لبه‌ی دایره (بیرون از درخشش آن) و بلندی خودش؛ همان اندازه بالای دایره هم خالی است تا مرکزش وسط بماند */
+private val LABEL_GAP = 10.dp
+private val LABEL_H = 20.dp
 
-/** پهنای خانه‌ی هر حالت و جای اسم زیر دایره (همان اندازه بالای دایره هم، تا مرکز دایره وسط بماند) */
-private val MODE_LABEL_W = 88.dp
-private val MODE_LABEL_ROOM = 28.dp
+/** درخشش حالت فعال تا این فاصله از لبه‌ی دایره */
+private val GLOW = 6.dp
 
 /**
- * دکمه‌ی گرد یک حالت: شیشه‌ی تمیز و تاریک (حالت فعال هم هیچ ته‌رنگی روی دکمه نمی‌گیرد) با آیکون به رنگ تم. حالت فعال: دو
- * نقطه‌ی نور با دنباله‌ی ظریف، ۱۸۰ درجه از هم، کمی بیرون از لبه آرام دورش می‌چرخند. زدن: انتخاب، و وقتی انتخاب شده پنلش؛ نگه‌داشتن همیشه پنلش.
+ * دکمه‌ی گرد یک حالت، ثابت و بی چرخش: فعال: آیکون روشن، لبه‌ی تمیز رنگ تم و درخشش کم ([raisedCircle])؛ غیرفعال: شیشه‌ی تیره‌ی خاموش و
+ * آیکون خاکستری. زدن: انتخاب، و وقتی انتخاب شده پنلش؛ نگه‌داشتن همیشه پنلش.
  */
 @Composable
 private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit) {
     val ac = K.Gold
     val selA by animateFloatAsState(if (sel) 1f else 0f, tween(300), label = "sel")
     val press = remember { Animatable(1f) }
-    val clock = motionTime()
     Box(
-        Modifier.size(d + 24.dp).alpha(if (enabled) 1f else .5f)
+        Modifier.size(d + GLOW * 2).alpha(if (enabled) 1f else .5f)
             .graphicsLayer { scaleX = press.value; scaleY = press.value }
             .pointerInput(m, enabled) {
                 if (enabled) detectTapGestures(
@@ -150,32 +148,8 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (selA > .01f) Canvas(Modifier.fillMaxSize()) {
-            // ۴dp فاصله از لبه‌ی دکمه تا لبه‌ی دنباله
-            val tw = 2.2.dp.toPx()
-            val r = d.toPx() / 2 + 4.dp.toPx() + tw / 2
-            val tl = Offset(center.x - r, center.y - r)
-            val sz = Size(r * 2, r * 2)
-            drawCircle(ac.copy(alpha = .22f * selA), r, center, style = Stroke(1.dp.toPx()))
-            val rot = clock.value * 42f % 360f
-            for (k in 0 until 2) {
-                val headDeg = rot + k * 180f
-                // دنباله: چند تکه‌ی باریک که رو به سر پررنگ می‌شوند (بدون محو پهن)
-                val n = 10
-                for (i in 0 until n) {
-                    val f = (i + 1f) / n
-                    drawArc(lerp(ac, Color.White, .1f).copy(alpha = selA * (.35f + .65f * f)), headDeg - 70f + 70f * i / n, 70f / n + .5f, false, tl, sz, style = Stroke(tw * (.5f + .5f * f), cap = StrokeCap.Round))
-                }
-                val rad = Math.toRadians(headDeg.toDouble())
-                val hp = Offset(center.x + r * kotlin.math.cos(rad).toFloat(), center.y + r * kotlin.math.sin(rad).toFloat())
-                drawCircle(Color.Black.copy(alpha = .55f * selA), 4.dp.toPx(), hp)
-                drawCircle(lerp(ac, Color.White, .15f).copy(alpha = selA), 3.2.dp.toPx(), hp)
-                drawCircle(Color.White.copy(alpha = selA), 1.5.dp.toPx(), hp)
-            }
-        }
-        Box(Modifier.size(d).raisedCircle(ac, 0f), contentAlignment = Alignment.Center) {
-            // ۱.۴۶: آیکون خاموش هم کامل و روشن (نه کم‌رنگ و شسته)
-            ModeIcon(m, if (sel) ac else lerp(ac, Color.White, .22f), d * .46f)
+        Box(Modifier.size(d).raisedCircle(ac, selA), contentAlignment = Alignment.Center) {
+            ModeIcon(m, lerp(K.Sub, lerp(ac, Color.White, .15f), selA), d * .46f)
         }
     }
 }

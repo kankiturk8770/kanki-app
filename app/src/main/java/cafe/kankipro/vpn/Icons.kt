@@ -42,6 +42,25 @@ fun DrawScope.iconPath(d: String, c: Color, stroke: Float = 2f, fill: Brush? = n
     }
 }
 
+/** جای آرام عقربه‌ی سرعت‌سنج ([gaugeIcon])، وقتی چیزی سنجیده نمی‌شود */
+const val GAUGE_REST = .70f
+
+/** سرعت‌سنج (فقط برای پینگ): کمان ۲۴۰ درجه‌ای با چند خط مدرج و عقربه؛ [needle] از ۰ (چپ) تا ۱ (راست) */
+fun DrawScope.gaugeIcon(c: Color, needle: Float = GAUGE_REST, stroke: Float = .085f) {
+    val w = size.minDimension
+    val sw = w * stroke
+    val hub = Offset(size.width / 2, w * .58f)
+    val r = w * .5f - sw / 2
+    fun at(share: Float, dist: Float): Offset {
+        val a = Math.toRadians(150.0 + 240.0 * share)
+        return hub + Offset((dist * cos(a)).toFloat(), (dist * sin(a)).toFloat())
+    }
+    drawArc(c, 150f, 240f, false, hub - Offset(r, r), Size(r * 2, r * 2), style = Stroke(sw, cap = StrokeCap.Round))
+    for (i in 1..3) drawLine(c.copy(alpha = c.alpha * .6f), at(i / 4f, r * .76f), at(i / 4f, r * .62f), sw * .8f, StrokeCap.Round)
+    drawLine(c, hub, at(needle.coerceIn(0f, 1f), r * .58f), sw * 1.15f, StrokeCap.Round)
+    drawCircle(c, sw * 1.25f, hub)
+}
+
 fun DrawScope.miniIcon(kind: String, c: Color) {
     val w = size.width
     val sw = w * .11f
@@ -105,6 +124,7 @@ fun DrawScope.miniIcon(kind: String, c: Color) {
             drawLine(c, Offset(w * .5f, y1), Offset(w * .2f, y1 + d), sw * 1.2f, cap = StrokeCap.Round)
             drawLine(c, Offset(w * .5f, y1), Offset(w * .8f, y1 + d), sw * 1.2f, cap = StrokeCap.Round)
         }
+        "gauge" -> gaugeIcon(c, stroke = .11f)
         "ping" -> { // میله‌های سیگنال
             for (i in 0 until 3) {
                 val h = w * (.30f + i * .28f)

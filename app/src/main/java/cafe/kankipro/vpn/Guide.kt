@@ -128,9 +128,8 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
         val density = LocalDensity.current
         var origin by remember { mutableStateOf(Offset.Zero) }
         var box by remember { mutableStateOf(Size.Zero) }
-        val pad = with(density) { 8.dp.toPx() }
         val raw = step.target?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
-        fun spot(it: Rect) = Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad)
+        fun spot(it: Rect) = spotOf(it.translate(-origin.x, -origin.y), box, density.density)
         val hole = raw?.let(::spot)
         // بخش دوم (اگر دارد)؛ قدمی که ندارد: جای همان بخش اول، تا دو نور از هم جدا شوند و دوباره یکی شوند، نه اینکه بپرند
         val hole2 = step.also?.takeIf { hole != null }?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }?.let(::spot)
@@ -160,9 +159,11 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
                 for ((s, alpha) in spots) {
                     val cr = spotCorner(s)
                     // قاب نئونی تپنده دور بخش روشن، با درخشش نرم
-                    val grow = pulse * SPOT_PULSE.toPx()
+                    // موج و درخشش دکمه‌های کوچک سربرگ کوتاه‌تر است: نه به دکمه‌ی کناری می‌رسد، نه از لبه‌ی صفحه بیرون می‌زند
+                    val small = s.minDimension < SMALL_SPOT.toPx()
+                    val grow = pulse * (if (small) SMALL_PULSE else SPOT_PULSE).toPx()
                     drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * alpha), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
-                    for ((w, a) in listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * alpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
+                    for ((w, a) in if (small) listOf(5f to .16f) else listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * alpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
                     drawRoundRect(K.GoldLight.copy(alpha = alpha), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
                 }
             }
@@ -207,6 +208,21 @@ private const val SPOT_MS = 380
 
 /** قاب تپنده تا این فاصله از لبه‌ی بخش روشن بیرون می‌زند */
 private val SPOT_PULSE = 10.dp
+
+/** نور کوچک‌تر از این یکی از دکمه‌های گرد سربرگ است، و موجش فقط تا این فاصله می‌رود */
+private val SMALL_SPOT = 60.dp
+internal val SMALL_PULSE = 4.dp
+
+/**
+ * نور دور یک بخش ([target]، در مختصات خود پرده): همان بخش که از هر چهار طرف یک اندازه بزرگ شده، پس همیشه هم‌مرکز با آن است. دکمه‌های کوچک
+ * سربرگ حاشیه‌ی کمتری می‌گیرند تا نورشان به دکمه‌ی کناری نرسد، و هر بخشی که به لبه‌ی صفحه نزدیک است فقط تا جایی که کامل در صفحه بماند.
+ */
+internal fun spotOf(target: Rect, box: Size, density: Float): Rect {
+    val want = (if (target.minDimension <= 44f * density) 4f else 8f) * density
+    val edge = 4f * density
+    val room = minOf(target.left, target.top, minOf(box.width - target.right, box.height - target.bottom)) - edge
+    return target.inflate(if (box == Size.Zero) want else minOf(want, room).coerceAtLeast(0f))
+}
 
 /** پهنای بیشینه‌ی کارت راهنما */
 private val BUBBLE_MAX = 440.dp
@@ -264,7 +280,7 @@ private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
 }
 
 /**
- * حباب هر قدم: بالا نوار پیشرفت (یک تکه برای هر قدم)، بعد ربات کوچک و عنوان با «۵ از ۱۷»؛ متن تمام‌عرض زیرش
+ * حباب هر قدم: بالا نوار پیشرفت (یک تکه برای هر قدم)، بعد ربات کوچک و عنوان با «5 از 6»؛ متن تمام‌عرض زیرش
  * (نه فشرده کنار ربات) و نکته‌ها هر کدام یک خط جدا با نوار طلایی کنارش؛ پایین «رد کردن»، «قبلی» (از قدم دوم) و «بعدی».
  */
 @Composable
@@ -285,7 +301,7 @@ private fun GuideBubble(
             Spacer(Modifier.width(D.S2))
             T(if (en) step.titleEn else step.title, size = 16.sp, color = K.Gold, weight = FontWeight.Black, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(D.S2))
-            // ۱.۴۵: شمارنده با پهنای ثابت («۱ از ۱۷» تا «۱۷ از ۱۷») تا عنوان با هر قدم جابه‌جا نشود
+            // ۱.۴۵: شمارنده با پهنای ثابت («1 از 6» تا «6 از 6») تا عنوان با هر قدم جابه‌جا نشود
             T(guideCounter(idx, guideSteps.size, en), size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1,
                 modifier = Modifier.widthIn(min = 52.dp))
         }
@@ -325,7 +341,7 @@ private fun GuideBtn(text: String, primary: Boolean, onClick: () -> Unit) {
 /** متن بدنه‌ی ربات: فاصله‌ی خط بیشتر برای وزیرمتن، تا جمله‌های بلند فارسی خوانا بمانند */
 @Composable
 private fun GuideBody(text: String) {
-    val s = tr(text)
+    val s = latinDigits(tr(text))
     Text(
         s,
         style = TextStyle(
@@ -393,7 +409,7 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?):
         val left = (limit - used).coerceAtLeast(0.0)
         if (left <= maxOf(1.0, limit * .10)) {
             // فاصله‌ی نشکن بین عدد و واحد، تا «MB» به خط بعد نرود
-            val txt = trf("حجمت داره تموم می‌شه! فقط %s مونده ⚠️", ltr(faDigits(formatBytes((left * 1073741824.0).toLong()))))
+            val txt = trf("حجمت داره تموم می‌شه! فقط %s مونده ⚠️", ltr(formatBytes((left * 1073741824.0).toLong())))
             return RobotAlert("lowdata", 1, txt, "تمدید", "renew")
         }
     }
@@ -439,9 +455,9 @@ fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (Str
     }
 }
 
-/** «۵ از ۱۷» (فارسی) یا «5 of 17»؛ قدم بیرون از بازه به نزدیک‌ترین قدم می‌چسبد */
+/** «5 از 17» (فارسی) یا «5 of 17»؛ قدم بیرون از بازه به نزدیک‌ترین قدم می‌چسبد */
 fun guideCounter(idx: Int, total: Int, en: Boolean): String {
     val n = total.coerceAtLeast(1)
     val i = idx.coerceIn(0, n - 1) + 1
-    return if (en) "$i of $n" else faDigits("$i") + " از " + faDigits("$n")
+    return if (en) "$i of $n" else "$i از $n"
 }

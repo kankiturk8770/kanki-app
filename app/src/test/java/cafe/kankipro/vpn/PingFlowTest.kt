@@ -128,10 +128,16 @@ class PingFlowTest {
         onMain { s.userDisconnect().join() }
     }
 
+    /** the row of a server follows its full series both ways: not stuck on «no answer» after answers, not green after a full loss */
     @Test
     fun a_full_series_is_the_ping_and_a_lost_one_is_no_answer() {
-        assertEquals(41L, seriesPing(listOf(40L, null, 900L, 41L)))
-        assertEquals(-1L, seriesPing(List(20) { null }))
+        s.pings["de/amneziawg"] = -1L
+        onMain { s.keepSeries("de/amneziawg", listOf(40L, null, 900L, 41L) + List(16) { 41L }) }
+        assertEquals(41L, s.pings["de/amneziawg"])
+        assertNotNull(s.gameQ["de/amneziawg"])
+        onMain { s.keepSeries("de/amneziawg", List(20) { null }) }
+        assertEquals(-1L, s.pings["de/amneziawg"])
+        assertNull("no old label on a dead server", s.gameQ["de/amneziawg"])
     }
 
     /** back on through the saved config (no server of the account): its ping and its exit country are still found */

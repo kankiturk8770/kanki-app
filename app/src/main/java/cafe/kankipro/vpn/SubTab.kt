@@ -132,15 +132,15 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 val endless = ui?.timeLeft == "∞"
                 MiniCard(
                     { clockGlyph(it) }, "زمان باقی‌مانده",
-                    value = when { ui == null -> "—"; endless -> tr("نامحدود"); else -> faDigits(ui.timeLeft) + " " + tr(ui.timeUnit) },
-                    foot = when { ui == null -> ""; ui.expiry == null -> tr("بدون تاریخ انقضا"); else -> trf("انقضا: %s", ltr(faDigits(ui.expiry))) },
+                    value = when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.timeLeft) + " " + tr(ui.timeUnit) },
+                    foot = when { ui == null -> ""; ui.expiry == null -> tr("بدون تاریخ انقضا"); else -> trf("انقضا: %s", ltr(latinDigits(ui.expiry))) },
                     color = if (ui?.timeLow == true) K.Warn else K.Text,
                 )
                 val dev = ui?.devices
                 MiniCard(
                     { devicesGlyph(it) }, "دستگاه‌های متصل",
-                    value = when { dev == null -> "—"; dev.second == "∞" -> faDigits(dev.first); else -> trf("%s از %s", faDigits(dev.first), faDigits(dev.second)) },
-                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("دستگاه مجاز"),
+                    value = when { dev == null -> "—"; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
+                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("دستگاه متصل"),
                 )
             }
             Column(Modifier.padding(top = D.S1)) {
@@ -197,13 +197,13 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     Spacer(Modifier.height(2.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         T(
-            when { ui == null -> "—"; endless -> tr("نامحدود"); else -> faDigits(ui.gbLeft) },
+            when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.gbLeft) },
             size = 30.sp, color = if (warn) K.Warn else K.Text, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.Black, maxLines = 1,
         )
         if (ui != null && !endless) {
             Spacer(Modifier.width(6.dp))
             T(
-                ui.gbLimit?.let { trf("گیگابایت از %s", faDigits(it)) } ?: tr("گیگابایت"),
+                ui.gbLimit?.let { trf("گیگابایت از %s", latinDigits(it)) } ?: tr("گیگابایت"),
                 size = 14.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp),
             )
         }
@@ -213,7 +213,7 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     if (ui == null || endless || ui.gbFrac != null) NeonBar(if (ui == null) 0f else ui.gbFrac ?: 1f, warn = warn)
     ui?.gbUsed?.let {
         Spacer(Modifier.height(gap))
-        T(trf("حجم مصرف‌شده: %s گیگابایت", faDigits(it)), size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
+        T(trf("حجم مصرف‌شده: %s گیگابایت", latinDigits(it)), size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -298,8 +298,8 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
                     size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 2,
                 )
                 val lines = listOfNotNull(
-                    d.gbLeft?.let { if (it == "∞") tr("حجم نامحدود") else trf("حجم باقی‌مانده: %s", ltr(faDigits("$it GB"))) },
-                    d.expiry?.let { trf("انقضا: %s", ltr(faDigits(it))) },
+                    d.gbLeft?.let { if (it == "∞") tr("حجم نامحدود") else trf("حجم باقی‌مانده: %s", ltr(latinDigits("$it GB"))) },
+                    d.expiry?.let { trf("انقضا: %s", ltr(latinDigits(it))) },
                 )
                 if (lines.isNotEmpty()) {
                     Spacer(Modifier.height(D.S2))

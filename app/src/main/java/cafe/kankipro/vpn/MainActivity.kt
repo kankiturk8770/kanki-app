@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
     /** جهت پنجره و زبان منابع Activity همراه زبان برنامه (دیالوگ‌ها و پنجره‌های سیستمی هم همین جهت را می‌گیرند) */
     @Suppress("DEPRECATION")
     private fun lockDirection(en: Boolean) {
-        val loc = if (en) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("fa")
+        // nu-latn: the platform's own formatters and pickers write 0-9 too, the direction stays right to left
+        val loc = if (en) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("fa-IR-u-nu-latn")
         window.decorView.layoutDirection = if (en) android.view.View.LAYOUT_DIRECTION_LTR else android.view.View.LAYOUT_DIRECTION_RTL
         val conf = android.content.res.Configuration(resources.configuration)
         conf.setLocale(loc)

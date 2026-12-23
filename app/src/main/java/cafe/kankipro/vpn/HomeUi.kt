@@ -1,5 +1,7 @@
 package cafe.kankipro.vpn
 
+import kotlin.math.sin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -25,10 +27,10 @@ data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, v
     /** حجم نامحدود (نه حجمی که پنل نگفته) */
     val unlimited: Boolean get() = gbLeft == "∞"
 
-    /** یک خط کوتاه: «۱۹۵۹٫۲ گیگ · ۲۳ روز»، «نامحدود · ۲۳ روز» (اعداد فارسی)؛ جزئیات در «اشتراک من» */
+    /** یک خط کوتاه: «1959.2 گیگ مانده · 23 روز»، «نامحدود · 23 روز»؛ جزئیات در «اشتراک من» */
     fun quotaLine(en: Boolean = LangState.lang == "en"): String {
-        val gb = if (unlimited) (if (en) "Unlimited" else "نامحدود") else if (en) "$gbLeft GB" else faDigits(gbLeft) + " گیگ"
-        val days = if (daysLeft == "∞") null else if (en) "$daysLeft days" else faDigits(daysLeft) + " روز"
+        val gb = if (unlimited) (if (en) "Unlimited" else "نامحدود") else latinDigits(gbLeft) + if (en) " GB left" else " گیگ مانده"
+        val days = if (daysLeft == "∞") null else latinDigits(daysLeft) + if (en) " days" else " روز"
         return listOfNotNull(gb, days).joinToString(" · ")
     }
 }
@@ -125,21 +127,30 @@ val LocalCompact = compositionLocalOf { false }
 data class HomeSizes(val map: Dp, val orb: Dp, val mode: Dp, val space: Dp)
 
 /**
- * نقشه و دکمه‌ی اتصال فضای آزاد [free] را پر می‌کنند، بی جای خالی اضافه: دکمه ۷٪ (وقتی پهنا کم است ۱۰٪، تا حلقه‌ی دو
- * دکمه‌ی کناری به آن نچسبد) کوچک‌تر از چیدمان چهار دکمه‌ای پیشین، بالا و پایینش جای یکسان [space]، و هرچه بماند مال نقشه است تا سقف [MAP_MAX]؛ از آن بیشتر به
- * فاصله‌ها می‌رود.
+ * نقشه و دکمه‌ی اتصال فضای آزاد [free] را پر می‌کنند، بی جای خالی اضافه: بالا و پایین دکمه جای یکسان [HomeSizes.space]، و هرچه بماند مال
+ * نقشه است تا سقف [MAP_MAX]؛ از آن بیشتر به فاصله‌ها می‌رود. [width] پهنای ردیف سه دکمه است: دکمه‌ی اتصال تا جایی بزرگ می‌شود که دو طرفش،
+ * بیرون از بیرونی‌ترین حلقه‌اش ([orbReach]) و فاصله‌ی [RING_GAP]، جای یک حالت و اسمش ([MODE_SIDE]) بماند.
  */
 fun homeSizes(width: Dp, free: Dp): HomeSizes {
     val byH = (free * .63f - 70.dp) / 1.06f * .93f
-    val byW = (width / 2 - 36.dp) / .698f * .9f
-    val orb = minOf(byH, byW).coerceIn(104.dp, 220.dp)
+    val byW = (width / 2 - RING_GAP - MODE_SIDE) / (RING_REACH / 2)
+    val orb = minOf(byH, byW).coerceIn(104.dp, 206.dp)
     val space = (free * .045f).coerceIn(10.dp, 26.dp)
     val map = (free - orb - space * 2).coerceIn(80.dp, MAP_MAX)
-    val mode = (orb * .3f).coerceIn(48.dp, 62.dp)
+    val mode = (orb * .3f).coerceIn(48.dp, 56.dp)
     return HomeSizes(map, orb, mode, ((free - map - orb) / 2).coerceAtLeast(0.dp))
 }
 
 private val MAP_MAX = 280.dp
+
+/** فاصله‌ی خالی بین بیرونی‌ترین حلقه‌ی دکمه‌ی اتصال و دو حالت کنارش، در همه‌ی حالت‌ها و پهناها */
+internal val RING_GAP = 18.dp
+
+/** کمترین پهنای یک حالت: دایره‌اش با درخشش دورش، و اسمش با فلش */
+private val MODE_SIDE = 68.dp
+
+/** حاشیه‌ی ردیف سه دکمه تا لبه‌ی صفحه؛ کمتر از بقیه‌ی صفحه، تا دو حالت از دکمه‌ی اتصال دورتر بنشینند */
+private val ROW_PAD = D.S2
 
 /**
  * صفحه‌ی اتصال. هرگز اسکرول نمی‌خورد: کارت‌های پایین اندازه‌ی ثابت دارند و هرچه بماند بین نقشه و دکمه‌ی اتصال
@@ -162,7 +173,7 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     ui.sub?.let { QuotaChip(it, act.openSub) }
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val sz = homeSizes(maxWidth - D.PagePad * 2, maxHeight)
+                    val sz = homeSizes(maxWidth - ROW_PAD * 2, maxHeight)
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                         HomeMap(ui, act, sz.map, mc)
                         Spacer(Modifier.height(sz.space))
@@ -211,31 +222,42 @@ private fun HomeMap(ui: HomeUi, act: HomeActions, height: Dp, mc: Color) {
  */
 @Composable
 private fun ConnectRow(ui: HomeUi, act: HomeActions, sz: HomeSizes, mc: Color) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = D.PagePad).height(sz.orb), verticalAlignment = Alignment.CenterVertically) {
-        ModeSide(ui, act, KMode.FILTER, "mode_filter", sz.mode)
+    Row(Modifier.fillMaxWidth().padding(horizontal = ROW_PAD).height(sz.orb), verticalAlignment = Alignment.CenterVertically) {
+        ModeSide(ui, act, KMode.FILTER, "mode_filter", sz, Modifier.padding(end = orbReach(sz.orb) + RING_GAP))
         Box(Modifier.guideTarget("connect")) {
             OrbButton(ui, mc, enabled = ui.hasAccount && !ui.sheetOpen, diameter = sz.orb, onClick = act.toggle)
         }
-        ModeSide(ui, act, KMode.GAME, "mode_game", sz.mode)
+        ModeSide(ui, act, KMode.GAME, "mode_game", sz, Modifier.padding(start = orbReach(sz.orb) + RING_GAP))
     }
 }
 
-/** یک طرف ردیف اتصال: جای برابر در دو طرف، حتی وقتی حساب خوانده نشده و دکمه‌ای نیست (دکمه‌ی اتصال وسط می‌ماند) */
+/**
+ * یک طرف ردیف اتصال: جای برابر در دو طرف، حتی وقتی حساب خوانده نشده و دکمه‌ای نیست (دکمه‌ی اتصال وسط می‌ماند). [clear]: حریم حلقه‌های دکمه‌ی
+ * اتصال؛ حالت و اسمش وسط جای باقی‌مانده می‌نشینند و هیچ‌وقت واردش نمی‌شوند.
+ */
 @Composable
-private fun RowScope.ModeSide(ui: HomeUi, act: HomeActions, m: KMode, target: String, size: Dp) {
-    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-        if (ui.hasAccount) ModeSlot(m, ui.mode == m, enabled = !ui.busy, size = size, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode)
+private fun RowScope.ModeSide(ui: HomeUi, act: HomeActions, m: KMode, target: String, sz: HomeSizes, clear: Modifier) {
+    Box(Modifier.weight(1f).then(clear), contentAlignment = Alignment.Center) {
+        if (ui.hasAccount) ModeSlot(m, ui.mode == m, enabled = !ui.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode)
     }
 }
 
 /** بلندی دو چیپ بالای صفحه */
 private val CHIP_H = 28.dp
 
-/** «موقعیت شما : ایران» بالای نقشه؛ وقتی وصل است «IP شما : آلمان» (کشور IP خروجی) */
+/** شیشه‌ی خیلی شفاف چیپ‌های بالا با لبه‌ی مویی؛ [tint]: ته‌رنگ وضعیت (وصل: سبز) */
+private fun Modifier.hudChip(tint: Color? = null): Modifier {
+    val shape = RoundedCornerShape(50)
+    return height(CHIP_H).clip(shape).background(tint?.copy(alpha = .09f) ?: Color.White.copy(alpha = .04f))
+        .border(1.dp, tint?.copy(alpha = .16f) ?: Color.White.copy(alpha = .08f), shape)
+}
+
+/** «موقعیت شما : ایران» بالای نقشه؛ وقتی وصل است «IP شما : آلمان» (کشور IP خروجی) با نقطه‌ی سبزی که آرام می‌تپد */
 @Composable
 private fun LocationChip(iso: String?, exit: Boolean, modifier: Modifier) {
-    Row(modifier.height(CHIP_H).softGlass(RoundedCornerShape(50)).padding(horizontal = D.S3), verticalAlignment = Alignment.CenterVertically) {
-        Dot(if (exit) K.Good else K.Sub, 6.dp)
+    val clock = motionTime()
+    Row(modifier.hudChip(K.Good.takeIf { exit }).padding(horizontal = D.S3), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.graphicsLayer { alpha = if (exit) .72f + .28f * sin(clock.value * 2.4f) else 1f }) { Dot(if (exit) K.Good else K.Sub, 6.dp) }
         Spacer(Modifier.width(7.dp))
         T(tr(if (exit) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
         Spacer(Modifier.width(5.dp))
@@ -243,18 +265,18 @@ private fun LocationChip(iso: String?, exit: Boolean, modifier: Modifier) {
     }
 }
 
-/** حجم و روز مانده، یک چیپ باریک؛ اشتراک غیرفعال: وضعیتش با نقطه‌ی قرمز. لمس = «اشتراک من» */
+/** حجم و روز مانده با یک نشان کوچک حجم، یک چیپ باریک؛ اشتراک غیرفعال: وضعیتش، قرمز. لمس = «اشتراک من» */
 @Composable
 private fun QuotaChip(s: SubUi, onClick: () -> Unit) {
     val active = isActive(s.status)
     val low = (s.usedFrac ?: 0f) > .85f
     Row(
-        Modifier.height(CHIP_H).guideTarget("sub").softGlass(RoundedCornerShape(50))
+        Modifier.guideTarget("sub").hudChip()
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = tr("اشتراک من"), onClick = onClick).padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Dot(if (!active) K.Red else if (low) K.Warn else K.Good, 6.dp)
-        Spacer(Modifier.width(7.dp))
+        MiniIcon("data", if (!active) K.Red else if (low) K.Warn else K.Sub, 11.dp)
+        Spacer(Modifier.width(6.dp))
         T(if (active) s.quotaLine() else faStatus(s.status), size = 11.sp, color = if (active) K.Text else K.Red, weight = FontWeight.Bold, maxLines = 1, tnum = true)
     }
 }

@@ -2,6 +2,9 @@
 
 package cafe.kankipro.vpn
 
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
@@ -76,13 +79,14 @@ class Palette(
 )
 
 /** نوشته‌ی روی دکمه‌های پر: تم‌های روشن (طلایی، فیروزه‌ای) تیره، تم‌های پررنگ (سبز، قرمز) سفید */
-private const val DARK_ON_FILL = 0xFF0A0D10
+private const val DARK_ON_FILL = 0xFF0B0B0C
 private const val LIGHT_ON_FILL = 0xFFFFFFFF
 
 /**
  * تم‌های شیشه‌ای (۱.۳۲، طرح «Kanki Glass»): هر تم فقط یک زمینه و یک رنگ نئونی دارد و همه‌ی رنگ‌های معنایی
  * (وصل، دو حالت، نوار پایین، …) از همین دو ساخته می‌شوند، تا کل برنامه یکدست بماند.
- * خطا و هشدار در همه‌ی تم‌ها یکی‌اند. fill و fillEnd: رویه‌ی دکمه‌های پر؛ در تم نئون سبز و قرمز تیره‌تر از خود نئون، تا نوشته‌ی سفید
+ * زمینه‌ها همه اوبسیدین تیره‌اند (حدود ‎#0A0A0A‎) با ته‌رنگ خیلی کم همان تم، و متن‌ها و لبه‌ها خاکستری خنثی: هیچ آبی یا سبزی از یک تم به
+ * تم دیگر نمی‌رسد. خطا و هشدار در همه‌ی تم‌ها یکی‌اند. fill و fillEnd: رویه‌ی دکمه‌های پر؛ در تم نئون سبز و قرمز تیره‌تر از خود نئون، تا نوشته‌ی سفید
  * رویشان خوانا باشد (سفید روی خود سبز نئون ۱.۵ به ۱ بود).
  */
 private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, fill: Long, fillEnd: Long, onFill: Long): Palette {
@@ -92,9 +96,9 @@ private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, fill: 
     val deep = lerp(a, Color.Black, .45f)
     return Palette(
         id, a, hi, deep, lerp(a, Color.White, .75f),
-        lerp(b, Color.Black, .55f), Color(0xFFF2F5F1), Color(0xFFA9B3AB),
+        lerp(b, Color.Black, .55f), Color(0xFFF4F4F5), Color(0xFFAFAFB2),
         lerp(b, Color.White, .035f), b, lerp(b, Color.Black, .45f),
-        lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.Black, .30f).copy(alpha = .96f), Color(0xFF0A0D0B),
+        lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.Black, .30f).copy(alpha = .96f), Color(DARK_ON_FILL),
         accent = hi,
         connected = a,
         modeGame = a, modeAnti = a, protoWg = a,
@@ -108,13 +112,13 @@ private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, fill: 
 /** چهار تم برنامه؛ اولی پیش‌فرض است و هر تم ذخیره‌شده‌ی نسخه‌های قبل که دیگر نیست هم به همان می‌رسد ([AppState]) */
 val Themes: List<Palette> = listOf(
     // سبز نئون؛ رنگ دوم سبزآبی
-    glassTheme("kanki", 0xFF141414, 0xFF2BEE34, 0xFF19E6C1, 0xFF0B7F1C, 0xFF06655A, LIGHT_ON_FILL),
+    glassTheme("kanki", 0xFF0A0B0A, 0xFF2BEE34, 0xFF19E6C1, 0xFF0B7F1C, 0xFF06655A, LIGHT_ON_FILL),
     // قرمز نئون آتشی؛ رنگ دوم سرخابی
-    glassTheme("vulcan", 0xFF001621, 0xFFFF3326, 0xFFFF2A6D, 0xFFD3281C, 0xFFA30F3C, LIGHT_ON_FILL),
+    glassTheme("vulcan", 0xFF0E090A, 0xFFFF3326, 0xFFFF2A6D, 0xFFD3281C, 0xFFA30F3C, LIGHT_ON_FILL),
     // طلای مات روی زمینه‌ی تقریباً سیاه؛ رنگ دوم برنز
-    glassTheme("malt", 0xFF15130E, 0xFFE3B64E, 0xFFBE8A32, 0xFFE9C063, 0xFFC08C35, DARK_ON_FILL),
+    glassTheme("malt", 0xFF0D0B08, 0xFFE3B64E, 0xFFBE8A32, 0xFFE9C063, 0xFFC08C35, DARK_ON_FILL),
     // فیروزه‌ای خنک؛ رنگ دوم آبی یخی
-    glassTheme("tiffany", 0xFF141718, 0xFF16E6D2, 0xFF4FACFE, 0xFF1BE3D0, 0xFF45A9F5, DARK_ON_FILL),
+    glassTheme("tiffany", 0xFF080B0C, 0xFF16E6D2, 0xFF4FACFE, 0xFF1BE3D0, 0xFF45A9F5, DARK_ON_FILL),
 )
 
 /** نام هر تم در تنظیمات */
@@ -188,6 +192,8 @@ object K {
     val BgMid: Color get() = ThemeState.current.bgMid
     val BgBottom: Color get() = ThemeState.current.bgBottom
     val Line: Color get() = ThemeState.current.gold.copy(alpha = .25f)
+    /** نور لبه و برق شیشه: سفید با ته‌رنگ همان تم، نه سفید سرد یکسان */
+    val Rim: Color get() = lerp(ThemeState.current.gold, Color.White, .82f)
     val Surface: Color get() = ThemeState.current.surface
     val Panel: Color get() = ThemeState.current.panel
     /** نقش تیره روی خود رنگ نئونی تم (قفل صفحه‌ی ورود)؛ روی دکمه‌های پر: [OnFill] */
@@ -281,12 +287,12 @@ fun Modifier.pressable(enabled: Boolean = true, scale: Float = .965f, onClick: (
 }
 
 /**
- * عدد زنده (پینگ، سرعت، شمار، حجم): رقم‌ها به زبان برنامه، همیشه چپ‌به‌راست و هم‌عرض تا با عوض شدن عدد چیزی نلرزد. هر دو زبان با
+ * عدد زنده (پینگ، سرعت، شمار، حجم): همیشه رقم لاتین ([latinDigits])، چپ‌به‌راست و هم‌عرض تا با عوض شدن عدد چیزی نلرزد. هر دو زبان با
  * وزیر: رقم‌های Poppins هم‌عرض نیستند و ویژگی tnum هم ندارد.
  */
 @Composable
 fun NumT(text: String, size: TextUnit, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold) =
-    T(faDigits(text), size = size, color = color, weight = weight, modifier = modifier, ltr = true, maxLines = 1, tnum = true)
+    T(text, size = size, color = color, weight = weight, modifier = modifier, ltr = true, maxLines = 1, tnum = true)
 
 @Composable
 fun T(
@@ -304,7 +310,7 @@ fun T(
     /** رقم‌های هم‌عرض (فقط فونت وزیر) */
     tnum: Boolean = false,
 ) {
-    val s = tr(text)
+    val s = latinDigits(tr(text))
     var scale by remember(s, size) { mutableFloatStateOf(1f) }
     Text(
         s, modifier = modifier,
@@ -327,9 +333,9 @@ fun T(
 // ------------------------------------------------------------------ پس‌زمینه‌ی متحرک
 
 /**
- * پس‌زمینه‌ی شیشه‌ای (۱.۳۲): گرادیان آرام زمینه‌ی تم از بالا به پایین و دو هاله‌ی خیلی کم‌رنگ رنگ تم
- * (بالا سمت راست پشت نقشه، وسط سمت چپ پشت دکمه)، تا کارت‌های شیشه‌ای رویش عمق بگیرند. ثابت است و هر فریم کشیده نمی‌شود.
- * calm: صفحه‌های آرام (ورود، شروع): هاله‌ها کم‌رنگ‌تر.
+ * پس‌زمینه‌ی شیشه‌ای (۱.۳۲): گرادیان آرام زمینه‌ی تم از بالا به پایین و یک هاله‌ی خیلی کم‌رنگ رنگ تم پشت دکمه‌ی اتصال؛ پشت نقشه هیچ
+ * هاله‌ای نیست، تا نقشه روی سیاه تمیز بنشیند (۱.۵۶). ثابت است و هر فریم کشیده نمی‌شود.
+ * calm: صفحه‌های آرام (ورود، شروع): هاله کم‌رنگ‌تر.
  */
 @Composable
 fun KankiBackground(accent: Color = K.Gold, calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
@@ -340,10 +346,8 @@ fun KankiBackground(accent: Color = K.Gold, calm: Boolean = false, content: @Com
                 val h = size.height
                 drawRect(Brush.verticalGradient(listOf(K.BgTop, K.BgMid, K.BgBottom)))
                 val k = if (calm) .7f else 1f
-                val c1 = Offset(w * .72f, h * .17f)
-                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .10f * k), accent.copy(alpha = .03f * k), Color.Transparent), c1, w * .85f), w * .85f, c1)
-                val c2 = Offset(w * .25f, h * .55f)
-                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .07f * k), Color.Transparent), c2, w * .75f), w * .75f, c2)
+                val glow = Offset(w * .5f, h * .56f)
+                drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .05f * k), Color.Transparent), glow, w * .7f), w * .7f, glow)
                 // وینیت ملایم: لبه‌ها کمی تیره‌تر
                 drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .35f)), Offset(w / 2, h * .5f), size.maxDimension * .75f))
             },
@@ -508,7 +512,7 @@ fun Modifier.goldGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
             ),
         )
         // نور نرم گوشه‌ی بالا
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = if (small) .10f else .06f), Color.Transparent), Offset(w * .28f, 0f), maxOf(w, h) * .75f), maxOf(w, h) * .75f, Offset(w * .28f, 0f))
+        drawCircle(Brush.radialGradient(listOf(K.Rim.copy(alpha = if (small) .10f else .06f), Color.Transparent), Offset(w * .28f, 0f), maxOf(w, h) * .75f), maxOf(w, h) * .75f, Offset(w * .28f, 0f))
     }
     .drawWithContent {
         val small = size.height < 76.dp.toPx()
@@ -518,20 +522,20 @@ fun Modifier.goldGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
         val capH = if (small) h * .8f else minOf(h * .5f, 70.dp.toPx())
         val capW = if (small) w * .72f else w * .9f
         drawOval(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (small) .14f else .08f), Color.Transparent), startY = 0f, endY = capH * .55f),
+            Brush.verticalGradient(listOf(K.Rim.copy(alpha = if (small) .14f else .08f), Color.Transparent), startY = 0f, endY = capH * .55f),
             Offset((w - capW) / 2, -capH * .45f), Size(capW, capH),
         )
         // سایه‌ی داخلی پایین و خط نور لبه‌ی بالا
         drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = if (small) .30f else .24f)), startY = h * .6f, endY = h))
         val o = shape.createOutline(size, layoutDirection, this)
-        drawOutline(o, Brush.verticalGradient(listOf(Color.White.copy(alpha = .5f), Color.Transparent), endY = minOf(h * .35f, 40.dp.toPx())), style = Stroke(1.2.dp.toPx()))
+        drawOutline(o, Brush.verticalGradient(listOf(K.Rim.copy(alpha = .5f), Color.Transparent), endY = minOf(h * .35f, 40.dp.toPx())), style = Stroke(1.2.dp.toPx()))
         drawContent()
     }
     .border(
         if (selected) 1.4.dp else 1.dp,
         Brush.linearGradient(
             if (selected) listOf(lerp(tint, Color.White, .5f), tint, tint.copy(alpha = .35f), if (tint == K.Gold) K.Gold2 else tint)
-            else listOf(Color.White.copy(alpha = .50f), Color.White.copy(alpha = .08f), Color.Black.copy(alpha = .35f), (if (tint == K.Gold) K.Gold2 else tint).copy(alpha = .5f)),
+            else listOf(K.Rim.copy(alpha = .50f), K.Rim.copy(alpha = .08f), Color.Black.copy(alpha = .35f), (if (tint == K.Gold) K.Gold2 else tint).copy(alpha = .5f)),
         ),
         shape,
     )
@@ -546,8 +550,8 @@ private const val SOFT_EDGE = .30f
  */
 fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, selected: Boolean = false, tint: Color = K.Gold): Modifier = this
     .clip(shape)
-    .background(if (selected) tint.copy(alpha = SOFT_FILL) else Color.White.copy(alpha = .05f))
-    .border(1.dp, if (selected) tint.copy(alpha = SOFT_EDGE) else Color.White.copy(alpha = .10f), shape)
+    .background(if (selected) tint.copy(alpha = SOFT_FILL) else K.Rim.copy(alpha = .05f))
+    .border(1.dp, if (selected) tint.copy(alpha = SOFT_EDGE) else K.Rim.copy(alpha = .10f), shape)
 
 /**
  * دکمه‌ی پر: رویه‌ی [K.Fill] تا [K.FillEnd] با لبه‌ی باریک نئونی، برق کوتاه فقط روی لبه‌ی بالا (نه پشت نوشته، تا کنتراست [K.OnFill]
@@ -676,15 +680,33 @@ fun DrawScope.drawRobot(blink: Float = 0f, wave: Float = 0f, body: Boolean = tru
     )
 }
 
-/** کلید روشن/خاموش همه‌ی برنامه: Switch استاندارد اندروید با رنگ‌های تم (small: در ردیف‌های تنظیمات) */
+/**
+ * کلید روشن/خاموش همه‌ی برنامه، یک شکل و یک اندازه: شیار باریک شیشه‌ای که روشنش رویه‌ی پر تم است ([K.Fill]) و دایره‌ای که نرم می‌لغزد.
+ * [onCheckedChange] خالی: فقط نمایش؛ لمس و نقش «کلید» با خود ردیف است.
+ */
 @Composable
-fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier, small: Boolean = false) {
-    androidx.compose.material3.Switch(
-        checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
-        modifier = if (small) modifier.graphicsLayer { scaleX = .85f; scaleY = .85f } else modifier,
-        colors = androidx.compose.material3.SwitchDefaults.colors(
-            checkedThumbColor = K.OnFill, checkedTrackColor = K.Fill, checkedBorderColor = K.Gold.copy(alpha = .7f),
-            uncheckedThumbColor = K.Sub, uncheckedTrackColor = Color(0x33FFFFFF), uncheckedBorderColor = Color(0x33FFFFFF),
-        ),
-    )
+fun KankiSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val on by animateFloatAsState(if (checked) 1f else 0f, tween(180, easing = FastOutSlowInEasing), label = "switch")
+    Box(
+        modifier
+            .then(
+                if (onCheckedChange == null) Modifier
+                else Modifier.toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Switch, onCheckedChange).minimumInteractiveComponentSize(),
+            )
+            .graphicsLayer { alpha = if (enabled) 1f else .45f },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(42.dp, 24.dp)) {
+            val round = CornerRadius(size.height / 2)
+            val line = 1.dp.toPx()
+            drawRoundRect(K.Rim.copy(alpha = .09f), cornerRadius = round)
+            drawRoundRect(Brush.linearGradient(listOf(K.Fill, K.FillEnd)), cornerRadius = round, alpha = on)
+            drawRoundRect(lerp(K.Rim.copy(alpha = .20f), K.Gold.copy(alpha = .65f), on), Offset(line / 2, line / 2), Size(size.width - line, size.height - line), round, style = Stroke(line))
+            val r = size.height / 2 - 4.dp.toPx() + 1.dp.toPx() * on
+            val span = size.width - size.height
+            val x = size.height / 2 + span * if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f - on else on
+            drawCircle(Color.Black.copy(alpha = .28f), r + line, Offset(x, size.height / 2 + line * .6f))
+            drawCircle(lerp(K.Sub, K.OnFill, on), r, Offset(x, size.height / 2))
+        }
+    }
 }

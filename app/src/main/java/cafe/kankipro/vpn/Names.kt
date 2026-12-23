@@ -189,9 +189,27 @@ fun cityName(iso: String?): String? {
     return if (LangState.en) fa.second else fa.first
 }
 
-/** رقم‌های لاتین را در حالت فارسی به رقم فارسی تبدیل می‌کند (برای عددهای ساده مثل روز و گیگ) */
-fun faDigits(s: String): String =
-    if (LangState.en) s else buildString { s.forEach { c -> append(if (c in '0'..'9') ('۰' + (c - '0')) else if (c == '.') '٫' else c) } }
+/**
+ * همه‌ی عددهای برنامه در هر دو زبان رقم لاتین‌اند (0 تا 9 و «.»). رقم فارسی یا عربی که از پنل یا اسم یک سرور آمده همین‌جا لاتین می‌شود
+ * (صفر عربی و فارسی هر دو شروع ده رقم پشت هم‌اند).
+ */
+fun latinDigits(s: String): String = if (s.none { it in LOCAL_DIGITS }) s else buildString {
+    s.forEach { c ->
+        append(
+            when (c) {
+                in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+                in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+                '\u066B' -> '.'
+                '\u066C' -> ','
+                '\u066A' -> '%'
+                else -> c
+            },
+        )
+    }
+}
+
+/** رقم‌های فارسی و عربی، ممیز، جداکننده‌ی هزارگان و درصد عربی */
+private val LOCAL_DIGITS = (('\u06F0'..'\u06F9') + ('\u0660'..'\u0669') + listOf('\u066A', '\u066B', '\u066C')).toSet()
 
 /** اسم فارسی چند شهر رایج مرکز داده (شهری که پنل یا ipinfo برای IP خروجی برمی‌گرداند) */
 private val cityFa = mapOf(

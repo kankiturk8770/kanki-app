@@ -131,9 +131,11 @@ class UiHardeningTest {
         assertEquals(listOf("1959.2", "1960", "0.8"), listOf(tab.gbLeft, tab.gbLimit, tab.gbUsed))
         val home = subUi(a, 1_900_000_000_000L)
         assertEquals("1959.2", home.gbLeft)
-        assertEquals("۱۹۵۹٫۲ گیگ · ۶۴۸ روز", home.quotaLine(en = false))
-        assertEquals("1959.2 GB · 648 days", home.quotaLine(en = true))
+        assertEquals("1959.2 گیگ مانده · 648 روز", home.quotaLine(en = false))
+        assertEquals("1959.2 GB left · 648 days", home.quotaLine(en = true))
         assertEquals("نامحدود", subUi(a.copy(limitGb = 0.0, expiresAt = null), 0L).quotaLine(en = false))
+        assertEquals("نامحدود · 648 روز", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = false))
+        assertEquals("Unlimited · 648 days", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = true))
         assertEquals("60", gbText(60.0))
         assertEquals("12.5", gbText(12.46))
     }
@@ -149,7 +151,7 @@ class UiHardeningTest {
     fun filled_buttons_are_readable_in_every_theme() {
         for (p in Themes) for (face in listOf(p.fill, p.fillEnd, lerp(p.fill, p.fillEnd, .5f)))
             assertTrue("${p.id}: ${contrast(face, p.onFill)}", contrast(face, p.onFill) >= 4.5f)
-        val dark = Color(0xFF0A0D10)
+        val dark = Color(0xFF0B0B0C)
         assertEquals(setOf("malt", "tiffany"), Themes.filter { it.onFill == dark }.map { it.id }.toSet())
         assertEquals(setOf("kanki", "vulcan"), Themes.filter { it.onFill == Color.White }.map { it.id }.toSet())
     }
@@ -193,17 +195,15 @@ class UiHardeningTest {
     /** the home row on every phone and window: both mode buttons beside Connect inside the width, the map and row inside the height */
     @Test
     fun the_home_row_and_the_map_fit_every_screen() {
-        for (w in listOf(288, 328, 361, 379, 560)) for (h in listOf(230, 260, 300, 340, 420, 520, 640)) {
+        // the row's width: the window without its two narrow margins (phones of 320 to 600 dp)
+        for (w in listOf(304, 344, 377, 395, 584)) for (h in listOf(230, 260, 300, 340, 420, 520, 640)) {
             val s = homeSizes(w.dp, h.dp)
             val at = "$w×$h $s"
-            assertTrue(at, s.orb.value + 2 * s.mode.value <= w)
+            assertTrue(at, s.orb.value + 2 * (orbReach(s.orb).value + RING_GAP.value + s.mode.value + 12f) <= w)
             assertTrue(at, s.map.value + s.orb.value + s.space.value <= h + .5f)
             assertTrue(at, s.map.value >= 80f && s.mode.value >= 48f && s.space.value >= 0f)
         }
-        // 5 to 10 % smaller than the four-button layout's button, by whichever of width and height limits it
-        for ((w, h) in listOf(361 to 460, 328 to 300, 379 to 380)) {
-            val before = minOf((h * .63f - 70f) / 1.06f, (w / 2f - 36f) / .698f)
-            assertTrue("$w×$h", homeSizes(w.dp, h.dp).orb.value / before in 0.895f..0.935f)
-        }
+        // the button stays the biggest thing of its row on every phone
+        for ((w, h) in listOf(344 to 300, 377 to 460, 395 to 380)) assertTrue("$w×$h", homeSizes(w.dp, h.dp).orb.value >= .3f * w)
     }
 }

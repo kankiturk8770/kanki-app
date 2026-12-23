@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
@@ -144,7 +146,7 @@ abstract class ShotsBase {
 
     protected val account = Account(
         username = "mahtab87", status = "Active", dataRemaining = "1959.20 GB", connections = "1 / 1",
-        expiry = "24 آبان 1405، 18:20", configs = emptyList(),
+        expiry = "1405/08/24 · 18:20", configs = emptyList(),
         expiresAt = System.currentTimeMillis() + 23L * 86_400_000 + 600_000, limitGb = 1960.0, usedGb = 0.8,
     )
 
@@ -172,7 +174,7 @@ abstract class ShotsBase {
     /** رو به پایان: حجم کم و دو روز مانده */
     protected val low get() = account.copy(limitGb = 60.0, usedGb = 57.4, expiresAt = System.currentTimeMillis() + 2L * 86_400_000 + 5_000, connections = "0 / 1")
     protected fun pgSettings(): @Composable () -> Unit = {
-        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.55.2"), null, SettingsActions(), {}) }
+        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.56.0"), null, SettingsActions(), {}) }
     }
     /** پنلی که از قبل باز است (بی انیمیشن باز شدن) */
     @Composable
@@ -227,6 +229,19 @@ abstract class ShotsBase {
         Guide.step = step
         try { shot(name, theme, pgGuide(page)) } finally { Guide.step = -1 }
     }
+    /** «بازی‌های مجاز» روی پنل گیمینگ باز، مثل خود برنامه: چیزی از پنل زیر نباید پیدا باشد */
+    protected fun pgGameApps(all: List<Triple<String, String, androidx.compose.ui.graphics.Color>> = sampleApps): @Composable () -> Unit = {
+        pgGame(settings = true)()
+        AppPicker(
+            "بازی‌های مجاز", "فقط بازی‌های انتخابی و سرویس‌های گوگل به اینترنت متصل می‌مانند؛ دسترسی سایر برنامه‌ها تا قطع VPN مسدود می‌شود.",
+            all.map { (pkg, label, c) -> AppItem(pkg, label, Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888).apply { eraseColor(c.toArgb()) }.asImageBitmap()) },
+            games = all.map { it.first }.toSet(), selected = all.take(2).map { it.first }, onToggle = {}, onClose = {}, gamesOnly = true,
+        )
+    }
+    private val sampleApps = listOf(
+        Triple("com.example.tdm", "Kanki TDM", androidx.compose.ui.graphics.Color(0xFF8A6BD1)), Triple("com.tencent.ig", "PUBG MOBILE", androidx.compose.ui.graphics.Color(0xFFC79A3B)),
+        Triple("com.example.chess", "شطرنج آنلاین", androidx.compose.ui.graphics.Color(0xFF5B7F95)), Triple("com.garena.game.codm", "Call of Duty: Mobile", androidx.compose.ui.graphics.Color(0xFF4A4F55)),
+    )
     protected fun pgIntro(): @Composable () -> Unit = { KankiBackground { SplashVisual(.68f) } }
 
     // ------------------------------------------------------------------ فریم‌های انیمیشن (برای GIF)
@@ -350,6 +365,7 @@ class ShotsSmall : ShotsBase() {
     @Test fun w05() = shot("s640-kanki-13-home-alert-on", "kanki", pgHomeAlertOn())
     @Test fun w06() = shot("s640-kanki-13-home-alert", "kanki", pgHomeAlert())
     @Test fun w07() = shot("s640-kanki-14-home-game-on", "kanki", pgHomeGameOn())
+    @Test fun w07b() = shotEn("s640-kanki-en-14-home-game-on", "kanki", pgHomeGameOn())
     @Test fun w08() = shot("s640-malt-01-home-off", "malt", pgHomeOff())
     @Test fun w09() = shot("s640-malt-02-home-on", "malt", pgHomeOn())
     @Test fun w10() = shot("s640-kanki-05-sub", "kanki", pgSub())
@@ -359,6 +375,7 @@ class ShotsSmall : ShotsBase() {
     @Test fun w14() = shot("s640-kanki-10b-filter-settings", "kanki", pgFilter(settings = true))
     @Test fun w15() = guideShot("s640-kanki-12-guide-connect", "kanki", 1, pgHomeOff())
     @Test fun w16() = guideShot("s640-kanki-12-guide-modes", "kanki", 2, pgHomeOff())
+    @Test fun w18() = guideShot("s640-kanki-15-guide-robot", "kanki", 5, pgHomeOff())
     @Test fun w17() = guideShot("s640-kanki-13-guide-server", "kanki", 3, pgHomeOff())
 }
 
@@ -409,6 +426,7 @@ class Shots : ShotsBase() {
         shot("kanki-08d-gaming-empty", "kanki", pgGame("wireguard")) { rule.onNodeWithText(tr("مستقیم")).performClick() }
     }
     @Test fun m08c() = shot("kanki-08c-gaming-settings", "kanki", pgGame(settings = true))
+    @Test fun m08d() = shot("kanki-08e-game-apps", "kanki", pgGameApps())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
     @Test fun m10() = shot("kanki-10-filter", "kanki", pgFilter())
     @Test fun m11() = shot("kanki-11-game-on", "kanki", pgHomeGameOn())
@@ -418,6 +436,7 @@ class Shots : ShotsBase() {
     @Test fun e02() = shotEn("kanki-en-02-home-on", "kanki", pgHomeOn())
     @Test fun e05() = shotEn("kanki-en-05-sub", "kanki", pgSub())
     @Test fun e06() = shotEn("kanki-en-06-settings", "kanki", pgSettings())
+    @Test fun e08() = shotEn("kanki-en-08e-game-apps", "kanki", pgGameApps())
     @Test fun e10() = shotEn("kanki-en-10-filter", "kanki", pgFilter())
     @Test fun e10b() = shotEn("kanki-en-10b-filter-settings", "kanki", pgFilter(settings = true))
 
@@ -427,6 +446,7 @@ class Shots : ShotsBase() {
     @Test fun v05() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun v06() = shot("vulcan-06-settings", "vulcan", pgSettings())
     @Test fun v08() = shot("vulcan-08c-gaming-settings", "vulcan", pgGame(settings = true))
+    @Test fun v08b() = shot("vulcan-08e-game-apps", "vulcan", pgGameApps())
     @Test fun v09() = shot("vulcan-09-intro", "vulcan", pgIntro())
     @Test fun v10() = shot("vulcan-10b-filter-settings", "vulcan", pgFilter(settings = true))
     @Test fun v11() = shot("vulcan-11-game-on", "vulcan", pgHomeGameOn())
@@ -437,6 +457,7 @@ class Shots : ShotsBase() {
     @Test fun g05() = shot("malt-05-sub", "malt", pgSub())
     @Test fun g06() = shot("malt-06-settings", "malt", pgSettings())
     @Test fun g08() = shot("malt-08-gaming", "malt", pgGame())
+    @Test fun g08b() = shot("malt-08e-game-apps", "malt", pgGameApps())
     @Test fun g11() = shot("malt-11-game-on", "malt", pgHomeGameOn())
 
     // ------------------------------------------------------------------ Tiffany Pro
@@ -445,6 +466,8 @@ class Shots : ShotsBase() {
     @Test fun t05() = shot("tiffany-05-sub", "tiffany", pgSub())
     @Test fun t06() = shot("tiffany-06-settings", "tiffany", pgSettings())
     @Test fun t08() = shot("tiffany-08-gaming", "tiffany", pgGame())
+    @Test fun t08b() = shot("tiffany-08e-game-apps", "tiffany", pgGameApps())
+    @Test fun t10() = shot("tiffany-10-filter", "tiffany", pgFilter())
     @Test fun t11() = shot("tiffany-11-game-on", "tiffany", pgHomeGameOn())
 
     // ------------------------------------------------------------------ ربات راهنما: هر قدم (0 تا 5) روی صفحه‌ی خودش

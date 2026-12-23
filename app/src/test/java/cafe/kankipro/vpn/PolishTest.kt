@@ -76,13 +76,13 @@ class PolishTest {
 
     private fun count(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().size
 
-    /** 3 seconds in Persian is ۰۰:۰۰:۰۳ from left to right, and no second makes it wider or narrower */
+    /** 3 seconds in Persian is 00:00:03 from left to right, and no second makes it wider or narrower */
     @Test
     fun the_timer_reads_left_to_right_and_never_moves() {
         var sec by mutableStateOf(3L)
         show { Box(Modifier.fillMaxSize()) { Box(Modifier.testTag("clock")) { ClockT(sec, 15.sp, K.Text) } } }
-        val zeros = rule.onAllNodesWithText("۰۰", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
-        val seconds = rule.onNodeWithText("۰۳", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        val zeros = rule.onAllNodesWithText("00", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        val seconds = rule.onNodeWithText("03", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
         assertEquals("hours and minutes", 2, zeros.size)
         assertTrue("the seconds are on the right: $zeros $seconds", zeros.all { it < seconds })
         val width = rule.onNodeWithTag("clock").getBoundsInRoot().width
@@ -101,6 +101,26 @@ class PolishTest {
         remember { MutableTransitionState(true) }, families, init, null, currentAuto = true, busy = false, gameCount = 1, onPickGames = {}, onFamilyShown = {},
         onPick = { _, _ -> }, onFastest = {}, onClose = onClose, startInSettings = settings, mtu = mtu,
     )
+
+    /** the row of the automatic pick shows the best ping of the servers below it, not of the ones the filter hides */
+    @Test
+    fun the_automatic_rows_ping_is_the_best_of_the_shown_side() {
+        val servers = listOf(server("a", "direct", 70), server("b@tunnel", "tunnel", 224), server("c@tunnel", "tunnel", 251))
+        var filter by mutableStateOf(false)
+        val open = MutableTransitionState(true)
+        show {
+            if (filter) FilterSheet(open, listOf(GameFamilyUi("amnezia", "Amnezia", servers)), "amnezia", true, true, true, null, false, { _, _ -> }, {}, {}, { _, _ -> }, {})
+            else GameSheet(open, listOf(GameFamilyUi("wireguard", "WireGuard", servers)), "wireguard", null, true, false, 1, {}, {}, { _, _ -> }, {}, {})
+        }
+        for (sheet in listOf(false, true)) {
+            change(1_000) { filter = sheet }
+            assertEquals("the best of all, and its own card", 2, count("70 ms"))
+            rule.onAllNodesWithText("تانل")[0].performClick()
+            settle()
+            assertEquals("no direct ping above the tunnels", 0, count("70 ms"))
+            assertEquals(2, count("224 ms"))
+        }
+    }
 
     /** WireGuard has no direct config: no «best server» card over the empty message, one tap shows them all, and the sheet never changes its height */
     @Test
@@ -160,7 +180,7 @@ class PolishTest {
 
         rule.onNodeWithTag("mtu_wireguard").performTextInput("۹۹۹۹")
         settle()
-        assertEquals(1, count("عددی بین ۱۲۸۰ تا ۱۵۰۰ بنویسید، یا خالی بگذارید."))
+        assertEquals(1, count("عددی بین 1280 تا 1500 بنویسید، یا خالی بگذارید."))
         rule.onNodeWithText(save).assertIsNotEnabled().performClick()
         settle()
         assertTrue("a wrong number is not saved", set.isEmpty())
@@ -175,7 +195,7 @@ class PolishTest {
         assertEquals("the engine's own least, and the panel's value the most", listOf(null, null, true, true, true),
             listOf(mtuError("", 1420), mtuError("1280", 1420), mtuError("1420", 1420) != null, mtuError("1279", null) != null, mtuError("1501", null) != null))
         // the panel is at the least already: one clear answer for every number, and empty is right
-        assertEquals(List(3) { "مقدار پنل (۱۲۸۰) کمترین اندازه است؛ این خانه را خالی بگذارید." }, listOf("1200", "1280", "1400").map { mtuError(it, 1280) })
+        assertEquals(List(3) { "مقدار پنل (1280) کمترین اندازه است؛ این خانه را خالی بگذارید." }, listOf("1200", "1280", "1400").map { mtuError(it, 1280) })
         assertEquals(null, mtuError("", 1280))
         assertEquals("1280", mtuDigits("۱۲۸۰ x"))
     }
@@ -292,7 +312,7 @@ class PolishTest {
         assertTrue(!s.filterSheet && !s.sheetSettings)
         // the subscription page's numbers are the panel's own
         change { s.tab = KTab.SUB }
-        assertEquals(1, count("۷٫۵"))
+        assertEquals(1, count("7.5"))
         HyEngine.down(rule.activity)
     }
 }

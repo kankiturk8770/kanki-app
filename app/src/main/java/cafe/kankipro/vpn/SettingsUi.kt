@@ -152,7 +152,7 @@ private fun LogoutCard(onClick: () -> Unit) {
 }
 
 /** نشان تیره روی دایره‌ی قرمز هشدار، در هر چهار تم */
-private val LOGOUT_INK = Color(0xFF0A0D10)
+private val LOGOUT_INK = Color(0xFF0B0B0C)
 
 @Composable
 private fun Group(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -173,7 +173,7 @@ fun SwitchRow(icon: String, title: String, sub: String, checked: Boolean, onChan
             T(title, size = D.TxtTitle, maxLines = 1)
             T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
         }
-        Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) { GlassSwitch(checked, onChange, small = true) }
+        Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) { KankiSwitch(checked, onChange) }
     }
 }
 

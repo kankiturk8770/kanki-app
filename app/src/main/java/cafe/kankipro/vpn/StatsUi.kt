@@ -56,13 +56,13 @@ internal fun StatsCard(ui: HomeUi) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(if (LocalCompact.current) 46.dp else 52.dp).softGlass(RoundedCornerShape(D.RL)).graphicsLayer { alpha = lit }
+        Modifier.fillMaxWidth().height(if (LocalCompact.current) 46.dp else 52.dp).softGlass(RoundedCornerShape(D.RL))
             .guideTarget("stats").padding(horizontal = D.S1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1.25f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1.25f).graphicsLayer { alpha = lit }, horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MiniIcon("pulse", K.Gold, 11.dp)
+                MiniIcon("gauge", K.Gold, 13.dp)
                 Spacer(Modifier.width(D.S1))
                 T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
             }
@@ -78,9 +78,9 @@ internal fun StatsCard(ui: HomeUi) {
             }
         }
         StatDivider()
-        SpeedCell("down", "دانلود", K.Gold, if (on) ui.rx else null, Modifier.weight(1f), rxHist)
+        SpeedCell("down", "دانلود", K.Gold, if (on) ui.rx else null, Modifier.weight(1f).graphicsLayer { alpha = lit }, rxHist)
         StatDivider()
-        SpeedCell("up", "آپلود", K.Gold, if (on) ui.tx else null, Modifier.weight(1f), txHist)
+        SpeedCell("up", "آپلود", K.Gold, if (on) ui.tx else null, Modifier.weight(1f).graphicsLayer { alpha = lit }, txHist)
     }
 }
 
@@ -113,10 +113,9 @@ fun NeonBar(fraction: Float, modifier: Modifier = Modifier, warn: Boolean = fals
     }
 }
 
+/** خط مویی خنثی بین سه خانه */
 @Composable
-private fun StatDivider() {
-    Box(Modifier.width(1.dp).height(28.dp).background(Brush.verticalGradient(listOf(Color.Transparent, K.Gold.copy(alpha = .45f), Color.Transparent))))
-}
+private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = .06f)))
 
 /**
  * سرعت لحظه‌ای با واحد مناسب، مثل شمارنده‌ی سرعت گوشی: زیر ۱ مگابایت بر ثانیه به کیلوبایت (۸۵۰ KB/s)، بالاتر به
@@ -171,7 +170,7 @@ private fun SpeedCell(icon: String, label: String, tint: Color, bytesPerSec: Lon
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Sparkline(hist, Modifier.width(30.dp).height(14.dp))
                 Spacer(Modifier.width(5.dp))
-                NumT(v, 14.sp, K.Text)
+                NumT(v, 14.sp, if (bytesPerSec == null) K.Sub else K.Text)
                 Spacer(Modifier.width(3.dp))
                 T(unit, size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true, modifier = Modifier.padding(bottom = 2.dp))
             }

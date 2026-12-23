@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.56.0 (versionCode 137) — real delay for Xray/Hysteria2, Latin digits, interface pass over the four themes
+- Ping: `XrayProbe` (VPN off only) = one `libxray.so` for a batch, one loopback SOCKS port per config (`SocksAuth`, JSON by stdin), `RealPing.proxied(single = false)` through each; a refused batch is bisected, `cancelAll()` in `runExclusive`/`userDisconnect`. `QuicPing`, `Probe.tcp/hysteria`, `RealPing.l3` gone: no fake ping is left. `AppStateSmart.realScan` = the same probe before an automatic connect; WG/AWG pre-scoring stays keyless ICMP.
+- `probe/pingAll/measureFamily(force)`; while up other Xray/hy2 rows keep their last real ping. `keepSeries` = gaming series → `pings` and `gameQ`. `shownPick()` = manual pick → `lastGood(mode)` → best ping of the mode. `locateExit()` works without a node (`connectLast`).
+- Digits: `latinDigits` in `T`/`NumT`, `trf` = `Locale.US`, `fa-IR-u-nu-latn`; typed Persian digits still accepted (`PanelLink`, `mtuDigits`). Guard: `DigitsTest`.
+- Home: nothing of the orb is drawn past `RING_REACH`; `homeSizes` keeps `RING_GAP` (18 dp) to the modes. Theme base near #0A0A0A, light edges `K.Rim` (theme-tinted), `KankiSwitch` is the one switch, `tabAlpha` = old tab out (70 ms), then the new one in (110 ms), `AppPicker` = the opaque app list. Guard: `HomeLookTest`.
+
 ## 1.55.2 (versionCode 136) — full re-read of 1.55: measurements that end with an attempt, no stale state
 - `Probe.wg/wgSeries(stop)` + `AppState.newAttempt()`: a connect or disconnect ends a running measurement (no second handshake with the user's key) and its half result is never stored (`probe` counts it as skipped, `measureFamily` runs again).
 - `KankiHyService.alive` = false at once for a dead core. `dropLive()` (ping, graph, exit country) on every way a tunnel goes; `connectLast` clears `activeKey`; logout closes every sheet.
@@ -27,7 +33,7 @@
 - Panel: no `/api/app/*`. `AppApi`, `DeviceId`, offer/catalog/`app_msg` gone; trial/buy/renew only open `BOT_URL` (`renewInBot` saves `PendingRenew` first).
 - Modes: `KMode` FILTER (tap = automatic, `AutoStages`; hold = sheet) and GAME; Kanki DNS removed. Home: `ConnectRow` (filter left, game right in RTL and LTR), `homeSizes`.
 - Engine: only `KankiHyService` (WG/AWG `libawg.so`, Xray + Hysteria2 `libxray.so` 26.12.22 + hev); settings by stdin, never on disk. `UnderlyingNet` +
-  `heal()` restart the core on the same tun; `Cores` stops them (SIGTERM, 600 ms, kill). `QuicPing` = hy2 ping without the core.
+  `heal()` restart the core on the same tun; `Cores` stops them (SIGTERM, 600 ms, kill).
 - Xray 26.12 refuses `vnext/servers`, `allowInsecure`, kcp `header/seed` (→ `finalmask` `mkcp-legacy`), ss `uot`: shapes in `XrayConfigTest`; check with a real core on each bump.
 - `AppState` split into `AppStateConnect/Account/Ping/Places` (extensions), `HomeUi` → `OrbButton`/`StatsUi`, `Ui` → `Icons`. OPEN: Windows still on `/api/app`-era store, hysteria.exe, old Go deps.
 

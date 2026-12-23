@@ -36,7 +36,7 @@ internal fun GameSettings(gameCount: Int, onPickGames: () -> Unit, families: Lis
     SettingLink(
         "انتخاب بازی‌ها",
         if (AppGate.supported) trf("لیست برنامه‌های مجاز در حالت گیمینگ · %d بازی", gameCount)
-        else tr("لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید ۱۰ به بالا"),
+        else tr("لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید 10 به بالا"),
         onPickGames,
     )
     MtuFields(families, mtu)
@@ -68,7 +68,7 @@ private fun TickRow(title: String, sub: String, on: Boolean, enabled: Boolean, o
             T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
         }
         Spacer(Modifier.width(D.S2))
-        GlassSwitch(on, onChange, enabled)
+        KankiSwitch(on, onChange, enabled = enabled)
     }
 }
 
@@ -128,8 +128,8 @@ private fun MtuFields(families: List<GameFamilyUi>, store: MtuStore) {
     val errors = mine.associate { (k, protos) -> k to mtuError(text[k].orEmpty(), protos.mapNotNull { store.panel(it) }.maxOrNull()) }
     val error = errors.values.firstOrNull { it != null }
 
-    SetLabel("اندازه‌ی بسته (MTU)")
-    T("اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً ۱۲۸۰). خالی یعنی پیش‌فرض پنل.", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
+    SetLabel("اندازه بسته (MTU)")
+    T("اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً 1280). خالی یعنی پیش‌فرض پنل.", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
     Spacer(Modifier.height(D.S2))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
         mine.forEach { (k, protos) ->

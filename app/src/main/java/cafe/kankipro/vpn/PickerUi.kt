@@ -125,7 +125,7 @@ fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
     if (state.account == null) return@Lingering
     val proto = state.pickerProto.ifEmpty { state.proto }
     val rows = state.pickerRows(proto).map { (n, p) -> state.serverRow(n, p) }
-    val now = state.shownPick()
+    val now by remember(state) { derivedStateOf { state.shownPick() } }
     val gaming = state.mode == KMode.GAME
     val c = familyColor(state.protoFamily(proto))
     var side by remember { mutableStateOf("all") }

@@ -112,12 +112,17 @@ fun isLatin(s: String) = s.any { it.isLetterOrDigit() } && s.none { it in '؀'..
 /** متن لاتین (عدد و واحد) را وسط جمله‌ی فارسی جدا نگه می‌دارد تا جابه‌جا نشود */
 fun ltr(s: String) = "\u2066" + s.replace(' ', '\u00A0') + "\u2069"
 
+private val latinRun = Regex("[A-Za-z][A-Za-z0-9 .&+-]*[A-Za-z0-9]")
+
+/** هر تکه‌ی لاتین یک جمله‌ی فارسی («DNS»، «Play Store») را جدا نگه می‌دارد تا ترتیب کلمه‌ها و نشانه‌های کنارش به هم نریزد */
+fun isolateLatin(s: String) = if (s.any { it in '؀'..'ۿ' }) latinRun.replace(s) { "\u2066" + it.value + "\u2069" } else s
+
 /** ساعت، دقیقه و ثانیه‌ی [seconds]، هر کدام دو رقم لاتین */
 fun clockParts(seconds: Long): List<String> =
     listOf(seconds / 3600, seconds / 60 % 60, seconds % 60).map { String.format(java.util.Locale.US, "%02d", it) }
 
 /**
- * زمان سپری‌شده «۰۰:۰۰:۰۳». هر بخش نوشته‌ی جدای خودش است در یک ردیف همیشه چپ‌به‌راست؛ پس جای ساعت، دقیقه و ثانیه را چیدمان تعیین
+ * زمان سپری‌شده «00:00:03». هر بخش نوشته‌ی جدای خودش است در یک ردیف همیشه چپ‌به‌راست؛ پس جای ساعت، دقیقه و ثانیه را چیدمان تعیین
  * می‌کند، نه جهت متن، و در فارسی روی هیچ گوشی‌ای برعکس نمی‌شود. رقم‌ها هم‌عرض‌اند ([NumT]).
  */
 @Composable
@@ -264,11 +269,11 @@ fun Modifier.raisedCircle(tint: Color, lit: Float = 0f): Modifier = this
     )
     .drawWithContent {
         val r = size.minDimension / 2
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .12f), Color.Transparent), Offset(size.width * .34f, size.height * .2f), r * .95f), r)
+        drawCircle(Brush.radialGradient(listOf(K.Rim.copy(alpha = .12f), Color.Transparent), Offset(size.width * .34f, size.height * .2f), r * .95f), r)
         // سایه‌ی داخلی پایین و برق نیم‌دایره‌ی بالا (کلاهک شیشه)
         drawCircle(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .35f)), startY = size.height * .55f, endY = size.height), r)
         drawOval(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = .20f), Color.Transparent), startY = 0f, endY = size.height * .46f),
+            Brush.verticalGradient(listOf(K.Rim.copy(alpha = .20f), Color.Transparent), startY = 0f, endY = size.height * .46f),
             Offset(size.width * .16f, size.height * .04f), Size(size.width * .68f, size.height * .44f),
         )
         if (lit > .01f) drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = .22f * lit), Color.Transparent), center, r), r)
@@ -278,8 +283,8 @@ fun Modifier.raisedCircle(tint: Color, lit: Float = 0f): Modifier = this
         (1f + .4f * lit).dp,
         Brush.linearGradient(
             listOf(
-                lerp(Color.White.copy(alpha = .7f), lerp(tint, Color.White, .5f), lit),
-                lerp(Color.White.copy(alpha = .08f), tint, lit),
+                lerp(K.Rim.copy(alpha = .7f), lerp(tint, Color.White, .5f), lit),
+                lerp(K.Rim.copy(alpha = .08f), tint, lit),
                 Color.Black.copy(alpha = .4f * (1f - lit)),
                 tint.copy(alpha = .5f + .5f * lit),
             ),

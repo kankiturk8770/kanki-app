@@ -1,5 +1,12 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -129,7 +136,7 @@ fun LoginScreen(state: AppState) {
     // ۱.۴۱: همه‌چیز وسط صفحه (قبلاً خیلی بالا بود)؛ صفحه‌ی کوتاه یا کیبورد باز: اسکرول
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 20.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 20.dp), // بالا: هاله‌ی لوگو کامل جا شود
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Logo3D(96.dp, animate = true, glow = 1f)
@@ -191,7 +198,7 @@ fun LoginScreen(state: AppState) {
         Spacer(Modifier.height(14.dp))
         // تست رایگان و خرید فقط در ربات تلگرام؛ متن زیر دکمه عمداً فقط «کد فعال‌سازی» است (یادداشت Play Protect بالا)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GoldButton("دریافت تست رایگان در ربات", Modifier.fillMaxWidth()) { state.trialInBot() }
+            LineButton("دریافت تست رایگان در ربات", Modifier.fillMaxWidth()) { state.trialInBot() }
             T("کد فعال‌سازی را از ربات بگیرید و در کادر بالا وارد کنید.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
             LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.buyInBot() }
         }
@@ -360,7 +367,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     val alert = robotAlertFor(a, now, state.error, state.errorDetail)?.takeIf { it.id !in state.dismissed }
 
     // سرور و پروتکل کارت «سرور» و نقشه: وقتی وصل است همان اتصال، وگرنه انتخاب همین حالت
-    val (shownNode, shownProto) = state.shownPick()
+    val (shownNode, shownProto) = remember(state) { derivedStateOf { state.shownPick() } }.value
     // چیپ بالای نقشه: قبل از اتصال کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
     // (که از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور)
     val viaExit = state.vstate == VState.ON
@@ -464,73 +471,100 @@ fun GameAppsPanel(state: AppState, onClose: () -> Unit) {
 private fun AppPickerPanel(title: String, sub: String, selected: List<String>, onToggle: (String) -> Unit, onClose: () -> Unit, gamesOnly: Boolean = false) {
     val ctx = LocalContext.current
     var apps by remember { mutableStateOf<List<AppItem>?>(null) }
-    var q by remember { mutableStateOf("") }
-    // gamesOnly: فقط بازی‌های نصب‌شده (و آن‌هایی که کاربر خودش افزوده)؛ «افزودن بازی» همه‌ی برنامه‌ها را نشان می‌دهد
     var games by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var all by remember { mutableStateOf(!gamesOnly) }
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) { AppsRepo.load(ctx) }
         if (gamesOnly) games = withContext(Dispatchers.IO) { GameApps.detect(ctx).toSet() }
+        apps = withContext(Dispatchers.IO) { AppsRepo.load(ctx) }
     }
+    AppPicker(title, sub, apps, games, selected, onToggle, onClose, gamesOnly)
+}
+
+/**
+ * ظاهر همان فهرست، روی زمینه‌ی کدر خود تم (نه سیاه شفاف: پنل زیرش از پشت پیدا بود). [apps] خالی (null): هنوز خوانده می‌شود. [gamesOnly]:
+ * فقط بازی‌های نصب‌شده ([games]) و آن‌هایی که کاربر خودش افزوده؛ «افزودن بازی» همه‌ی برنامه‌ها را نشان می‌دهد.
+ */
+@Composable
+internal fun AppPicker(
+    title: String, sub: String, apps: List<AppItem>?, games: Set<String>, selected: List<String>,
+    onToggle: (String) -> Unit, onClose: () -> Unit, gamesOnly: Boolean,
+) {
+    val focus = LocalFocusManager.current
+    var q by remember { mutableStateOf("") }
+    var all by remember { mutableStateOf(!gamesOnly) }
     Box(
-        Modifier.fillMaxSize().background(K.Ink.copy(alpha = .97f))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
+        // لمس جای خالی به پنل زیرش نمی‌رسد و کیبورد را می‌بندد (نه clickable: همه‌ی صفحه را برای صفحه‌خوان یک دکمه می‌کرد)
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(K.BgTop, K.BgMid, K.BgBottom)))
+            .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } },
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = D.PagePad, vertical = D.S3)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T(title, size = 20.sp, color = K.Text, weight = FontWeight.Black)
-                    T(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Normal)
+                    Heading(title)
+                    T(isolateLatin(tr(sub)), size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
                 }
-                SmallLine("بستن", onClick = onClose)
+                Spacer(Modifier.width(D.S3))
+                RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
             }
-            Spacer(Modifier.height(10.dp))
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = q, onValueChange = { q = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { T("جستجو…", size = 13.sp, color = K.Sub) },
-                    textStyle = TextStyle(fontFamily = Vazir, fontSize = 14.sp, color = K.Text),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Gold, unfocusedBorderColor = K.Line, cursorColor = K.Gold),
-                )
+            Spacer(Modifier.height(D.S3))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppSearch(q, Modifier.weight(1f)) { q = it }
+                if (gamesOnly) {
+                    Spacer(Modifier.width(D.S2))
+                    if (all) SmallLine("فقط بازی‌ها") { all = false } else SmallGold("افزودن بازی") { all = true }
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            val list = apps
-            if (list == null) {
-                Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = K.Gold) }
+            Spacer(Modifier.height(D.S2))
+            if (gamesOnly) T(isolateLatin(tr("سرویس‌های گوگل و DNS همیشه باز؛ Play Store و Chrome در گیمینگ همیشه بسته‌اند.")), size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S2))
+            if (apps == null) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
             } else {
                 // گیمینگ: سرویس‌های گوگل همیشه باز و Play Store / Chrome همیشه بسته‌اند، پس کلیدی برایشان نیست
                 val fixed = if (gamesOnly) GameApps.NEVER + GameApps.GOOGLE else emptySet()
-                val shown = list.filter { it.pkg !in fixed }.filter { all || it.pkg in games || it.pkg in selected }
+                val shown = apps.filter { it.pkg !in fixed }.filter { all || it.pkg in games || it.pkg in selected }
                     .filter { q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true) }
                     .sortedByDescending { it.pkg in selected }
-                if (gamesOnly) {
-                    SmallLine(if (all) "فقط بازی‌ها" else "افزودن بازی", Modifier.padding(bottom = D.S2), onClick = { all = !all })
-                    if (!all && shown.isEmpty()) T("بازی‌ای روی گوشی پیدا نشد؛ با «افزودن بازی» خودت انتخاب کن.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
-                    T("سرویس‌های گوگل و DNS همیشه باز؛ Play Store و Chrome در گیمینگ همیشه بسته‌اند.", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S1))
-                }
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
-                    items(shown.size) { idx ->
-                        val app = shown[idx]
-                        val on = app.pkg in selected
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onToggle(app.pkg) }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Image(app.icon, null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                T(app.label, size = 14.sp)
-                                T(app.pkg, size = 10.sp, color = K.Sub, font = Poppins, ltr = true)
-                            }
-                            GlassSwitch(on, { onToggle(app.pkg) })
-                        }
-                        HDivider()
-                    }
+                if (gamesOnly && !all && shown.isEmpty()) T("بازی‌ای روی گوشی پیدا نشد؛ با «افزودن بازی» خودت انتخاب کن.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(D.S2)) {
+                    items(shown.size, key = { shown[it].pkg }) { AppCard(shown[it], shown[it].pkg in selected, onToggle) }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            T("تغییرات از اتصال بعدی اعمال می‌شود", size = 11.sp, color = K.Sub, weight = FontWeight.Normal)
+            Spacer(Modifier.height(D.S2))
+            T("تغییرات از اتصال بعدی اعمال می‌شود", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
         }
+    }
+}
+
+/** خانه‌ی جستجوی فهرست برنامه‌ها، هم‌بلندی دکمه‌ی کنارش */
+@Composable
+private fun AppSearch(q: String, modifier: Modifier, onChange: (String) -> Unit) {
+    androidx.compose.foundation.text.BasicTextField(
+        value = q, onValueChange = onChange, singleLine = true,
+        modifier = modifier.height(D.BtnS).softGlass(RoundedCornerShape(D.RS)).padding(horizontal = D.S3).semantics { contentDescription = tr("جستجو…") },
+        textStyle = TextStyle(fontFamily = Vazir, fontSize = 13.sp, color = K.Text), cursorBrush = androidx.compose.ui.graphics.SolidColor(K.Gold),
+        decorationBox = { field ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (q.isEmpty()) T("جستجو…", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+                field()
+            }
+        },
+    )
+}
+
+/** کارت یک برنامه، مثل کارت سرورها: روشن = ته‌رنگ کم تم؛ لمس هر جای کارت کلیدش را عوض می‌کند */
+@Composable
+private fun AppCard(app: AppItem, on: Boolean, onToggle: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(D.HomeRow).softGlass(RoundedCornerShape(D.RM), selected = on)
+            .toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { onToggle(app.pkg) }.padding(horizontal = D.S3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(app.icon, null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+        Spacer(Modifier.width(D.S3))
+        Column(Modifier.weight(1f)) {
+            AutoText(app.label, size = D.TxtTitle, color = K.Text, maxLines = 1, fit = true)
+            T(app.pkg, size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.Normal, ltr = true, maxLines = 1)
+        }
+        Spacer(Modifier.width(D.S2))
+        KankiSwitch(on, onCheckedChange = null)
     }
 }

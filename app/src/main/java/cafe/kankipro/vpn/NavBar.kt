@@ -2,6 +2,7 @@ package cafe.kankipro.vpn
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -58,25 +59,31 @@ enum class KTab(val title: String, val guide: String) {
     SETTINGS("تنظیمات", "nav_settings"), HOME("خانه", "nav_home"), SUB("اشتراک من", "nav_sub")
 }
 
-/** مدت گذر بین تب‌ها و جابه‌جایی کوتاه محتوا هنگام آن */
-private const val TAB_MS = 210
-private val TAB_SLIDE = 24.dp
+/** گذر بین تب‌ها: تب قبلی در [OUT_MS] کامل محو می‌شود، بعد تب تازه در [IN_MS] می‌آید؛ هیچ لحظه‌ای دو تب روی هم دیده نمی‌شوند */
+private const val OUT_MS = 70
+private const val IN_MS = 110
+private val TAB_SLIDE = 12.dp
 
-/** یک ساعت برای همه‌ی گذر تب‌ها: جای نشانگر ([pos]، از ۰ تا ۲) و سهم هر تب ([share]، صفر تا یک). محتوا و نوار پایین هر دو همین را می‌خوانند */
+/** پیدایی یک تب از روی سهم آن ([TabMotion.share]) در کل گذر: تا سهم رفتن تب قبلی هیچ، بعد تا یک. برای هر دو تب با هم هیچ‌وقت بیشتر از صفر نیست */
+internal fun tabAlpha(share: Float, coming: Boolean): Float {
+    val out = OUT_MS / (OUT_MS + IN_MS).toFloat()
+    return (if (coming) (share - out) / (1f - out) else 1f - (1f - share) / out).coerceIn(0f, 1f)
+}
+
+/** یک ساعت برای همه‌ی گذر تب‌ها: جای نشانگر ([pos]، از ۰ تا ۲) و سهم هر تب ([share]، صفر تا یک، یکنواخت با زمان). محتوا و نوار پایین هر دو همین را می‌خوانند */
 @Stable
 class TabMotion(val pos: State<Float>, val share: List<State<Float>>)
 
 /**
  * قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین. هر سه تب ساخته و زنده می‌مانند (نقشه، جای اسکرول، عددها)، پس عوض کردن تب
- * چیزی را از نو نمی‌سازد: یکی محو می‌شود و دیگری با لغزش کوتاه جایش می‌آید، هم‌زمان با نشانگر نوار.
+ * چیزی را از نو نمی‌سازد: یکی محو می‌شود و بعد دیگری با لغزش کوتاه جایش می‌آید ([tabAlpha])، هم‌زمان با نشانگر نوار.
  */
 @Composable
 fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable (KTab) -> Unit) {
     ThemeState.animate() // گذر نرم بین تم‌ها
     val move = updateTransition(tab, label = "tab")
-    val spec = tween<Float>(TAB_MS, easing = FastOutSlowInEasing)
-    val pos = move.animateFloat({ spec }, label = "pos") { it.ordinal.toFloat() }
-    val share = KTab.entries.map { t -> move.animateFloat({ spec }, label = t.name) { if (it == t) 1f else 0f } }
+    val pos = move.animateFloat({ tween(OUT_MS + IN_MS, easing = FastOutSlowInEasing) }, label = "pos") { it.ordinal.toFloat() }
+    val share = KTab.entries.map { t -> move.animateFloat({ tween(OUT_MS + IN_MS, easing = LinearEasing) }, label = t.name) { if (it == t) 1f else 0f } }
     // اول تب جلوی چشم؛ دو تب دیگر بعد از کشیده شدن آن ساخته می‌شوند تا باز شدن برنامه کند نشود
     var all by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { repeat(2) { withFrameNanos { } }; all = true }
@@ -105,7 +112,7 @@ private fun TabPage(t: KTab, current: Boolean, pos: State<Float>, share: State<F
                 val p = m.measure(c)
                 layout(p.width, p.height) {
                     if (shown) p.placeWithLayer(0, 0) {
-                        alpha = share.value
+                        alpha = tabAlpha(share.value, now)
                         translationX = (t.ordinal - pos.value).coerceIn(-1f, 1f) * mirror * TAB_SLIDE.toPx()
                     }
                 }
@@ -221,7 +228,7 @@ fun BottomBar(current: KTab, motion: TabMotion, onSelect: (KTab) -> Unit) {
                     drawRect(Brush.radialGradient(listOf(ac.copy(alpha = .16f), Color.Transparent), Offset(size.width / 2, BAR_WAVE.toPx()), 92.dp.toPx()), alpha = home.value.coerceIn(0f, 1f))
                     indicator(motion.pos.value, 1f - home.value.coerceIn(0f, 1f), ac)
                 }
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .26f), Color.White.copy(alpha = .10f))), WaveShape),
+                .border(1.dp, Brush.verticalGradient(listOf(K.Rim.copy(alpha = .26f), K.Rim.copy(alpha = .10f))), WaveShape),
         )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             KTab.entries.forEach { t ->
@@ -326,8 +333,8 @@ private fun NavLabel(t: KTab, sel: Boolean, lit: State<Float>) =
 private fun Modifier.tab(sel: Boolean, onClick: () -> Unit): Modifier =
     selectable(selected = sel, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick)
 
-/** رنگ تب‌های انتخاب‌نشده: خاکستری سرد و نرم، یکسان در همه‌ی تم‌ها */
-private val NavIdle = Color(0xFF9BA5A0)
+/** رنگ تب‌های انتخاب‌نشده: همان خاکستری خنثای نوشته‌های فرعی */
+private val NavIdle: Color get() = K.Sub
 
 /** آیکون‌های نوار پایین: یک دسته‌ی خطی هم‌خانواده، ضخامت خط ۱.۷۵dp در هر اندازه، سر و گوشه‌ی گرد */
 private fun DrawScope.navIcon(t: KTab, c: Color) {

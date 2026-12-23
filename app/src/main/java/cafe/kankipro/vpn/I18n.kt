@@ -13,19 +13,19 @@ object LangState {
 /** متن فارسی را در حالت انگلیسی ترجمه می‌کند (برای متن‌های بدون ترجمه، مثل اسم‌هایی که پنل داده، همان متن برمی‌گردد) */
 fun tr(fa: String): String = if (LangState.en) EN[fa] ?: fa else fa
 
-/** ترجمه + جای‌گذاری عدد/متن (مثل «فقط %d روز مونده»)؛ رقم عددها (نه متن‌ها) به زبان برنامه */
+/** ترجمه + جای‌گذاری عدد/متن (مثل «فقط %d روز مونده»)؛ عددها در هر دو زبان با رقم لاتین */
 fun trf(fa: String, vararg args: Any): String = try {
-    String.format(if (LangState.en) java.util.Locale.US else FA, tr(fa), *args)
+    String.format(java.util.Locale.US, tr(fa), *args)
 } catch (e: java.util.IllegalFormatException) {
     // a translation whose placeholders do not match the arguments: the Persian original, which the code was written for
     android.util.Log.w("KankiI18n", "bad format in the translation of «$fa»: ${e.javaClass.simpleName}")
-    String.format(FA, fa, *args)
+    String.format(java.util.Locale.US, fa, *args)
 }
-
-private val FA = java.util.Locale.forLanguageTag("fa")
 
 private val EN = mapOf(
     "قطع اتصال" to "Disconnect",
+    "لمس برای قطع" to "Tap to disconnect",
+    "برای تست پینگ واقعی بقیه سرورها ابتدا اتصال را قطع کنید" to "Disconnect first to test real ping of other servers",
     "خودکار" to "Automatic",
     "کانفیگی برای اتصال پیدا نشد. اشتراک را بروز کنید." to "No config found. Refresh the subscription.",
     "DNS دلخواه" to "Custom DNS",
@@ -115,7 +115,7 @@ private val EN = mapOf(
     "بدون جواب" to "No answer",
     "متوسط" to "Fair",
     "ضعیف" to "Weak",
-    "افت %d٪" to "%d%% loss",
+    "افت %d%%" to "%d%% loss",
     "حالت‌های اتصال" to "Connection modes",
     // ---- نسخه‌ی ۱.۱۱ (طراحی طلایی)
     "مستقیم" to "Direct",
@@ -131,7 +131,7 @@ private val EN = mapOf(
     // ۱.۴۱: پاپ‌آپ‌های گیمینگ و ضد فیلتر
     "همه" to "All",
     "لیست برنامه‌های مجاز در حالت گیمینگ · %d بازی" to "Apps allowed in gaming · %d games",
-    "لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید ۱۰ به بالا" to "Apps allowed in gaming · closing other apps needs Android 10+",
+    "لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید 10 به بالا" to "Apps allowed in gaming · closing other apps needs Android 10+",
     "اتصال خودکار از بین این‌ها می‌گردد" to "Automatic connect picks among these",
     "مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود" to "Direct and tunnel; faster on lightly restricted networks",
     "این پروتکل کانفیگ تانل ندارد." to "This protocol has no tunnel config.",
@@ -185,10 +185,10 @@ private val EN = mapOf(
     "آدرس پنل پیدا نشد (DNS). اینترنت یا DNS گوشی را بررسی کنید." to "The panel's address was not found (DNS). Check the phone's internet or DNS.",
     "اتصال امن به پنل برقرار نشد (گواهی TLS). تاریخ و ساعت گوشی را بررسی کنید." to "No secure connection to the panel (TLS certificate). Check the phone's date and time.",
     "این نسخه آدرس پنل ندارد (KANKI_PANEL_HOSTS هنگام ساخت داده نشده). لینک کامل اشتراک را وارد کنید." to "This build has no panel address. Enter the full subscription link.",
-    "این کد اشتراک پیدا نشد یا معتبر نیست (۴۰۱/۴۰۴). کد را دوباره از ربات کپی کنید." to "This subscription code was not found or is not valid (401/404). Copy it from the bot again.",
+    "این کد اشتراک پیدا نشد یا معتبر نیست (401/404). کد را دوباره از ربات کپی کنید." to "This subscription code was not found or is not valid (401/404). Copy it from the bot again.",
     "جواب رمزشده‌ی پنل باز نشد. یک بار خارج و دوباره وارد شوید." to "The panel's encrypted answer could not be opened. Log out and sign in again.",
     "جواب پنل صفحه‌ی اشتراک نبود (JSON/HTML نامعتبر)." to "The panel's answer was not a subscription page (bad JSON/HTML).",
-    "سرور واسط اشتراک جواب درست نداد (۵۰۲ یا حذف سرآیند). کمی بعد دوباره امتحان کنید." to "The subscription relay did not answer properly (502 or a removed header). Try again in a while.",
+    "سرور واسط اشتراک جواب درست نداد (502 یا حذف سرآیند). کمی بعد دوباره امتحان کنید." to "The subscription relay did not answer properly (502 or a removed header). Try again in a while.",
     "لینک یا کد اشتراک معتبر نیست. کد فعال‌سازی را از ربات کپی کنید." to "The link or code is not valid. Copy the activation code from the bot.",
     "پنل این کد کوتاه را نمی‌شناسد. کد کامل kanki-… را از ربات وارد کنید." to "The panel does not know this short code. Enter the full kanki-… code from the bot.",
     "پنل خطا داد. کمی بعد دوباره امتحان کنید." to "The panel had an error. Try again in a while.",
@@ -216,7 +216,6 @@ private val EN = mapOf(
     "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید." to "This config has no encryption and the core refuses it; choose another one.",
     "تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید." to "The VPN settings of this phone did not open; open them from the Android settings.",
     // ---- نسخه‌ی ۱.۵۵: اشتراک من، انتخاب حالت بدون اتصال، DNS
-    "برای تست پینگ واقعی بقیه سرورها ابتدا اتصال را قطع کنید" to "Disconnect first to test real ping of other servers",
     "برای عوض کردن حالت، اول اتصال را قطع کنید" to "Disconnect first to change the mode",
     "انتخاب شد؛ برای وصل شدن دکمه‌ی وسط را بزنید" to "Selected; tap the centre button to connect",
     "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. روی «ضد فیلتر» بزنید و دوباره انتخاب کنید." to "Your anti-filter choice is not in your subscription. Tap «Anti-filter» and choose again.",
@@ -230,8 +229,8 @@ private val EN = mapOf(
     "فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)" to "IPv4 addresses only, comma separated (at most %d)",
     "انتخاب خودکار پایدارترین سرور" to "Picks the steadiest server by itself",
     "انتخاب خودکار بهترین راه" to "Picks the best way by itself",
-    "اندازه‌ی بسته (MTU)" to "Packet size (MTU)",
-    "اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً ۱۲۸۰). خالی یعنی پیش‌فرض پنل." to "If sites load halfway, try a lower number (such as 1280). Empty means the panel's default.",
+    "اندازه بسته (MTU)" to "Packet size (MTU)",
+    "اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً 1280). خالی یعنی پیش‌فرض پنل." to "If sites load halfway, try a lower number (such as 1280). Empty means the panel's default.",
     "پیش‌فرض پنل" to "Panel default",
     "عددی بین %d تا %d بنویسید، یا خالی بگذارید." to "Enter a number from %d to %d, or leave it empty.",
     "باید کمتر از مقدار پنل (%d) باشد." to "It must be lower than the panel's value (%d).",
@@ -241,7 +240,7 @@ private val EN = mapOf(
     "پروتکل‌های VLESS · Trojan · Shadowsocks برای سخت‌ترین محدودیت‌ها" to "VLESS · Trojan · Shadowsocks protocols for the toughest restrictions",
     "دستگاه‌های متصل" to "Connected devices",
     "%s از %s" to "%s of %s",
-    "دستگاه مجاز" to "allowed devices",
+    "دستگاه متصل" to "Connected devices",
     "بدون سقف دستگاه" to "No device limit",
     "کپی کد اشتراک" to "Copy Subscription Code",
     "کد اشتراک کپی شد" to "Subscription code copied",

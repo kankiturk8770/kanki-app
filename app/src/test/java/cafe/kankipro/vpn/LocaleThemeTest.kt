@@ -32,7 +32,7 @@ class LocaleThemeTest {
         // these files carry their own English next to the Persian (guide steps, country and city names)
         val own = setOf("I18n.kt", "Guide.kt", "Names.kt")
         // the language's own name, two halves of the home card's line ([SubUi.quotaLine]) and marks read from the panel
-        val data = setOf("فارسی", " گیگ", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
+        val data = setOf("فارسی", " گیگ مانده", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
         val token = Regex("\"\"\"[\\s\\S]*?\"\"\"+|\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\"|//[^\\n]*|/\\*[\\s\\S]*?\\*/|'(?:\\\\.[^']*|[^'\\\\])'")
         val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") && f.name !in own }!!
         assertTrue("the sources are found", files.size > 40)

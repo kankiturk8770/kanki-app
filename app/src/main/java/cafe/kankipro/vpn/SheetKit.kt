@@ -1,5 +1,7 @@
 package cafe.kankipro.vpn
 
+import kotlin.math.sin
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -173,7 +175,7 @@ fun GlassSheet(
                         .clip(shape)
                         .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
                         .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
-                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .20f), Color.White.copy(alpha = .06f))), shape)
+                        .border(1.dp, Brush.verticalGradient(listOf(K.Rim.copy(alpha = .20f), K.Rim.copy(alpha = .06f))), shape)
                         // لمس جای خالی پنل به زیرش نمی‌رسد و کیبورد باز را می‌بندد (نه clickable: همه‌ی پنل را برای صفحه‌خوان یک تکه می‌کرد)
                         .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
                         .nestedScroll(nested)
@@ -212,12 +214,17 @@ val SHEET_BTN = 34.dp
 /** بلندی بخش ثابت پنل: دستگیره، سربرگ و فاصله‌ها */
 val SHEET_HEAD = 18.dp + 44.dp + D.S2
 
-/** پینگ گرفتن دوباره‌ی همه‌ی سرورها؛ تا تمام شود آیکونش می‌چرخد */
+/** پینگ گرفتن دوباره‌ی همه‌ی سرورها: یک سرعت‌سنج که تا تمام شدن سنجش عقربه‌اش نرم می‌رود و برمی‌گردد، بعد سر جایش می‌نشیند */
 @Composable
 fun RefreshPings(busy: Boolean, onClick: () -> Unit) {
+    val sweep by animateFloatAsState(if (busy) 1f else 0f, tween(350), label = "gauge")
     val clock = if (busy) motionTime() else null
+    val last = remember { floatArrayOf(GAUGE_REST) }
     RoundIcon("پینگ دوباره", SHEET_BTN, onClick = { if (!busy) onClick() }) {
-        Canvas(Modifier.size(17.dp).graphicsLayer { rotationZ = clock?.let { it.value * 300f % 360f } ?: 0f }) { refreshGlyph(K.Text) }
+        Canvas(Modifier.size(19.dp)) {
+            clock?.let { last[0] = .5f + .42f * sin(it.value * 4.2f) }
+            gaugeIcon(lerp(K.Text, K.Gold, sweep), GAUGE_REST + (last[0] - GAUGE_REST) * sweep)
+        }
     }
 }
 
