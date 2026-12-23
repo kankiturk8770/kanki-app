@@ -14,7 +14,8 @@ jobs:
       # the newest go.mod of the repository: the other modules build with it (GOTOOLCHAIN picks any newer one they ask for)
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: windows/service/go.mod
+          # the newest Go any module here asks for (setup-go sets GOTOOLCHAIN=local, so an older one refuses awg-core)
+          go-version-file: awg-core/go.mod
           cache: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
