@@ -450,15 +450,14 @@ suspend fun AppState.logout() {
     e.apply()
     LastConfig.clear(ctx)
     // the cores' config files hold this account's keys and passwords
-    coreFiles(ctx.filesDir).forEach { f -> if (f.exists() && !f.delete()) android.util.Log.w("Kanki", "logout: ${f.name} not removed") }
+    dropCoreFiles()
     dismissed.clear()
     base = null; code = null; account = null; node = null
     infos.clear(); badCfg.clear()
-    pings.clear(); pinging.clear(); gameQ.clear(); gameSeries.clear(); familyMeasured.clear()
+    pings.clear(); gameQ.clear(); gameSeries.clear(); familyMeasured.clear(); measuredAt.clear()
     resetPicks()
     nodeGeo.clear(); nodeIso.clear(); nodeCity.clear(); exitIso = null; userGeo = null; userIso = null
-    pingHist.clear(); pingAllUi = PingAllUi()
+    pingHist.clear()
     gameSheet = false; filterSheet = false; tab = KTab.HOME
-    openNode = null
     error = null; errorDetail = null
 }

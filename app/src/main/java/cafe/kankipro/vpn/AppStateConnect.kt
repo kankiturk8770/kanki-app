@@ -10,7 +10,11 @@ import kotlinx.coroutines.withContext
 
 // بخشی از AppState (وضعیت در AppState.kt): وصل و قطع: دکمه‌ی اصلی، دو حالت، سرور انتخابی، کاشی و وصل دوباره‌ی خودکار
 
-private fun AppState.memKey(m: KMode) = "op_" + Modes.networkKey(ctx) + "_" + m.key
+/** وسط وصل یا قطع: نه حالت عوض می‌شود، نه سرور، نه پروتکل (تونلی که دارد بالا می‌آید همیشه مال همان حالتی است که با آن شروع شد) */
+val AppState.busy: Boolean get() = vstate == VState.CONNECTING || vstate == VState.DISCONNECTING
+
+/** تونل زنده درست همان است که حالت فعال می‌خواهد: گیمینگ پشت دروازه‌ی بازی‌ها ([AppGate])، ضد فیلتر بی آن */
+internal fun AppState.tunnelFits(): Boolean = HyEngine.gated == (mode == KMode.GAME && AppGate.supported && !LiveTest.noGate)
 
 /** دکمه‌ی اصلی اتصال: بر اساس حالت فعال. لمس‌های پشت‌سرهم (کمتر از ۲۵۰ میلی‌ثانیه) و لمس وسط قطع نادیده گرفته می‌شوند */
 fun AppState.toggleMain() {
@@ -22,8 +26,7 @@ fun AppState.toggleMain() {
         VState.DISCONNECTING -> {}
         VState.OFF -> when {
             !modeAvailable(mode) -> toast = tr(MODE_OFF)
-            mode == KMode.GAME -> if (!gameSet) gameSheet = true else launchConnect { connectGame() }
-            else -> launchConnect { connectFilter() }
+            else -> launchConnect { connectMode() }
         }
     }
 }
@@ -41,22 +44,25 @@ fun AppState.modeAvailable(m: KMode): Boolean {
 }
 
 /**
- * کاشی‌های حالت (لمس):
- *   ضد فیلتر  همان لمس اول خودش بهترین راه را پیدا و وصل می‌کند (منطق «هوشمند» پیشین)؛ اگر همین حالا با ضد فیلتر وصل
- *             است، پنل انتخاب دستی باز می‌شود (نگه‌داشتن کاشی هم همیشه همین پنل است)
- *   گیمینگ   پنل گیمینگ باز می‌شود
+ * دکمه‌های حالت (لمس). هیچ‌کدام اتصالی را شروع نمی‌کنند؛ وصل شدن فقط با دکمه‌ی اصلی است:
+ *   حالت دیگر            فقط همان انتخاب می‌شود
+ *   حالت انتخاب‌شده       پنل خودش باز می‌شود (سرور، پروتکل، تنظیمات)
+ * وسط وصل یا قطع هیچ. تا وصل است حالت عوض نمی‌شود: تونل زنده مال همین حالت است (در گیمینگ از پشت دروازه‌ی بازی‌ها).
  */
 fun AppState.tapMode(m: KMode) {
-    if (vstate == VState.DISCONNECTING || (vstate == VState.CONNECTING && m != KMode.GAME)) return
-    if (!modeAvailable(m)) { toast = tr(MODE_OFF); return }
-    when (m) {
-        KMode.FILTER -> {
-            val already = mode == KMode.FILTER && vstate == VState.ON
-            changeMode(m)
-            if (already) filterSheet = true else launchConnect(reconnect = true) { connectFilter() }
-        }
-        KMode.GAME -> { changeMode(m); gameSheet = true }
+    if (busy) return
+    when {
+        !modeAvailable(m) -> toast = tr(MODE_OFF)
+        m == mode -> if (m == KMode.GAME) gameSheet = true else filterSheet = true
+        vstate == VState.ON -> toast = tr(MODE_LOCKED)
+        else -> changeMode(m)
     }
+}
+
+/** نگه‌داشتن دکمه‌ی حالت: انتخاب همان حالت و باز شدن پنلش */
+fun AppState.holdMode(m: KMode) {
+    if (m != mode) tapMode(m)
+    if (m == mode) tapMode(m)
 }
 
 /**
@@ -131,9 +137,11 @@ fun AppState.launchConnect(reconnect: Boolean = false, block: suspend () -> Unit
             vstate = VState.CONNECTING
             try { block() } finally {
                 // لغو وسط کار (لمس دوباره یا قطع): هر چیزی که نیمه بالا آمده همین‌جا و بی‌لغو آزاد می‌شود
-                if (!currentCoroutineContext().isActive && vstate == VState.CONNECTING) withContext(kotlinx.coroutines.NonCancellable) { VpnEngine.down(ctx) }
-                // تلاش بی‌نتیجه تمام شد (هیچ کانفیگی وصل نشد یا زود برگشت): دکمه به حالت عادی برگردد
-                if ((!stale(my) || !currentCoroutineContext().isActive) && vstate == VState.CONNECTING) vstate = VState.OFF
+                // تلاش بی‌نتیجه (هیچ کانفیگی وصل نشد یا زود برگشت) هم سرویس «همیشه روشن» را با اعلان «در حال اتصال» جا نمی‌گذارد
+                if ((!stale(my) || !currentCoroutineContext().isActive) && vstate == VState.CONNECTING) {
+                    withContext(kotlinx.coroutines.NonCancellable) { VpnEngine.down(ctx) }
+                    vstate = VState.OFF
+                }
             }
         }
     }
@@ -141,145 +149,8 @@ fun AppState.launchConnect(reconnect: Boolean = false, block: suspend () -> Unit
     if (ask != null) ask(go) else go()
 }
 
-/** چند گزینه را به ترتیب امتحان می‌کند (فقط برای حالت‌های خودکار بیشتر از یکی است) */
-private suspend fun AppState.connectChain(list: List<Pair<String, String>>): Boolean {
-    for ((i, c) in list.withIndex()) {
-        if (!wantTry) break
-        node = c.first
-        selectProto(c.second)
-        connect(quiet = i < list.size - 1, chained = true)
-        if (vstate == VState.ON) return true
-    }
-    return false
-}
-
-/** کانفیگ‌های یک خانواده‌ی گیم (Amnezia، WireGuard) روی همه‌ی سرورها */
-fun AppState.gameConfigs(family: String): List<Pair<String, String>> {
-    val a = account ?: return emptyList()
-    val protos = Modes.familyProtos(family)
-    return a.configs.map { it.node }.distinct().flatMap { nd -> protos.filter { hasCfg(nd, it) }.map { nd to it } }
-}
-
-/**
- * گیمینگ: خانواده‌ی پروتکل (Amnezia، WireGuard) با سرور انتخابی (قفل؛ هیچ‌وقت بی‌صدا عوض
- * نمی‌شود)، یا «سریع‌ترین سرور» همان خانواده (کم‌پینگ‌ترین؛ اگر وصل نشد، بعدی؛ حداکثر سه تلاش).
- * پروتکلی که از تب سرورها انتخاب شده (مثلاً Hysteria2) هم مستقیم همان وصل می‌شود.
- */
-suspend fun AppState.connectGame() {
-    val fam = Modes.familyOf(gameProto)
-    val list = if (gameAuto) {
-        val all = gameConfigs(fam ?: "amnezia")
-        if (all.isEmpty()) {
-            error = trf("%s در اشتراک شما نیست. از «گیمینگ» پروتکل دیگری انتخاب کنید.", familyTitle(fam ?: "amnezia"))
-            return
-        }
-        // «بهترین سرور برای بازی»: هر دو راه (تانل و مستقیم) با هم سنجیده می‌شوند؛ کاربر راه خاص را از فهرست خودش برمی‌دارد
-        val m = pingMany(all)
-        // پینگ واقعی است: کانفیگی که جواب نداد واقعاً وصل نمی‌شود و امتحانش فقط معطلی است
-        // (هر تلاش ناموفق ۱۲ تا ۲۵ ثانیه). فقط اگر هیچ‌کدام جواب نداد، دو تای اول امتحان می‌شوند.
-        val alive = all.filter { (m[it] ?: -1L) > 0 }.sortedBy { m[it] }
-        if (alive.isEmpty()) all.take(2) else {
-            // چهار کم‌پینگ‌ترین با پینگ، لرزش و افت سنجیده می‌شوند (امتیاز = پینگ + لرزش×۳ + افت×۲۰)
-            val sc = gameScores(alive.take(4))
-            val ranked = alive.take(4).sortedBy { sc[it] ?: ((m[it] ?: 99_999L) + 10_000.0) } + alive.drop(4)
-            ranked.take(3)
-        }
-    } else {
-        val n = gameNode
-        if (n == null || !hasCfg(n, gameProto)) {
-            error = trf("%s روی این سرور نیست. از «گیمینگ» دوباره انتخاب کنید.", protoTitle(gameProto))
-            return
-        }
-        listOf(n to gameProto)
-    }
-    val ok = connectChain(list)
-    // خطای دقیق‌تر خود اتصال (مثلاً «بازی‌ای انتخاب نشده») جای خود را به این پیام کلی نمی‌دهد
-    if (!ok && wantTry && !gameAuto && (error == null || error == CONNECT_FAILED)) {
-        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + placeName(gameNode ?: ""))
-    }
-}
-
-fun AppState.familyTitle(f: String) = when (f) { "hysteria2" -> "Hysteria2"; "amnezia" -> "Amnezia"; else -> "WireGuard" }
-
-/**
- * ضد فیلتر. دستی: فقط همان سرور و پروتکل (یک اینباند Xray، Amnezia یا Hysteria2). خودکار: [connectFilterAuto].
- */
-suspend fun AppState.connectFilter() {
-    if (account == null) return
-    if (filterAuto) { connectFilterAuto(); return }
-    val p = filterProto
-    val n = filterNode
-    val list = when {
-        p.startsWith("xray-") -> listOf(p to "xray")
-        n != null && p in FILTER_PROTOS -> listOf(n to p)
-        n != null -> listOf(n to "amneziawg-direct", n to "amneziawg")
-        else -> emptyList()
-    }.filter { hasCfg(it.first, it.second) }
-    if (list.isEmpty()) { error = "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. آن را نگه دارید و دوباره انتخاب کنید."; return }
-    if (!connectChain(list) && wantTry && (error == null || error == CONNECT_FAILED)) error = trf("اتصال با %s برقرار نشد. «ضد فیلتر» را نگه دارید و گزینه‌ی دیگری انتخاب کنید.", placeName(list.first().first))
-}
-
-/** همه‌ی کانفیگ‌های ضد فیلتر این اشتراک */
-private fun AppState.filterConfigs(): List<Pair<String, String>> =
-    account?.configs.orEmpty().filter { it.protocol in FILTER_PROTOS && hasCfg(it.node, it.protocol) }.map { it.node to it.protocol }.distinct()
-
-/** کاندیداهای ضد فیلتر خودکار: با تیک‌های پنل (Xray / Amnezia و Hysteria2) */
-internal fun AppState.filterPool(): List<Pair<String, String>> =
-    filterConfigs().filter { (_, p) -> if (p == "xray") filterUseX else !filterXray }
-
-/**
- * ضد فیلتر خودکار (۱.۵۴: ادغام «هوشمند»): اول راهی که آخرین بار روی همین اینترنت وصل شد، اگر هنوز پینگ خوب دارد. بعد سه
- * مرحله (AutoStages): Xray، Amnezia، Hysteria2؛ در هر مرحله همه‌ی کاندیداها هم‌زمان (حداکثر ۱ ثانیه) سنجیده می‌شوند و اولین با
- * پینگ خوب (≤ ۳۰۰) همان لحظه وصل می‌شود. وصل یعنی جواب واقعی از داخل تونل در ۶ ثانیه؛ وگرنه کاندیدای خوب بعدی همان
- * مرحله، بعد مرحله‌ی بعد، و در پایان سریع‌ترین جواب کل سنجش. تیک‌های پنل (Xray / Amnezia و Hysteria2) محترم‌اند.
- */
-private suspend fun AppState.connectFilterAuto() {
-    if (account == null) return
-    val pool = filterPool()
-    if (pool.isEmpty()) {
-        error = if (filterConfigs().isEmpty()) "کانفیگی برای اتصال پیدا نشد. اشتراک را بروز کنید."
-            else "پروتکل‌های تیک‌خورده در اشتراک شما نیستند. «ضد فیلتر» را نگه دارید و از چرخ‌دنده بقیه را هم روشن کنید."
-        return
-    }
-    val key = memKey(KMode.FILTER)
-    val tried = HashSet<Pair<String, String>>()
-    suspend fun tryOne(c: Pair<String, String>): Boolean {
-        // cancelled (the user's tap, or a newer attempt): the chain ends here, and wantTry is never turned back on
-        if (!wantTry || !currentCoroutineContext().isActive || !tried.add(c)) return false
-        node = c.first
-        selectProto(c.second)
-        connect(quiet = true, chained = true, handshakeMs = AUTO_HANDSHAKE_MS)
-        if (vstate != VState.ON) return false
-        prefs.edit().putString(key, c.first + "|" + c.second).apply()
-        return true
-    }
-    suspend fun scan(list: List<Pair<String, String>>): List<Pair<Pair<String, String>, Long>> =
-        AutoStages.scan(list) { (n, p) -> probe(n, p, store = false) }
-            .onEach { (c, ms) -> pings["${c.first}/${c.second}"] = ms }
-    holdConnecting = true
-    try {
-        val remembered = prefs.getString(key, null)?.split("|")?.takeIf { it.size == 2 }?.let { it[0] to it[1] }?.takeIf { it in pool }
-        if (remembered != null && scan(listOf(remembered)).any { it.second <= AutoStages.GOOD_PING } && tryOne(remembered)) return
-        var fallback: Pair<Pair<String, String>, Long>? = null
-        val stages = AutoStages.group(pool) { it.second }
-        for ((_, list) in stages) {
-            if (!wantTry) return
-            val res = scan(list)
-            val (good, slow) = res.partition { it.second <= AutoStages.GOOD_PING }
-            slow.firstOrNull()?.let { b -> val f = fallback; if (f == null || b.second < f.second) fallback = b }
-            for ((c, _) in good.take(2)) if (tryOne(c)) return
-        }
-        // هیچ پینگ خوبی وصل نشد: سریع‌ترین جواب؛ اگر هیچ سنجشی جواب نداد (شبکه‌ای که پینگ را می‌بندد)، اولین هر مرحله
-        val last = fallback?.let { listOf(it.first) } ?: if (tried.isEmpty()) stages.map { it.second.first() } else emptyList()
-        for (c in last) if (tryOne(c)) return
-        if (wantTry) error = "هیچ سروری جواب نداد. اینترنت را بررسی کنید."
-    } finally {
-        holdConnecting = false
-    }
-}
-
-/** انتخاب در تب سرورها: همان سرور و پروتکل در حالت مناسبش قفل می‌شود */
-fun AppState.lockFromServers(id: String, p: String) {
+/** یک کانفیگ مشخص در حالت مناسبش قفل می‌شود (بی اتصال) */
+fun AppState.lockPick(id: String, p: String) {
     node = id
     selectProto(p)
     when {
@@ -294,22 +165,34 @@ fun AppState.lockFromServers(id: String, p: String) {
     }
 }
 
-/** «اتصال خودکار» (پنل ضد فیلتر و پیام خطای ربات): انتخاب دستی برداشته می‌شود و بهترین راه پیدا و وصل می‌شود */
+/** قفل روی یک کانفیگ و همان لحظه وصل (تست زنده) */
+fun AppState.connectTo(id: String, p: String) {
+    if (busy) return
+    lockPick(id, p)
+    launchConnect(reconnect = true) { connectMode() }
+}
+
+/**
+ * انتخاب کاربر در یک پنل عوض شد ([setGame]، [setFilter]، [lockPick]): اتصال زنده به همان منتقل می‌شود؛ وقتی قطع است فقط نگه داشته
+ * می‌شود تا دکمه‌ی اصلی
+ */
+fun AppState.pickChanged() {
+    error = null; errorDetail = null
+    when (vstate) {
+        VState.ON -> launchConnect(reconnect = true) { connectMode() }
+        VState.OFF -> if (toast == null) toast = tr(PICK_KEPT)
+        VState.CONNECTING, VState.DISCONNECTING -> {}
+    }
+}
+
+/** «اتصال خودکار» در پیام خطای ربات: انتخاب دستی برداشته می‌شود و بهترین راه پیدا و وصل می‌شود */
 fun AppState.autoConnectNow() {
+    if (busy) return
     error = null; errorDetail = null
     if (!modeAvailable(KMode.FILTER)) { toast = tr(MODE_OFF); return }
     changeMode(KMode.FILTER)
     setFilter(true, "", null)
-    launchConnect(reconnect = true) { connectFilter() }
-}
-
-/** «یک کلیک تا کانفیگ»: کانفیگ انتخابی قفل و (بعد از گرفتن اجازه‌ی VPN) به همان وصل می‌شود */
-fun AppState.pickFromServers(id: String, p: String) {
-    if (vstate == VState.CONNECTING) { toast = tr("در حال اتصال است؛ برای عوض کردن سرور، اول اتصال را لغو کنید."); return }
-    lockFromServers(id, p)
-    error = null; errorDetail = null
-    tab = KTab.HOME
-    launchConnect(reconnect = true) { if (mode == KMode.FILTER) connectFilter() else connectGame() }
+    launchConnect(reconnect = true) { connectMode() }
 }
 
 /**
@@ -327,10 +210,14 @@ private fun AppState.revive() {
             if (withContext(Dispatchers.IO) { HyEngine.heal() }) return@runExclusive
             if (stale(my)) return@runExclusive
             val fromLast = activeKey == null
+            val was = mode
             disconnect()
             // تا سه بار (شبکه‌ی تازه گاهی چند ثانیه طول می‌کشد تا واقعاً اینترنت بدهد)؛ فقط تلاش آخر خطا نشان می‌دهد
             wantTry = true
-            tries(3, my) { quiet -> reconnect(my, fromLast, quiet) }
+            tries(3, my) { quiet ->
+                // between two tries the button is off and the user may pick the other mode: the old connection is not theirs any more
+                if (mode == was) reconnect(my, fromLast, quiet) else wantTry = false
+            }
         } finally { reviving = false }
     }
 }
@@ -346,11 +233,11 @@ internal suspend fun AppState.reconnect(my: Int, fromLast: Boolean, quiet: Boole
 
 /**
  * «همیشه روشن»: اندروید خودش سرویس را بالا آورده (مثلاً بعد از روشن شدن گوشی). اول تا آمدن شبکه‌ی واقعی صبر می‌شود (بی مهلت، فقط
- * گوش دادن)، بعد آخرین کانفیگ وصل می‌شود؛ اگر سرور جواب نداد تا [ALWAYS_ON_TRIES] بار با فاصله. false: کانفیگی نیست یا همین حالا
- * اتصالی در جریان است. رشته‌ی اصلی.
+ * گوش دادن)، بعد آخرین کانفیگ وصل می‌شود؛ اگر سرور جواب نداد تا [ALWAYS_ON_TRIES] بار با فاصله. true: اتصالی هست یا در راه است.
+ * false: چیزی برای وصل شدن نیست (کانفیگی نیست، یا یک قطع دارد تمام می‌شود) و سرویس باید کنار برود. رشته‌ی اصلی.
  */
 internal fun AppState.alwaysOnStart(): Boolean {
-    if (vstate != VState.OFF) return true
+    if (vstate != VState.OFF) return vstate != VState.DISCONNECTING
     val cfg = LastConfig.cfg(ctx) ?: return false
     runExclusive { my ->
         wantTry = true
@@ -446,20 +333,24 @@ fun AppState.fixProto() {
  * به سرور و پروتکل فعلی (node، proto) وصل می‌شود. هیچ‌وقت خودش سرور یا پروتکل را عوض نمی‌کند.
  * chained: بخشی از یک زنجیره‌ی امتحان است (لغو کاربر برای کل زنجیره معتبر می‌ماند).
  */
-suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, handshakeMs: Long = 12000) {
+suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, handshakeMs: Long = HANDSHAKE_MS) {
     if (!chained) wantTry = true
     if (!wantTry) return
     val a = account ?: return
     val link = a.configs.firstOrNull { it.protocol == proto && it.node == node }
     if (link == null) { error = "این پروتکل برای اشتراک شما فعال نیست."; return }
     error = null
+    lastWhy = null
+    val modeNow = mode
+    // an ungated protocol never runs in gaming (every app would have internet there), nor a gaming-only one in anti-filter
+    if (link.protocol !in (if (modeNow == KMode.GAME) GAME_GATED else FILTER_PROTOS)) { error = CONNECT_FAILED; errorDetail = MODE_MISMATCH; return }
 
     vstate = VState.CONNECTING
     activeKey = link.node + "|" + link.protocol
     // UI state is read here, on Main; the IO block only sees these copies
     val excludedNow = excluded.toSet()
     val gamesNow = gameApps.toSet()
-    val gated = mode == KMode.GAME && link.protocol in GAME_GATED && AppGate.supported && !LiveTest.noGate
+    val gated = modeNow == KMode.GAME && AppGate.supported && !LiveTest.noGate
     val dnsNow = dns
     val mtuNow = mtuFor(proto)
     try {
@@ -482,12 +373,14 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         }
         // تا وقتی واقعاً از داخل تونل جواب نیاید، «متصل» نشان داده نمی‌شود
         val ok = awaitHandshake(handshakeMs)
-        if (!ok) throw IllegalStateException(NO_ANSWER)
+        if (!ok) throw IllegalStateException(HyEngine.service?.certFault() ?: NO_ANSWER)
         // کاربر وسط اتصال «قطع» زد
         if (!wantTry) throw IllegalStateException("cancelled")
+        // «متصل» فقط وقتی تونل زنده درست همان تونل این حالت است: گیمینگ پشت دروازه، ضد فیلتر بی آن. وگرنه بسته می‌شود
+        if (mode != modeNow || !tunnelFits()) throw IllegalStateException(MODE_MISMATCH)
         vstate = VState.ON
         wantOn = true
-        LastConfig.save(ctx, finalCfg, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${placeName(link.node)} · ${protoTitle(link.protocol)}")
+        LastConfig.save(ctx, finalCfg, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${placeName(link.node)} · ${protoTitle(link.protocol)}", modeNow)
         startNotif()
         // در کار جدا، تا قطع و وصل دوباره منتظر این درخواست‌ها نماند
         side("exit location") { measurePing(); locateExit() }
@@ -498,6 +391,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
             vstate = VState.OFF
             throw e
         }
+        lastWhy = e.message ?: e.javaClass.simpleName
         vstate = if (holdConnecting && wantTry) VState.CONNECTING else VState.OFF
         if (!quiet && wantTry) {
             error = connectError(e.message)
@@ -514,7 +408,8 @@ private suspend fun AppState.awaitHandshake(timeoutMs: Long): Boolean = withCont
     var i = 0
     while (android.os.SystemClock.elapsedRealtime() < end) {
         if (!wantTry) return@withContext false
-        if (RealPing.quick(i++) != null) return@withContext true
+        val left = (end - android.os.SystemClock.elapsedRealtime()).toInt()
+        if (left > 0 && RealPing.quick(i++, minOf(left, RealPing.QUICK_MS)) != null) return@withContext true
         kotlinx.coroutines.delay(400)
     }
     false
@@ -535,12 +430,12 @@ fun AppState.pickerRows(p: String = pickerProto.ifEmpty { proto }): List<Pair<St
     return pickerPairs(a.configs.filter { protoFamily(it.protocol) == fam && hasCfg(it.node, it.protocol) }.map { it.node to it.protocol }) { (n, x) -> cfgSide(n, x) }
 }
 
-/** سرور دیگری با همان پروتکل: قطع و وصل تمیز روی همان پروتکل */
+/** سرور دیگری با همان پروتکل (کارت «سرور انتخابی»): اتصال زنده به آن منتقل می‌شود، وگرنه فقط انتخاب می‌ماند */
 fun AppState.pickServer(id: String, p: String) {
     pickerOpen = false
-    if (id == node && p == proto && vstate == VState.ON) return
-    if (vstate == VState.CONNECTING || vstate == VState.DISCONNECTING) return
-    pickFromServers(id, p)
+    if (busy || (id == node && p == proto && vstate == VState.ON)) return
+    lockPick(id, p)
+    pickChanged()
 }
 
 /**
@@ -563,7 +458,7 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
             vstate != VState.OFF -> {} // حین خواندن حساب، برنامه خودش وصل شده (اتصال خودکار)
             loggedIn && account != null && modeAvailable(KMode.FILTER) -> {
                 changeMode(KMode.FILTER)
-                launchConnect { connectFilter() }
+                launchConnect { connectMode() }
             }
             cfg != null -> runExclusive { my -> wantTry = true; connectLast(cfg, my) }
         }
@@ -577,12 +472,15 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
  */
 private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = false) {
     error = null; errorDetail = null
+    // the saved config brings its own mode back: the screen never says one mode over the other's tunnel
+    changeMode(LastConfig.mode(ctx))
     vstate = VState.CONNECTING
     try {
         withContext(Dispatchers.IO) { VpnEngine.up(ctx, cfg) }
         if (stale(my)) throw kotlinx.coroutines.CancellationException("a newer attempt")
-        if (!awaitHandshake(12_000)) throw IllegalStateException(NO_ANSWER)
+        if (!awaitHandshake(HANDSHAKE_MS)) throw IllegalStateException(HyEngine.service?.certFault() ?: NO_ANSWER)
         if (stale(my) || !wantTry) throw kotlinx.coroutines.CancellationException("cancelled")
+        if (!tunnelFits()) throw IllegalStateException(MODE_MISMATCH)
         vstate = VState.ON
         wantOn = true
         startNotif()
@@ -595,6 +493,8 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
     }
 }
 
+/** the tunnel that came up is not the one the chosen mode asks for (gaming's gate missing, or there without gaming) */
+private const val MODE_MISMATCH = "the tunnel does not match the mode"
 private const val NO_ANSWER = "no handshake: server did not answer (filtered or down)"
 
 suspend fun AppState.disconnect() {

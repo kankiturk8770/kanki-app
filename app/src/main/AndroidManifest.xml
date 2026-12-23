@@ -41,10 +41,13 @@
             </intent-filter>
         </activity>
 
-        <!-- تنها سرویس VPN: همه‌ی پروتکل‌ها (هسته‌های Xray و AmneziaWG) -->
+        <!--
+            تنها سرویس VPN: همه‌ی پروتکل‌ها (هسته‌های Xray و AmneziaWG). exported لازم است تا خود اندروید (تنظیمات VPN و
+            «همیشه روشن») به آن وصل شود؛ BIND_VPN_SERVICE مجوز امضای سیستم است، پس هیچ برنامه‌ی دیگری نمی‌تواند.
+        -->
         <service
             android:name="cafe.kankipro.vpn.KankiHyService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <property

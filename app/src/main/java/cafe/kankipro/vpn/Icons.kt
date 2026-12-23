@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
 
-// آیکون‌های برنامه روی شبکه‌ی ۲۴×۲۴: نوار پایین، ریزآیکون‌ها و تنظیمات
+// آیکون‌های برنامه روی شبکه‌ی ۲۴×۲۴: ریزآیکون‌ها و تنظیمات (نوار پایین و سربرگ: NavBar.kt)
 
 private val svgCache = HashMap<String, Path>()
 
@@ -39,42 +39,6 @@ fun DrawScope.iconPath(d: String, c: Color, stroke: Float = 2f, fill: Brush? = n
         val path = svgPath(d)
         fill?.let { drawPath(path, it) }
         drawPath(path, c, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-/** رنگ تب‌های انتخاب‌نشده‌ی نوار پایین: خاکستری سرد و نرم، یکسان در همه‌ی تم‌ها */
-val NavIdle = Color(0xFF8E9893)
-
-/**
- * آیکون‌های نوار پایین (۱.۴۹.۱): یک دسته‌ی خطی هم‌خانواده، بی هیچ سطح پر؛ ضخامت خط دقیقاً ۱.۷۵dp (هر اندازه‌ای که بوم داشته
- * باشد)، سر و گوشه‌ی گرد. ۰ خانه، ۱ سرورها (کره)، ۲ اشتراک (تاج VIP سه‌پر)، ۳ تنظیمات (سه کشویی). هاله‌ی تب فعال را BottomBar می‌کشد.
- */
-fun DrawScope.navIcon(kind: Int, c: Color) {
-    val w = 1.75.dp.toPx() / (size.width / 24f)
-    when (kind) {
-        0 -> { // خانه: سقف و بدنه‌ی گرد، در باریک
-            iconPath("M4.2 10.6 12 4.2l7.8 6.4v8.2a2 2 0 0 1-2 2H6.2a2 2 0 0 1-2-2z", c, w)
-            iconPath("M10 20.8v-4.6a2 2 0 0 1 4 0v4.6", c, w)
-        }
-        1 -> { // سرورها: کره با نصف‌النهار و دو مدار
-            iconPath("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", c, w)
-            iconPath("M12 3.5c-2.2 2.3-3.3 5.1-3.3 8.5s1.1 6.2 3.3 8.5c2.2-2.3 3.3-5.1 3.3-8.5S14.2 5.8 12 3.5z", c, w)
-            iconPath("M4.2 9h15.6M4.2 15h15.6", c, w)
-        }
-        2 -> { // اشتراک: تاج VIP سه‌پر با نوار پایین
-            iconPath("M4.2 16.6 3.4 8.4l4.9 3.6L12 5.6l3.7 6.4 4.9-3.6-.8 8.2z", c, w)
-            iconPath("M5.2 19.8h13.6", c, w)
-            val u = size.width / 24f
-            for (x in listOf(3.4f, 12f, 20.6f)) drawCircle(c, .95f * u, Offset(x * u, if (x == 12f) 4.4f * u else 7.4f * u))
-        }
-        else -> { // تنظیمات: سه کشویی؛ خط دور دستگیره قطع می‌شود (دستگیره فقط حلقه است)
-            val u = size.width / 24f
-            val r = 2.2f
-            for ((y, k) in listOf(6.5f to 15f, 12f to 8.5f, 17.5f to 13f)) {
-                iconPath("M4 ${y}h${k - r - 4f}M${k + r} ${y}H20", c, w)
-                drawCircle(c, r * u, Offset(k * u, y * u), style = Stroke(w * u))
-            }
-        }
     }
 }
 

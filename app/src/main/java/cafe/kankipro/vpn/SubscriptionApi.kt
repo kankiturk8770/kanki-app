@@ -20,8 +20,6 @@ data class Account(
     val configs: List<ConfigLink>,
     /** زمان انقضا (میلی‌ثانیه)؛ null یعنی نامحدود */
     val expiresAt: Long? = null,
-    /** زمان ساخت اشتراک (میلی‌ثانیه، created_ts پنل)؛ برای سهم زمان مانده در تب اشتراک */
-    val createdAt: Long? = null,
     /** کل حجم و حجم مصرفی به گیگابایت (اگر پنل داده باشد) */
     val limitGb: Double? = null,
     val usedGb: Double? = null,
@@ -366,7 +364,6 @@ object SubscriptionApi {
             expiry = if (expiresAt != null) PanelTime.jalali(expiresAt) else "—",
             configs = configs,
             expiresAt = expiresAt,
-            createdAt = d0?.optLong("created_ts", 0L)?.takeIf { it > 946684800L }?.times(1000),
             limitGb = limitGb,
             usedGb = usedGb,
             xray = d0?.optJSONArray("xray")?.let { a ->
@@ -485,21 +482,26 @@ object DnsOptions {
     /** at most this many servers in one DNS line */
     const val MAX_SERVERS = 4
 
-    /** one IP address literal (IPv4 dotted quad, or IPv6): never a name, so nothing is ever looked up */
+    /**
+     * one IPv4 address literal (dotted quad): never a name, so nothing is ever looked up. IPv6 is refused: the VPN card has no IPv6
+     * address in either engine, so such a server would never answer and every name would fail
+     */
     fun isIp(t: String): Boolean {
-        if (t.isEmpty() || t.length > 45) return false
-        if (!t.contains(':')) {
-            val p = t.split('.')
-            return p.size == 4 && p.all { o -> o.length in 1..3 && o.all { it in '0'..'9' } && o.toInt() <= 255 }
-        }
-        if (!t.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) return false
-        // a string with «:» is parsed as an IPv6 literal only (never resolved)
-        return try { java.net.InetAddress.getByName(t) is java.net.Inet6Address } catch (e: java.net.UnknownHostException) { false }
+        val p = t.split('.')
+        return p.size == 4 && p.all { o -> o.length in 1..3 && o.all { it in '0'..'9' } && o.toInt() <= 255 }
     }
 
+    /** the refused input is an IPv6 address: told apart, as it is a real address to the user */
+    fun looksIpv6(input: String): Boolean = input.split(',').any { p ->
+        p.trim().let { t -> t.count { it == ':' } >= 2 && t.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' } }
+    }
+
+    /** a value saved by an older version (IPv6 was accepted before 1.55): its IPv4 servers stay, "" when nothing is left */
+    fun saved(v: String): String = normalize(v) ?: normalize(v.split(',').filter { ':' !in it }.joinToString(",")) ?: ""
+
     /**
-     * the DNS line typed by the user, made canonical («1.1.1.1, 2606:4700::1111»): "" for none, null if any entry is not an
-     * IP address (a name, a line break or other control character, an empty entry, or more than [MAX_SERVERS])
+     * the DNS line typed by the user, made canonical («1.1.1.1, 8.8.8.8»): "" for none, null if any entry is not an
+     * IPv4 address (a name, IPv6, a line break or other control character, an empty entry, or more than [MAX_SERVERS])
      */
     fun normalize(input: String): String? {
         // checked before trimming: trim() would quietly drop a trailing line break or NUL

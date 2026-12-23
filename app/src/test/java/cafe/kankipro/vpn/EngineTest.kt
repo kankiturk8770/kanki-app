@@ -35,6 +35,43 @@ class EngineTest {
         assertTrue((System.nanoTime() - t0) / 1_000_000 < Cores.GRACE_MS * 3)
     }
 
+    /** two cores stopped one after the other: the wait covers both, not only the last one told to go */
+    @Test
+    fun every_core_told_to_stop_is_gone_before_the_next_starts() {
+        val stuck = (1..2).map { ProcessBuilder("sh", "-c", "trap '' TERM; echo up; while :; do sleep 0.1; done").start() }
+        stuck.forEach { assertEquals("up", it.inputStream.bufferedReader().readLine()) }
+        stuck.forEach { Cores.stop(it) }
+        Cores.awaitGone()
+        assertTrue(stuck.none { it.isAlive })
+        Cores.awaitGone()   // nothing left to wait for
+    }
+
+    /** a process no signal can end (stuck in the kernel) is never passed over: no second core on the same port and card */
+    @Test
+    fun a_core_that_cannot_be_killed_stops_the_next_one() {
+        val gone = java.util.concurrent.CountDownLatch(1)
+        val zombie = object : Process() {
+            override fun getOutputStream() = java.io.ByteArrayOutputStream()
+            override fun getInputStream() = java.io.ByteArrayInputStream(ByteArray(0))
+            override fun getErrorStream() = java.io.ByteArrayInputStream(ByteArray(0))
+            override fun waitFor(): Int { gone.await(); return 0 }
+            override fun waitFor(t: Long, u: java.util.concurrent.TimeUnit) = gone.await(t, u)
+            override fun exitValue(): Int = if (gone.count == 0L) 0 else throw IllegalThreadStateException()
+            override fun destroy() {}
+            override fun destroyForcibly(): Process = this
+            override fun isAlive() = gone.count > 0L
+        }
+        Cores.stop(zombie)
+        try {
+            Cores.awaitGone()
+            org.junit.Assert.fail("a second core would have started")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message.orEmpty().contains("still running"))
+        }
+        gone.countDown()
+        Cores.awaitGone()
+    }
+
     @Test
     fun the_vpn_sits_on_the_network_that_really_has_internet() {
         val wifi = NetFacts(true, 1)
@@ -82,10 +119,15 @@ class EngineTest {
         assertTrue("رمزنگاری ندارد" in connectError(plain))
         assertTrue("به‌روز کنید" in connectError("hysteria2: obfs=new is not supported (update the app)"))
         assertTrue("بازی" in connectError(GAME_NONE))
-        for (w in listOf(null, "timeout (server did not answer)", "the core failed")) assertEquals(CONNECT_FAILED, connectError(w))
+        for (w in listOf(null, "timeout (server did not answer)", "the core failed", "tls: first record does not look like a TLS handshake")) assertEquals(CONNECT_FAILED, connectError(w))
+        // the server's certificate, or a phone whose clock is years off: in the words of Go's TLS and of Xray itself
+        for (w in listOf(
+            "tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2019-01-01T00:00:00Z is before 2026-01-01T00:00:00Z",
+            "x509: certificate signed by unknown authority", "peer cert is unrecognized (against pinnedPeerCertSha256)", "remote error: tls: bad certificate",
+        )) assertEquals(CERT_FAILED, connectError(w))
         try {
             LangState.lang = "en"
-            for (w in listOf(null, plain, "(update the app)", GAME_NONE)) assertFalse(w, tr(connectError(w)).any { it in '\u0600'..'\u06FF' })
+            for (w in listOf(null, plain, "(update the app)", GAME_NONE, "x509: x")) assertFalse(w, tr(connectError(w)).any { it in '\u0600'..'\u06FF' })
         } finally {
             LangState.lang = "fa"
         }

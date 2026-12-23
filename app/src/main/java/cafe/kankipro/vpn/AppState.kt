@@ -24,7 +24,7 @@ const val SUPPORT_URL = "https://t.me/KANKI_VPN_ADMIN"
 /** پسوند شناسه‌ی کانفیگ دوم (از راه تانل) در اشتراک؛ همان TUNNEL_SUFFIX پنل */
 const val TUNNEL_TWIN = "@tunnel"
 
-/** ۱.۴۵: سنجش سرورها پله‌پله (برگه‌های حالت و «دوباره» سرورها) */
+/** ۱.۴۵: سنجش سرورها پله‌پله (برگه‌های حالت) */
 const val PING_BATCH = 3
 const val PING_GAP_MS = 200L
 
@@ -87,7 +87,7 @@ class AppState private constructor(context: Context) {
         }
     var proto by mutableStateOf(retiredProto(prefs.getString("proto", "amneziawg")))
     var node by mutableStateOf(prefs.getString("node", null))
-    var dns by mutableStateOf(DnsOptions.normalize(prefs.getString("dns", "") ?: "") ?: "")
+    var dns by mutableStateOf(DnsOptions.saved(prefs.getString("dns", "") ?: ""))
     var autoConnect by mutableStateOf(prefs.getBoolean("auto", false))
     var robotOnHome by mutableStateOf(prefs.getBoolean("robotHome", true))
     var sounds by mutableStateOf(prefs.getBoolean("sound", true))
@@ -99,12 +99,12 @@ class AppState private constructor(context: Context) {
         private set
     fun changeMode(m: KMode) { mode = m; prefs.edit().putString("mode", m.key).apply() }
 
-    /** تب فعلی (برنامه هم می‌تواند تب را عوض کند، مثلاً لمس دوباره‌ی «ضد فیلتر» تب سرورها را باز می‌کند) */
+    /** تب فعلی (برنامه هم می‌تواند تب را عوض کند، مثلاً لمس کارت مصرف تب «اشتراک من» را باز می‌کند) */
     var tab by mutableStateOf(KTab.HOME)
 
     /** پنل‌های باز صفحه‌ی اول؛ تا وقتی یکی باز است، دکمه‌ی اصلی اتصال کاری نمی‌کند (گیج‌کننده نباشد) */
     var gameSheet by mutableStateOf(false)
-    /** پنل ضد فیلتر (نگه‌داشتن کاشی، یا لمس دوباره وقتی با همین حالت وصل است): سرورهای Xray، Amnezia و Hysteria2 */
+    /** پنل ضد فیلتر (لمس دوباره‌ی دکمه‌اش یا نگه‌داشتنش): سرورهای Xray، Amnezia و Hysteria2 */
     var filterSheet by mutableStateOf(false)
     /** پیام کوتاه شناور پایین صفحه (۱.۴۱): بعد از ۳ ثانیه خودش محو می‌شود و نقشه را نمی‌پوشاند */
     var toast by mutableStateOf<String?>(null)
@@ -149,18 +149,15 @@ class AppState private constructor(context: Context) {
         private set
     var gameNode by mutableStateOf(prefs.getString("gameNode", null))
         private set
-    /** کاربر حداقل یک بار پنل گیمینگ را تأیید کرده؟ (وگرنه دکمه‌ی اصلی اول پنل را باز می‌کند) */
-    var gameSet by mutableStateOf(prefs.getBoolean("gameSet", false))
-        private set
     fun setGame(auto: Boolean, p: String, n: String?) {
-        gameAuto = auto; gameProto = p; gameNode = n; gameSet = true
-        prefs.edit().putBoolean("gameAuto", auto).putString("gameProto", p).putString("gameNode", n).putBoolean("gameSet", true).apply()
+        gameAuto = auto; gameProto = p; gameNode = n
+        prefs.edit().putBoolean("gameAuto", auto).putString("gameProto", p).putString("gameNode", n).apply()
     }
 
     /** خروج از حساب: انتخاب‌های دستی، سرورهای همان حساب بودند */
     internal fun resetPicks() {
         setFilter(true, "", null)
-        gameAuto = true; gameProto = retiredProto(null); gameNode = null; gameSet = false
+        gameAuto = true; gameProto = retiredProto(null); gameNode = null
         prefs.edit().remove("gameAuto").remove("gameProto").remove("gameNode").remove("gameSet").apply()
     }
 
@@ -221,14 +218,21 @@ class AppState private constructor(context: Context) {
     val gameQ = mutableStateMapOf<String, Modes.GameQ>()
     internal val familyMeasured = HashMap<String, Long>()
 
+    /** زمان و شبکه‌ی آخرین پینگ هر کانفیگ («node/proto»): پینگ تازه پیش از اتصال دوباره گرفته نمی‌شود */
+    internal val measuredAt = HashMap<String, MeasuredAt>()
+
     /**
      * دکمه‌ی اصلی در طول ضد فیلتر خودکار آرام و ثابت «در حال اتصال» می‌ماند: شکست یک کاندیدا آن را لحظه‌ای «قطع» نشان
      * نمی‌دهد (فقط پایان کل کار، یا لغو کاربر)
      */
     @Volatile internal var holdConnecting = false
 
-    /** مهلت دست دادن هر کاندیدای خودکار (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه‌ی اتصال دستی برای این‌جا زیاد است) */
-    internal val AUTO_HANDSHAKE_MS = 6000L
+    /** پیام فنی آخرین اتصال ناموفق (حتی وقتی به کاربر نشان داده نشد) */
+    internal var lastWhy: String? = null
+
+    /** مهلت دست دادن یک اتصال دستی، و هر کاندیدای خودکار (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه برای آن زیاد است) */
+    internal val HANDSHAKE_MS = 12_000L
+    internal val AUTO_HANDSHAKE_MS = 6_000L
 
     /** true یعنی کاربر خودش وصل کرده و باید وصل بماند (برای بازاتصال خودکار) */
     internal var wantOn = false
@@ -245,9 +249,9 @@ class AppState private constructor(context: Context) {
     var guideDone: Boolean
         get() = prefs.getBoolean("guideDone", false)
         set(v) { prefs.edit().putBoolean("guideDone", v).apply() }
-    /** نکته‌ی اول هر تب (سرورها، تنظیمات) دیده شده؟ */
+    /** نکته‌ی اول یک تب (تنظیمات) دیده شده؟ */
     val tipsSeen = mutableStateMapOf<String, Boolean>().apply {
-        listOf("servers", "settings").forEach { put(it, prefs.getBoolean("tip_$it", false)) }
+        listOf("settings").forEach { put(it, prefs.getBoolean("tip_$it", false)) }
     }
     fun markTip(k: String) { tipsSeen[k] = true; prefs.edit().putBoolean("tip_$k", true).apply() }
     /** پیام‌های ربات که کاربر در همین اجرا بسته است */
@@ -300,6 +304,8 @@ class AppState private constructor(context: Context) {
                     }
                 }
                 else if (vstate == VState.OFF && up) {
+                    // a tunnel of the other mode is never shown (nor kept) as this one's
+                    if (!tunnelFits()) { userDisconnect(); continue }
                     vstate = VState.ON
                     wantOn = true
                     startNotif()
@@ -325,7 +331,7 @@ class AppState private constructor(context: Context) {
         prefs.edit().remove("dnsPick").remove("gameRoute").remove("notice_closed").remove("last_usage").remove("ovpn").apply()
         LastConfig.dropRetired(ctx)
         // نسخه‌های پیش از ۱.۵۴ کانفیگ هسته‌ها (با رمز کاربر) را تا خروج از حساب روی گوشی نگه می‌داشتند
-        if (!VpnEngine.isUp()) coreFiles(ctx.filesDir).filter { it.exists() }.forEach { if (!it.delete()) android.util.Log.w("Kanki", "${it.name} not removed") }
+        if (!VpnEngine.isUp()) dropCoreFiles()
         watchState()
         watchHealth()
         watchSync()
@@ -341,11 +347,8 @@ class AppState private constructor(context: Context) {
     var ping by mutableStateOf<Long?>(null)
     val infos = mutableStateMapOf<String, ConfigInfo>()
 
-    /** سروری که در تب سرورها باز است (بین تب‌ها حفظ می‌شود) */
-    var openNode by mutableStateOf<String?>(null)
     /** نتایج تست پینگ: کلید «node/protocol» ؛ مقدار -1 یعنی ناموفق */
     val pings = mutableStateMapOf<String, Long>()
-    val pinging = mutableStateMapOf<String, Boolean>()
 
     /** انیمیشن باز شدن قفل بعد از ورود */
     var unlocking by mutableStateOf(false)
@@ -368,8 +371,6 @@ class AppState private constructor(context: Context) {
     var exitIso by mutableStateOf<String?>(null)
 
     fun mtuFor(p: String): String = prefs.getString("mtu_$p", "") ?: ""
-    /** MTU که پنل در کانفیگ یک سرور گذاشته (از متن ذخیره‌شده‌ی خود کانفیگ؛ null اگر هنوز خوانده نشده) */
-    fun panelMtu(node: String, p: String): String? = infos["$node/$p"]?.mtu?.takeIf { it.toIntOrNull() != null }
     fun setMtu(p: String, v: String) { prefs.edit().putString("mtu_$p", v.trim()).apply() }
 
     val loggedIn get() = base != null && code != null
@@ -385,9 +386,8 @@ class AppState private constructor(context: Context) {
     /** بروزرسانی دستی و خودکار هم‌زمان اجرا نمی‌شوند (دو بار نوشتن هم‌زمان روی همان کانفیگ‌ها) */
     internal val syncLock = kotlinx.coroutines.sync.Mutex()
 
-    /** وضعیت «تست پینگ همه» در تب سرورها */
-    var pingAllUi by mutableStateOf(PingAllUi())
-        internal set
+    /** همین حالا همه‌ی کانفیگ‌ها پینگ گرفته می‌شوند ([pingAll]) */
+    @Volatile internal var pingingAll = false
 
     /** چند پینگ آخر از داخل تونل (برای نمودار کوچک صفحه‌ی اول) */
     val pingHist = androidx.compose.runtime.mutableStateListOf<Long>()
@@ -411,11 +411,8 @@ class AppState private constructor(context: Context) {
 /** اسم‌های فنی زیرساخت تانل که در اپ نشان داده نمی‌شوند */
 val TECH_NAME = Regex("(?i)fec|kcp|quic|faketcp|game|h2ws|\\bhq\\b|obfs|salamander|mux|dgram|awg")
 
-/** ترتیب پروتکل‌ها در تب سرورها، پنل گیمینگ و «تست پینگ همه»: Hysteria2، Amnezia، Xray، WireGuard */
+/** ترتیب پروتکل‌ها در پینگ همه: Hysteria2، Amnezia، Xray، WireGuard */
 val PROTO_ORDER = listOf("hysteria2", "amneziawg-direct", "amneziawg", "xray", "wireguard")
-
-/** همان ترتیب برای خانواده‌ها (AmneziaWG تانل و مستقیم یک خانواده‌اند) */
-val FAMILY_ORDER = listOf("hysteria2", "amnezia", "xray", "wireguard")
 
 /** پروتکل‌هایی که در گیمینگ پشت دروازه‌ی بازی‌ها می‌روند */
 val GAME_GATED = setOf("wireguard", "amneziawg", "amneziawg-direct")
@@ -448,12 +445,16 @@ fun directEndpoint(cfg: String, host: String): String {
 }
 
 /**
- * the cores' files in the app's folder that carry secrets: removed on sign-out. Since 1.54 only hev.yaml is ever written (and
- * removed once read); the others are what a version before it may have left.
+ * the cores' files in one of the app's folders that carry secrets. Since 1.54 only tun2socks' own ([HevConfig]) is ever written
+ * (and removed once read); the others are what a version before it may have left.
  */
 fun coreFiles(dir: java.io.File): List<java.io.File> =
-    CORE_FILES.map { java.io.File(dir, it) } +
+    CORE_FILES.map { java.io.File(dir, it) } + HevConfig.files(dir) +
         (dir.listFiles()?.filter { f -> f.name.startsWith("awg-") && (f.name.endsWith(".uapi") || f.name.endsWith(".sock")) }.orEmpty())
+
+/** all of them, in both folders: on sign-out, and at the start of the app (what a killed process left) */
+internal fun AppState.dropCoreFiles() =
+    (coreFiles(ctx.filesDir) + coreFiles(ctx.noBackupFilesDir)).forEach { HevConfig.remove(it) }
 
 private val CORE_FILES = listOf("hev.yaml", "xray.json", "hy2.yaml", "xray-direct.json")
 
@@ -465,6 +466,12 @@ internal const val CONFIG_FETCHES = 4
 
 /** پیام حالتی که پلن این اشتراک ندارد */
 const val MODE_OFF = "این حالت در پلن اشتراک شما نیست"
+
+/** لمس حالت دیگر وقتی VPN وصل است */
+const val MODE_LOCKED = "برای عوض کردن حالت، اول اتصال را قطع کنید"
+
+/** انتخاب در پنل‌ها وقتی قطع است */
+const val PICK_KEPT = "انتخاب شد؛ برای وصل شدن دکمه‌ی وسط را بزنید"
 
 /** بعد از باز شدن ربات برای تمدید */
 const val RENEW_HINT = "در ربات «تمدید اشتراک» را بزنید."

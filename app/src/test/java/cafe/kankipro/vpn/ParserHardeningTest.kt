@@ -112,10 +112,10 @@ class ParserHardeningTest {
     fun sign_out_finds_every_core_file_with_secrets() {
         val dir = kotlin.io.path.createTempDirectory("kanki").toFile()
         try {
-            for (n in listOf("hy2.yaml", "xray.json", "xray-direct.json", "hev.yaml", "awg-1.uapi", "awg-1.sock", "awg-notes.txt", "prefs.xml"))
+            for (n in listOf("hy2.yaml", "xray.json", "xray-direct.json", "hev.yaml", "hev-123.yaml", "awg-1.uapi", "awg-1.sock", "awg-notes.txt", "prefs.xml"))
                 java.io.File(dir, n).writeText("x")
             val names = coreFiles(dir).filter { it.exists() }.map { it.name }.toSet()
-            assertEquals(setOf("hy2.yaml", "xray.json", "xray-direct.json", "hev.yaml", "awg-1.uapi", "awg-1.sock"), names)
+            assertEquals(setOf("hy2.yaml", "xray.json", "xray-direct.json", "hev.yaml", "hev-123.yaml", "awg-1.uapi", "awg-1.sock"), names)
         } finally {
             dir.deleteRecursively()
         }

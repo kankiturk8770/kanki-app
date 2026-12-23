@@ -49,6 +49,10 @@
 - VLESS بی `encryption` و Trojan بی TLS/REALITY به آدرس عمومی (IP یا دامنه) را خود هسته رد می‌کند؛ برنامه «این کانفیگ رمزنگاری
   ندارد» می‌گوید. پنل چنین اینباندی را نفرستد یا رمزنگاری‌اش را روشن کند.
 - Hysteria2: `obfs=salamander` و `obfs=gecko` (همان salamander با بسته‌های ۵۱۲ تا ۱۲۰۰ بایت) همراه `obfs-password`؛ `mport` = پرش پورت.
+  از ۱.۵۵ (اختیاری): `hop-interval` (یا `mportHopInt`) فاصله‌ی پرش به ثانیه، یک عدد یا `کمینه-بیشینه`، حداقل ۵؛ `vcn` (یا
+  `verifyPeerCertByName`) نامی که گواهی سرور باید داشته باشد، کنار `pinSHA256`.
+- Xray از ۱.۵۵: `fragment=<packets>,<length>,<interval>` در `finalmask.tcp` همان خروجی می‌نشیند (نه خروجی `freedom` جدا)؛ اگر لینک `fm` هم
+  دارد، ماسک‌هایش می‌مانند و با ماسک‌های mKCP (`seed`، `headerType`) و fragment یکی می‌شوند.
 - `ss://`: ‏UDP فقط اگر خود اینباند UDP هم بپذیرد (`network: tcp,udp`)؛ UDP داخل TCP حذف شده است.
 - پنل ۴.۴.۰ هیچ مسیر `/api/app/*` ندارد؛ برنامه هم هیچ‌کدام را صدا نمی‌زند.
 

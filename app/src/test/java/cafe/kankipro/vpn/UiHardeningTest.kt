@@ -56,7 +56,16 @@ class UiHardeningTest {
     @Test
     fun custom_dns_is_ip_addresses_only() {
         assertEquals("1.1.1.1, 8.8.8.8", DnsOptions.normalize(" 1.1.1.1 ,8.8.8.8 "))
-        assertEquals("2606:4700::1111, 9.9.9.9", DnsOptions.normalize("2606:4700::1111,9.9.9.9"))
+        // the VPN card is IPv4 only: an IPv6 server would leave every name without an answer. A value from before 1.55 keeps its IPv4 part
+        for (six in listOf("2606:4700::1111", "2606:4700::1111,9.9.9.9", "::1", "::ffff:1.1.1.1")) {
+            assertNull(six, DnsOptions.normalize(six))
+            assertTrue(six, DnsOptions.looksIpv6(six))
+        }
+        assertFalse(DnsOptions.looksIpv6("1.1.1.1, dns.google"))
+        assertEquals("9.9.9.9", DnsOptions.saved("2606:4700::1111, 9.9.9.9"))
+        assertEquals("", DnsOptions.saved("2606:4700::1111"))
+        assertEquals("1.1.1.1", DnsOptions.saved("1.1.1.1"))
+        assertEquals("", DnsOptions.saved("dns.google"))
         assertEquals("", DnsOptions.normalize("   "))
         for (bad in listOf(
             "1.1.1.1\nPostUp = rm -rf /", "1.1.1.1\r", "1.1.1.1\u0000", "dns.google", "1.1.1", "1.1.1.256", "1.1.1.1,", ",1.1.1.1",
@@ -104,14 +113,17 @@ class UiHardeningTest {
         assertFalse(ui("Limited").active)
     }
 
+    /** the code is copied whole, marked sensitive (Android 13+ hides it in its own preview) and named by no message */
     @Test
-    fun the_servers_filter_starts_on_all_and_never_hides_the_list() {
-        assertEquals("", resolveFamily("", listOf("amnezia", "xray")))
-        assertEquals("xray", resolveFamily("xray", listOf("amnezia", "xray")))
-        // the chosen family is no longer in the subscription: all
-        assertEquals("", resolveFamily("hysteria2", listOf("amnezia")))
-        // the list is not loaded yet: the choice stays
-        assertEquals("xray", resolveFamily("xray", emptyList()))
+    fun the_subscription_code_goes_to_the_clipboard_only() {
+        val cm = app.getSystemService(android.content.ClipboardManager::class.java)
+        copyCode(app, "kanki-1-75693f2a9c1e")
+        assertEquals("kanki-1-75693f2a9c1e", cm.primaryClip!!.getItemAt(0).text.toString())
+        assertTrue(cm.primaryClipDescription!!.extras!!.getBoolean("android.content.extra.IS_SENSITIVE"))
+        assertEquals("کد اشتراک کپی شد", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        copyCode(app, " ")
+        assertEquals("nothing to copy: the clipboard stays", "kanki-1-75693f2a9c1e", cm.primaryClip!!.getItemAt(0).text.toString())
+        assertEquals("کدی برای کپی نیست", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
     /** the home row on every phone and window: both mode buttons beside Connect inside the width, the map and row inside the height */

@@ -4,7 +4,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -44,9 +43,10 @@ class XrayConfigTest {
         val p = out("hy2://k@de.example.com:443/?mport=5000-6000&pinSHA256=$pin").getJSONObject("streamSettings")
         assertEquals(pin, p.getJSONObject("tlsSettings").getString("pinnedPeerCertSha256"))
         assertEquals("de.example.com", p.getJSONObject("tlsSettings").getString("serverName"))
-        assertEquals("""[{"type":"udphop","settings":{"mode":"intervalRemote","remotePorts":"5000-6000"}}]""", p.getJSONObject("finalmask").getJSONArray("udp").toString())
+        assertEquals("""[{"type":"udphop","settings":{"mode":"intervallocal,intervalremote","remotePorts":"5000-6000"}}]""", p.getJSONObject("finalmask").getJSONArray("udp").toString())
         assertFalse(out("hy2://k@de.example.com/").getJSONObject("streamSettings").getJSONObject("finalmask").has("udp"))
-        assertNull(XrayCfg.fragment("hy2://k@de.example.com/?fragment=tlshello,1-2,3-4"))
+        // QUIC is never cut like a TCP stream
+        assertFalse("fragment" in out("hy2://k@de.example.com/?fragment=tlshello,1-2,3-4").toString())
         // gecko is the salamander mask with a packet size; as plain salamander such a server never answers
         val g = out("hy2://k@de.example.com:443/?insecure=1&pinSHA256=$pin&obfs=gecko&obfs-password=p").getJSONObject("streamSettings")
         assertEquals("""[{"type":"salamander","settings":{"password":"p","packetSize":"512-1200"}}]""", g.getJSONObject("finalmask").getJSONArray("udp").toString())
@@ -62,7 +62,7 @@ class XrayConfigTest {
         assertFalse(st("vless://$u?type=kcp&security=none&encryption=x").has("finalmask"))
         // the inbound's own disguise, as it is
         val mask = """{"udp":[{"type":"salamander","settings":{"password":"ma sk"}}]}"""
-        assertEquals(mask, st("vless://$u?type=kcp&headerType=dtls&fm=${enc(mask)}").getJSONObject("finalmask").toString())
+        assertEquals(mask, st("vless://$u?type=kcp&fm=${enc(mask)}").getJSONObject("finalmask").toString())
         assertEquals("LIST+/=", st("trojan://$u?security=tls&ech=${enc("LIST+/=")}").getJSONObject("tlsSettings").getString("echConfigList"))
         val x = st("vless://$u?type=xhttp&security=tls&mode=packet-up&path=%2Fp&extra=${enc("""{"xPaddingBytes":"50-90"}""")}").getJSONObject("xhttpSettings")
         assertEquals("packet-up" to "50-90", x.getString("mode") to x.getJSONObject("extra").getString("xPaddingBytes"))
@@ -78,6 +78,85 @@ class XrayConfigTest {
         assertEquals(mask, st(vmess("net" to "kcp", "type" to "none", "path" to "/", "fm" to mask)).getJSONObject("finalmask").toString())
         val e = st(vmess("net" to "xhttp", "type" to "none", "path" to "/p", "mode" to "stream-up", "extra" to """{"xPaddingBytes":"1-2"}""")).getJSONObject("xhttpSettings")
         assertEquals("stream-up" to "1-2", e.getString("mode") to e.getJSONObject("extra").getString("xPaddingBytes"))
+    }
+
+    /**
+     * mKCP's old seed and header are masks now and stand with the link's own (fm): the server has both, so either one left out means
+     * no answer. The list goes from the inside out, and a port-hopping mask must stay the last one.
+     */
+    @Test
+    fun old_kcp_disguise_joins_the_links_own_masks() {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        fun fm(q: String) = out("vless://11111111-2222-3333-4444-555555555555@de.example.com:443?type=kcp&$q").getJSONObject("streamSettings").getJSONObject("finalmask")
+        val own = """{"udp":[{"type":"salamander","settings":{"password":"x"}},{"type":"udphop","settings":{"mode":"intervalremote","remotePorts":"1-2"}}],"tcp":[{"type":"sudoku"}],"quicParams":{"keepAlivePeriod":7}}"""
+        val f = fm("headerType=dtls&seed=sEEd&fm=${enc(own)}")
+        assertEquals(
+            listOf("mkcp-legacy", "mkcp-legacy", "salamander", "udphop"),
+            f.getJSONArray("udp").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("type") } },
+        )
+        assertEquals("""{"value":"sEEd"}""", f.getJSONArray("udp").getJSONObject(0).getJSONObject("settings").toString())
+        assertEquals("""{"header":"dtls"}""", f.getJSONArray("udp").getJSONObject(1).getJSONObject("settings").toString())
+        assertEquals("the rest of fm stays" to 7, (if (f.getJSONArray("tcp").length() == 1) "the rest of fm stays" else "") to f.getJSONObject("quicParams").getInt("keepAlivePeriod"))
+        // a panel that already wrote them into fm: never twice (a second cipher or header and the server hears nothing)
+        val both = """{"udp":[{"type":"mkcp-legacy","settings":{"value":"sEEd"}},{"type":"mkcp-legacy","settings":{"header":"dtls"}}]}"""
+        assertEquals(both, fm("headerType=dtls&seed=sEEd&fm=${enc(both)}").toString())
+    }
+
+    /** fragment is a TCP mask of the proxy itself: the old way (a second outbound with dialerProxy) is on its way out of Xray */
+    @Test
+    fun fragment_is_a_mask_of_the_proxy_outbound() {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val u = "vless://11111111-2222-3333-4444-555555555555@de.example.com:443?security=tls"
+        val want = """{"type":"fragment","settings":{"packets":"tlshello","lengths":["100-200"],"delays":["10-20"]}}"""
+        for (l in listOf("$u&fragment=tlshello,100-200,10-20", "trojan://p@de.example.com:443?fragment=tlshello%2C100-200%2C10-20", "ss://${b64("aes-256-gcm:p")}@de.example.com:443?fragment=tlshello,100-200,10-20")) {
+            val c = cfg(l)
+            assertEquals(l, "[$want]", c.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("finalmask").getJSONArray("tcp").toString())
+            assertEquals("the proxy and the block, nothing in between", 2, c.getJSONArray("outbounds").length())
+            for (gone in listOf("dialerProxy", "freedom")) assertFalse(gone in c.toString())
+        }
+        // outside the link's own TCP masks, so it cuts what really goes out; one that is already there is not doubled
+        val own = """{"tcp":[{"type":"sudoku","settings":{"password":"x"}}]}"""
+        assertEquals(own.dropLast(2) + ",$want]}", out("$u&fragment=tlshello,100-200,10-20&fm=${enc(own)}").getJSONObject("streamSettings").getJSONObject("finalmask").toString())
+        val cut = """{"tcp":[{"type":"fragment","settings":{"packets":"1-3","length":"5"}}]}"""
+        assertEquals(cut, out("$u&fragment=tlshello,100-200,10-20&fm=${enc(cut)}").getJSONObject("streamSettings").getJSONObject("finalmask").toString())
+        assertFalse("mKCP is UDP", "fragment" in out("$u&type=kcp&fragment=tlshello,100-200,10-20").toString())
+        assertTrue(""""packets":"1-3"""" in out("$u&fragment=1-3,5,0").toString())
+        // what the core refuses (and the whole config with it), or nonsense: the connection goes on without it
+        for (bad in listOf("tlshello,0-5,1", "0-3,5,1", "tlshello,9-5,1", "tlshello,5", "a,b,c", "tlshello,5,1,1", "tlshello,123456,1", ""))
+            assertFalse(bad, "finalmask" in out("$u&fragment=$bad").toString())
+        assertFalse("fragment" in out("vmess://" + b64("""{"add":"de.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","net":"tcp"}""")).toString())
+    }
+
+    /** port hopping: how often (the core refuses less than 5 s), and the name the certificate must carry */
+    @Test
+    fun hysteria2_hop_interval_and_certificate_name() {
+        fun hop(q: String) = out("hy2://k@de.example.com:443/?mport=5000-6000&$q").getJSONObject("streamSettings").getJSONObject("finalmask").getJSONArray("udp").getJSONObject(0).getJSONObject("settings")
+        for ((q, want) in mapOf("hop-interval=30" to "30", "hop-interval=30s" to "30", "mportHopInt=20-40" to "20-40", "hop-interval=1" to "5", "hop-interval=2-40" to "5-40")) {
+            assertEquals(q, want, hop(q).getString("interval"))
+            assertEquals("intervallocal,intervalremote", hop(q).getString("mode"))
+        }
+        for (q in listOf("", "hop-interval=", "hop-interval=soon", "hop-interval=40-20", "hop-interval=1-2-3")) assertFalse(q, hop(q).has("interval"))
+        // no extra ports: nothing to hop between
+        assertFalse(out("hy2://k@de.example.com:443/?hop-interval=30").getJSONObject("streamSettings").getJSONObject("finalmask").has("udp"))
+        for (k in listOf("vcn", "verifyPeerCertByName")) {
+            val t = out("hy2://k@de.example.com:443/?sni=front.example&$k=real.example").getJSONObject("streamSettings").getJSONObject("tlsSettings")
+            assertEquals("front.example" to "real.example", t.getString("serverName") to t.getString("verifyPeerCertByName"))
+        }
+        assertFalse(out("hy2://k@de.example.com:443/").getJSONObject("streamSettings").getJSONObject("tlsSettings").has("verifyPeerCertByName"))
+    }
+
+    /** the core's log is read for the reason of a failure; the sites the user opens are neither written by it nor kept by the app */
+    @Test
+    fun the_log_tells_failures_and_never_the_users_sites() {
+        val log = cfg("trojan://p@de.example.com:443").getJSONObject("log")
+        assertEquals("none", log.getString("access"))
+        val cert = "2026/12/23 10:00:00.1 [Info] [77] app/proxyman/outbound: failed to process outbound traffic > proxy/trojan: failed to find an available destination > tls: failed to verify certificate: x509: certificate has expired or is not yet valid"
+        assertTrue(XrayCfg.notable(cert))
+        assertEquals(CERT_FAILED, connectError(cert))
+        assertTrue(XrayCfg.notable("2026/12/23 10:00:00 [Warning] core: Xray 26.12.22 started"))
+        assertTrue(XrayCfg.notable("Failed to start: main: failed to load config files"))
+        assertFalse(XrayCfg.notable("2026/12/23 10:00:00 [Info] [77] proxy/socks: TCP Connect request to tcp:private.example:443"))
+        assertFalse(XrayCfg.notable("2026/12/23 10:00:00 [Info] [77] proxy/trojan: tunneling request to tcp:private.example:443 via de.example.com:443"))
     }
 
     /** SIP002 (plain or base64 user part) and the old link with everything in one base64 give the same server */

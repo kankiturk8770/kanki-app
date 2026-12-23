@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -145,7 +146,10 @@ fun WorldMap(
     countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso: String?, connected: Boolean, modifier: Modifier = Modifier,
     /** رنگ سرور انتخابی و خط پیش‌نمایش پیش از اتصال */
     accent: Color = K.Gold,
+    /** نوار بالای نقشه که زیر یک هشدار است: پرچم‌ها، برچسب و «شما» همه زیر آن قاب می‌شوند */
+    topInset: Dp = 0.dp,
 ) {
+    val font = if (LangState.en) Poppins else Vazir
     val tm = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
     val sel = pins.firstOrNull { it.selected }
     val zoom by animateFloatAsState(if (connected) 1f else 0f, tween(1100, easing = FastOutSlowInEasing), label = "z")
@@ -161,7 +165,8 @@ fun WorldMap(
         if (w < 2f || h < 2f) return@drawBehind
         val aspect = (w / h).toDouble()
         // حاشیه‌ی امن: دست‌کم ۲۸٪ / ۱۸٪، و روی کارت کوتاه به اندازه‌ی واقعی میله، پرچم و برچسب (dp)، تا هیچ‌کدام بریده نشود
-        val topF = maxOf(SAFE_TOP, ((POLE_ON + BADGE_ON + 34f).dp.toPx() / h).toDouble()).coerceAtMost(.6)
+        val cover = topInset.toPx().coerceIn(0f, h * .5f)
+        val topF = maxOf(SAFE_TOP, (((POLE_ON + BADGE_ON + 34f).dp.toPx() + cover) / h).toDouble()).coerceAtMost(if (cover > 0f) .78 else .6)
         val sideF = maxOf(SAFE_SIDE, (52.dp.toPx() / w).toDouble()).coerceAtMost(.4)
         val bottomF = maxOf(SAFE_BOTTOM, (24.dp.toPx() / h).toDouble()).coerceAtMost(.9 - topF)
         // قطع: نمای کلی دور شما و سرورها؛ وصل: زوم متعادل روی شما و سرور وصل‌شده
@@ -178,7 +183,7 @@ fun WorldMap(
         val bv = if (still) v else far
         val bsx = (w / (bv.lon1 - bv.lon0)).toFloat()
         val bsy = (h / (bv.lat0 - bv.lat1)).toFloat()
-        val key = listOf(size, if (still) zoom else -1f, pins, user, userIso, connected, accent, countries?.size, ThemeState.current.id)
+        val key = listOf(size, if (still) zoom else -1f, cover, pins, user, userIso, connected, accent, countries?.size, ThemeState.current.id)
         val old = cache.bmp
         val redraw = cache.key != key || old == null || old.width != w.toInt() || old.height != h.toInt()
         val bmp = old?.takeIf { !redraw } ?: ImageBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
@@ -305,7 +310,7 @@ fun WorldMap(
             if (p.selected && sel != null) continue
             val g = proj(p.geo)
             val top = g.y - poleOff - rOff * 2
-            if (g.x - rOff < inset || g.x + rOff > w - inset || top < inset || g.y + 3.dp.toPx() > h - inset) continue
+            if (g.x - rOff < inset || g.x + rOff > w - inset || top < cover + inset || g.y + 3.dp.toPx() > h - inset) continue
             val badge = Rect(Offset(g.x, g.y - poleOff - rOff), rOff * 1.15f)
             val crowded = taken.any { it.overlaps(badge) }
             if (crowded) {
@@ -321,11 +326,11 @@ fun WorldMap(
             // برچسب شیشه‌ای فقط برای سرور فعال، بالای پرچم و همیشه داخل قاب
             val name = countryName(sel.iso) ?: sel.iso
             if (name != null) {
-                val lay = tm.measure(name, androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text))
+                val lay = tm.measure(name, androidx.compose.ui.text.TextStyle(fontFamily = font, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text))
                 val pw = lay.size.width + 14.dp.toPx()
                 val ph = lay.size.height + 5.dp.toPx()
                 val cx = serverPt.x.coerceIn(pw / 2 + inset, w - pw / 2 - inset)
-                val top = (serverPt.y - poleOn - rOn * 2 - 5.dp.toPx() - ph).coerceAtLeast(inset)
+                val top = (serverPt.y - poleOn - rOn * 2 - 5.dp.toPx() - ph).coerceAtLeast(cover + inset)
                 val rr = androidx.compose.ui.geometry.CornerRadius(ph / 2)
                 drawRoundRect(Color.Black.copy(alpha = .62f), Offset(cx - pw / 2, top), Size(pw, ph), rr)
                 drawRoundRect(selColor.copy(alpha = .55f), Offset(cx - pw / 2, top), Size(pw, ph), rr, style = Stroke(.8.dp.toPx()))
@@ -341,7 +346,7 @@ fun WorldMap(
                 drawCircle(youColor.copy(alpha = (1 - ph) * .6f), ring * (1f + ph * 2.2f), o, style = Stroke(1.dp.toPx()))
             }
             neonDot(youColor, o, 2.6.dp.toPx())
-            val layout = tm.measure(tr("شما"), androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.dp.toSp(), color = K.Sub))
+            val layout = tm.measure(tr("شما"), androidx.compose.ui.text.TextStyle(fontFamily = font, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.dp.toSp(), color = K.Sub))
             val lx = (o.x - layout.size.width / 2f).coerceIn(inset, w - layout.size.width - inset)
             val ly = (o.y + 7.dp.toPx()).coerceAtMost(h - layout.size.height - inset)
             drawText(layout, topLeft = Offset(lx, ly))

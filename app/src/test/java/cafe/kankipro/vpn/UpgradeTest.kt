@@ -135,12 +135,29 @@ class UpgradeTest {
         assertTrue(AutoStages.scan(listOf("a")) { -1L }.isEmpty())
     }
 
+    /** 1.55: the scan signs in nowhere; the real connections that follow are one by one, a few per protocol, best first */
+    @Test
+    fun the_real_tries_are_few_and_start_with_the_best_measured() {
+        val items = listOf("far", "near", "mute", "blind1", "blind2")
+        val blind = { s: String -> s.startsWith("blind") }
+        assertEquals(listOf("near", "blind1"), AutoStages.plan(items, listOf("near" to 60L, "far" to 900L), blind))
+        assertEquals("two good answers fill the stage", listOf("near", "far"), AutoStages.plan(items, listOf("near" to 60L, "far" to 200L), blind))
+        assertEquals("a server that had to answer and did not is never tried", listOf("blind1", "blind2"), AutoStages.plan(items, emptyList(), blind))
+        assertTrue(AutoStages.plan(listOf("mute"), emptyList(), blind).isEmpty())
+        // gaming: measured steadiness, then ping, then the unknown in the list's own order, and the ones silent just now last
+        val q = mapOf("steady" to 70.0, "shaky" to 210.0)
+        assertEquals(
+            listOf("steady", "shaky", "p40", "p90", "unknown", "dead"),
+            AutoStages.rankGames(listOf("dead", "p90", "unknown", "shaky", "p40", "steady"), mapOf("p90" to 90L, "p40" to 40L), { q[it] }, { it == "dead" }),
+        )
+    }
+
     @Test
     fun english_dates_and_times_have_no_persian() {
         LangState.lang = "en"
         val at = java.time.ZonedDateTime.of(2026, 11, 30, 14, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals("30 Nov 2026 · 14:05", PanelTime.dateShown(at))
-        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("تمدید و خرید") + tr("دریافت تست رایگان در ربات")))
+        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("اشتراک من") + tr("تمدید و خرید") + tr("دریافت تست رایگان در ربات")))
         LangState.lang = "fa"
         // شمسی با رقم لاتین و بی ویرگول فارسی (دیگر «18:31 ,1405 ۹ دی» در متن راست‌به‌چپ نمی‌شود)
         assertEquals("1405/09/09 · 14:05", PanelTime.dateShown(at))

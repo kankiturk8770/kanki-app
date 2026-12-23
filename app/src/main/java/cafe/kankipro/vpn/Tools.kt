@@ -1,6 +1,5 @@
 package cafe.kankipro.vpn
 
-import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -46,47 +45,59 @@ object RealPing {
     private const val URL_204 = "http://www.gstatic.com/generate_204"
     private const val URL_CF = "http://cp.cloudflare.com/generate_204"
 
+    /** یک مهلت برای کل یک سنجش (نام، وصل شدن، جواب): هیچ مرحله‌ای بیشتر از باقی‌مانده‌ی همان وقت نمی‌گیرد */
+    private class Deadline(timeoutMs: Int) {
+        private val end = System.nanoTime() + timeoutMs * 1_000_000L
+        fun leftOrNull(): Int? = ((end - System.nanoTime()) / 1_000_000L).toInt().takeIf { it > 0 }
+        fun left(): Int = leftOrNull() ?: throw java.net.SocketTimeoutException("deadline")
+    }
+
+    private fun port(u: URL) = if (u.port > 0) u.port else 80
+
+    private fun head(u: URL, keep: Boolean) =
+        "HEAD ${u.path.ifEmpty { "/" }} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: ${if (keep) "keep-alive" else "close"}\r\n\r\n".toByteArray()
+
     /** برای نظارت بر سلامت تونل: اگر یکی از دو آدرس جواب داد، تونل زنده است */
     fun alive(): Boolean = once(URL_204) != null || once(URL_CF) != null
 
     /** یک درخواست کوتاه برای بررسی اتصال تازه: دو آدرس به نوبت، هر کدام با مهلت کوتاه */
-    fun quick(attempt: Int): Long? = once(if (attempt % 2 == 0) URL_204 else URL_CF, 3000)
+    fun quick(attempt: Int, timeoutMs: Int = QUICK_MS): Long? = once(if (attempt % 2 == 0) URL_204 else URL_CF, timeoutMs)
+
+    /** مهلت یک بررسی کوتاه (نام داخل تونل هم جزو همین است) */
+    const val QUICK_MS = 4000
 
     /**
-     * یک پینگ از داخل تونل. زمان DNS حساب نمی‌شود (قبلاً حساب می‌شد و DNS کند داخل تونل پینگ را ۶۰۰۰ تا ۸۰۰۰ نشان می‌داد):
-     * آدرس جدا گرفته می‌شود، بعد فقط رفت‌وبرگشت. وصل شدن TCP خودش یک رفت‌وبرگشت است (WireGuard، AmneziaWG)؛
+     * یک پینگ از داخل تونل، در کل حداکثر [timeoutMs] (نام هم: [Lookup]). زمان DNS در عدد پینگ حساب نمی‌شود (قبلاً حساب می‌شد و
+     * DNS کند داخل تونل پینگ را ۶۰۰۰ تا ۸۰۰۰ نشان می‌داد). وصل شدن TCP خودش یک رفت‌وبرگشت است (WireGuard، AmneziaWG)؛
      * وقتی خود گوشی جوابش را می‌دهد (tun2socks: Hysteria2، Xray، زیر ۳ میلی‌ثانیه) زمان جواب HTTP حساب می‌شود.
      */
     fun once(url: String = URL_204, timeoutMs: Int = 5000): Long? = runCatching {
         val u = URL(url)
-        val ip = java.net.InetAddress.getByName(u.host)
-        java.net.Socket().use { s ->
-            s.soTimeout = timeoutMs
+        val end = Deadline(timeoutMs)
+        val ip = Lookup.one(u.host, end.left().toLong()) ?: return@runCatching null
+        Socket().use { s ->
             val t0 = System.nanoTime()
-            s.connect(java.net.InetSocketAddress(ip, if (u.port > 0) u.port else 80), timeoutMs)
+            s.connect(InetSocketAddress(ip, port(u)), end.left())
             val connectMs = (System.nanoTime() - t0) / 1_000_000
             val t1 = System.nanoTime()
-            s.getOutputStream().apply {
-                write("HEAD ${u.path.ifEmpty { "/" }} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: close\r\n\r\n".toByteArray())
-                flush()
-            }
-            val line = s.getInputStream().bufferedReader().readLine() ?: return@runCatching null
+            s.getOutputStream().apply { write(head(u, keep = false)); flush() }
+            if (!answered(s, end)) return@runCatching null
             val replyMs = (System.nanoTime() - t1) / 1_000_000
-            if (!line.startsWith("HTTP/") || (" 204" !in line && " 200" !in line)) return@runCatching null
             (if (connectMs >= 3) connectMs else replyMs).coerceAtLeast(1)
         }
     }.getOrNull()
 
     /**
      * پینگ لایه‌ی ۳ (WireGuard، AmneziaWG): بسته‌ی وصل شدن TCP واقعاً تا سرور می‌رود و برمی‌گردد،
-     * پس زمان وصل شدن خودش یک رفت‌وبرگشت است. DNS جدا و بیرون از زمان.
+     * پس زمان وصل شدن خودش یک رفت‌وبرگشت است. DNS جدا و بیرون از زمان، ولی در همان مهلت.
      */
     fun l3(url: String = URL_204, timeoutMs: Int = 5000): Long? = runCatching {
         val u = URL(url)
-        val ip = java.net.InetAddress.getByName(u.host)
-        java.net.Socket().use { s ->
+        val end = Deadline(timeoutMs)
+        val ip = Lookup.one(u.host, end.left().toLong()) ?: return@runCatching null
+        Socket().use { s ->
             val t0 = System.nanoTime()
-            s.connect(java.net.InetSocketAddress(ip, if (u.port > 0) u.port else 80), timeoutMs)
+            s.connect(InetSocketAddress(ip, port(u)), end.left())
             ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1)
         }
     }.getOrNull()
@@ -95,44 +106,68 @@ object RealPing {
      * پینگ وقتی خود گوشی اتصال TCP را جواب می‌دهد (Xray و Hysteria2 با tun2socks): زمان وصل شدن چند میلی‌ثانیه‌ی
      * محلی است (همان «۳ms» غلط) و اولین جواب HTTP چند رفت‌وبرگشت دارد (باز کردن راه تا سرور + وصل شدن سرور به
      * مقصد؛ همان «۴۰۰ms» غلط). پس روی یک اتصال زنده دو درخواست پشت‌سرهم: دومی فقط یک رفت‌وبرگشت است.
+     * اتصال مستقیم از پراکسی محلی هسته ([via]) باز می‌شود و نام مقصد همان‌طور به آن داده می‌شود (SOCKS5، نوع ۳): سرور خودش آن را
+     * پیدا می‌کند و گوشی هیچ DNSی نمی‌پرسد که مهلت نداشته باشد. null: پراکسی‌ای در کار نیست یا جوابی نیامد.
      */
-    fun proxied(url: String = URL_204, timeoutMs: Int = 5000): Long? = runCatching {
+    fun proxied(url: String = URL_204, timeoutMs: Int = 5000, via: LocalSocks? = HyEngine.socks): Long? = runCatching {
+        if (via == null) return@runCatching null
         val u = URL(url)
-        val ip = java.net.InetAddress.getByName(u.host)
         // one deadline for the whole exchange: a server that trickles one byte at a time never holds it past timeoutMs
-        val end = System.nanoTime() + timeoutMs * 1_000_000L
-        fun left(): Int = ((end - System.nanoTime()) / 1_000_000L).toInt()
-        java.net.Socket().use { s ->
-            s.soTimeout = timeoutMs
+        val end = Deadline(timeoutMs)
+        Socket().use { s ->
             s.tcpNoDelay = true
-            s.connect(java.net.InetSocketAddress(ip, if (u.port > 0) u.port else 80), left().coerceAtLeast(1))
+            s.connect(InetSocketAddress(via.auth.host, via.port), end.left())
+            socksConnect(s, via.auth, u.host, port(u), end)
             val out = s.getOutputStream()
-            val inp = s.getInputStream()
-            val req = "HEAD ${u.path.ifEmpty { "/" }} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: keep-alive\r\n\r\n".toByteArray()
-            /** سرآیندهای یک جواب را تا خط خالی می‌خواند؛ false اگر جواب سالم نبود */
-            fun answer(): Boolean {
-                val sb = StringBuilder()
-                while (true) {
-                    val l = left()
-                    if (l <= 0) return false
-                    s.soTimeout = l
-                    val c = inp.read()
-                    if (c < 0) return false
-                    sb.append(c.toChar())
-                    if (sb.endsWith("\r\n\r\n")) break
-                    if (sb.length > 8192) return false
-                }
-                val first = sb.lineSequence().firstOrNull().orEmpty()
-                return first.startsWith("HTTP/") && (" 204" in first || " 200" in first)
-            }
+            val req = head(u, keep = true)
             out.write(req); out.flush()
-            if (!answer()) return@runCatching null
+            if (!answered(s, end)) return@runCatching null
             val t0 = System.nanoTime()
             out.write(req); out.flush()
-            if (!answer()) return@runCatching null
+            if (!answered(s, end)) return@runCatching null
             ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1)
         }
     }.getOrNull()
 
-}
+    /** سرآیندهای یک جواب HTTP را تا خط خالی می‌خواند؛ false اگر جواب سالم نبود */
+    private fun answered(s: Socket, end: Deadline): Boolean {
+        val inp = s.getInputStream()
+        val sb = StringBuilder()
+        while (!sb.endsWith("\r\n\r\n")) {
+            if (sb.length > 8192) return false
+            s.soTimeout = end.leftOrNull() ?: return false
+            val c = inp.read()
+            if (c < 0) return false
+            sb.append(c.toChar())
+        }
+        val first = sb.lineSequence().firstOrNull().orEmpty()
+        return first.startsWith("HTTP/") && (" 204" in first || " 200" in first)
+    }
 
+    /** SOCKS5 CONNECT (RFC 1928) با نام و رمز (RFC 1929) و خود نام مقصد؛ هر جوابی جز «باشد» خطاست */
+    private fun socksConnect(s: Socket, auth: SocksAuth, host: String, port: Int, end: Deadline) {
+        val inp = s.getInputStream()
+        val out = s.getOutputStream()
+        fun take(n: Int): ByteArray {
+            val b = ByteArray(n)
+            var at = 0
+            while (at < n) {
+                s.soTimeout = end.left()
+                val r = inp.read(b, at, n - at)
+                if (r < 0) throw java.io.EOFException("socks")
+                at += r
+            }
+            return b
+        }
+        fun need(ok: Boolean, what: String) { if (!ok) throw java.io.IOException("socks: $what") }
+        val (user, pass, name) = listOf(auth.user, auth.pass, host).map { it.toByteArray(Charsets.US_ASCII).also { b -> need(b.size in 1..255, "length") } }
+        out.write(byteArrayOf(5, 1, 2)); out.flush()
+        need(take(2).contentEquals(byteArrayOf(5, 2)), "method")
+        out.write(byteArrayOf(1, user.size.toByte()) + user + byteArrayOf(pass.size.toByte()) + pass); out.flush()
+        need(take(2)[1] == 0.toByte(), "password")
+        out.write(byteArrayOf(5, 1, 0, 3, name.size.toByte()) + name + byteArrayOf((port shr 8).toByte(), port.toByte())); out.flush()
+        val r = take(4)
+        need(r[0] == 5.toByte() && r[1] == 0.toByte(), "refused")
+        take(when (r[3].toInt()) { 1 -> 4; 4 -> 16; 3 -> take(1)[0].toInt() and 0xff; else -> throw java.io.IOException("socks: address") } + 2)
+    }
+}

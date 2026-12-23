@@ -215,7 +215,7 @@ fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase
                 VState.ON -> ui.mode.title to elapsed(ui.elapsedSec)
                 VState.CONNECTING -> "در حال اتصال" to "لمس برای لغو"
                 VState.DISCONNECTING -> "در حال قطع" to "لحظه‌ای صبر کنید"
-                VState.OFF -> "اتصال" to ui.mode.title
+                VState.OFF -> (if (LangState.en) "Connect" else "اتصال") to ui.mode.title
             }
             val lit = on || connecting
             val tc = if (lit) ac else K.Text

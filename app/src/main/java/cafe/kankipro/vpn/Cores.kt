@@ -1,11 +1,9 @@
 package cafe.kankipro.vpn
 
 import java.io.File
-import java.util.concurrent.ExecutionException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -31,18 +29,24 @@ internal class RestartBudget(private val max: Int = 3, private val calmMs: Long 
 
 /**
  * خاموش کردن قطعی هسته‌ها (libxray.so و libawg.so، پروسه‌های فرزند همین برنامه): اول خواهش (SIGTERM)، تا [GRACE_MS] صبر، بعد
- * کشتن اجباری و باز صبر. صبر روی یک رشته‌ی جداست، چون قطع از onDestroy و onRevoke روی رشته‌ی اصلی می‌رسد؛ هسته‌ی بعدی پیش از
- * شروع با [awaitGone] منتظر رفتن قبلی می‌ماند، پس هیچ‌وقت دو هسته یک پورت یا یک کارت VPN را نگه نمی‌دارند.
+ * کشتن اجباری و باز صبر. صبر روی یک رشته‌ی جداست، چون قطع از onDestroy و onRevoke روی رشته‌ی اصلی می‌رسد. هر هسته‌ای که خاموش شد
+ * تا رفتن کامل در [leaving] می‌ماند و هسته‌ی بعدی تا آن وقت شروع نمی‌شود ([awaitGone])، پس هیچ‌وقت دو هسته یک پورت، یک سوکت یا
+ * یک کارت VPN را نگه نمی‌دارند.
  */
 internal object Cores {
     const val GRACE_MS = 600L
-    private val reaper = Executors.newSingleThreadExecutor { r -> Thread(r, "kanki-reaper").apply { isDaemon = true } }
-    @Volatile private var leaving: Future<*>? = null
+    /** کشتن اجباری تا این تعداد بار تکرار می‌شود، هر بار با [GRACE_MS] صبر */
+    private const val KILL_ROUNDS = 3
+    private val reaper = Executors.newCachedThreadPool { r -> Thread(r, "kanki-reaper").apply { isDaemon = true } }
+    /** the cores told to stop and not yet seen dead: the processes themselves, so nothing is lost with a waiting thread */
+    private val leaving: MutableSet<Process> = ConcurrentHashMap.newKeySet()
     private val swept = AtomicBoolean(false)
 
     /** بی‌انتظار (برای هر رشته‌ای) */
     fun stop(p: Process) {
-        leaving = reaper.submit { end(p) }
+        if (!p.isAlive) return
+        leaving.add(p)
+        reaper.execute { if (end(p)) leaving.remove(p) }
     }
 
     /** تا رفتن کامل پروسه صبر می‌کند (حداکثر دو برابر [GRACE_MS])؛ false یعنی با کشتن اجباری هم نرفت */
@@ -55,16 +59,24 @@ internal object Cores {
         false
     }
 
-    /** پیش از اجرای هسته‌ی تازه: همه‌ی هسته‌های قبلی رفته‌اند */
+    /**
+     * پیش از اجرای هسته‌ی تازه (و بعد از هر قطع کامل): همه‌ی هسته‌های قبلی رفته‌اند. هر کدام [GRACE_MS] برای رفتن وقت دارد، بعد همین‌جا
+     * کشته می‌شود. هسته‌ای که با آن هم نرود هرگز نادیده گرفته نمی‌شود: خطا، و هسته‌ی تازه شروع نمی‌شود.
+     */
     fun awaitGone() {
-        val f = leaving ?: return
-        try {
-            f.get(GRACE_MS * 3, TimeUnit.MILLISECONDS)
-        } catch (e: TimeoutException) {
-            android.util.Log.w("KankiVPN", "the previous core is still running")
-        } catch (e: ExecutionException) {
-            android.util.Log.w("KankiVPN", "core stop: ${e.cause?.javaClass?.simpleName}")
+        for (p in leaving.toList()) {
+            if (!gone(p)) {
+                android.util.Log.w("KankiVPN", "the previous core did not end")
+                throw IllegalStateException("the previous core is still running")
+            }
+            leaving.remove(p)
         }
+    }
+
+    private fun gone(p: Process): Boolean {
+        if (p.waitFor(GRACE_MS, TimeUnit.MILLISECONDS)) return true
+        repeat(KILL_ROUNDS) { if (p.destroyForcibly().waitFor(GRACE_MS, TimeUnit.MILLISECONDS)) return true }
+        return false
     }
 
     /**

@@ -112,7 +112,7 @@ fun movedXray(old: Map<String, XrayLink>, now: Map<String, XrayLink>, id: String
 fun AppState.shownPick(): Pair<String?, String> {
     val last = node to proto
     if (vstate != VState.OFF) return last
-    if (mode == KMode.GAME && gameSet && !gameAuto) return gameNode to gameProto
+    if (mode == KMode.GAME && !gameAuto) return gameNode to gameProto
     if (mode == KMode.FILTER && !filterAuto) return if (filterProto.startsWith("xray-")) filterProto to "xray" else filterNode to filterProto.ifBlank { "amneziawg" }
     val pool = if (mode == KMode.GAME) gameConfigs(Modes.familyOf(gameProto) ?: "amnezia") else filterPool()
     if (pool.any { it == last }) return last

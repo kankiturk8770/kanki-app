@@ -152,14 +152,88 @@ class PickFlowTest {
     }
 
     @Test
-    fun a_server_tapped_while_connecting_says_why_nothing_happens() {
-        val a = account()
-        s.account = a
-        s.vstate = VState.CONNECTING
-        s.pickFromServers("de", "hysteria2")
-        assertNotNull(s.toast)
-        assertTrue("the pick did not change", s.filterAuto)
-        assertEquals(VState.CONNECTING, s.vstate)
+    fun a_server_tapped_while_connecting_changes_nothing() {
+        s.account = account()
+        for (v in listOf(VState.CONNECTING, VState.DISCONNECTING)) {
+            s.vstate = v
+            s.pickServer("de", "hysteria2")
+            s.connectTo("de", "hysteria2")
+            assertTrue("the pick did not change", s.filterAuto)
+            assertEquals(v, s.vstate)
+        }
+    }
+
+    /** the two mode buttons only choose: nothing but the main button starts a connection */
+    @Test
+    fun a_mode_button_selects_then_opens_its_sheet_and_never_connects() {
+        s.account = account(link("Germany · VLESS", "de.example.com", "direct", "de:1"))
+        val idle = { what: String ->
+            shadowOf(Looper.getMainLooper()).idleFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(what, VState.OFF, s.vstate)
+            assertNull(what, s.connectJob)
+            assertNull(what, shadowOf(app).nextStartedService)
+        }
+        assertEquals("the app's own mode", KMode.FILTER, s.mode)
+        s.tapMode(KMode.GAME)
+        assertEquals(KMode.GAME, s.mode)
+        assertFalse("the first tap only selects", s.gameSheet || s.filterSheet)
+        idle("the other mode")
+        s.tapMode(KMode.GAME)
+        assertTrue("the second tap opens its own sheet", s.gameSheet && !s.filterSheet)
+        idle("the same mode")
+        s.gameSheet = false
+        s.tapMode(KMode.FILTER)
+        s.tapMode(KMode.FILTER)
+        assertEquals(KMode.FILTER, s.mode)
+        assertTrue(s.filterSheet && !s.gameSheet)
+        idle("back to anti-filter")
+        // a long press goes straight to the sheet of either one
+        s.filterSheet = false
+        s.holdMode(KMode.GAME)
+        assertTrue(s.mode == KMode.GAME && s.gameSheet)
+        idle("a long press")
+        // choosing a server while off is only a choice
+        s.gameSheet = false
+        s.setGame(false, "wireguard", "de@tunnel")
+        s.pickChanged()
+        assertEquals(PICK_KEPT, s.toast)
+        idle("a pick")
+    }
+
+    /** the tunnel of one mode never runs under the other one's name (gaming goes through the games' gate, anti-filter does not) */
+    @Test
+    fun the_mode_is_fixed_while_a_tunnel_is_up_or_moving() {
+        s.account = account()
+        for (v in listOf(VState.CONNECTING, VState.DISCONNECTING)) for (from in KMode.entries) {
+            s.changeMode(from)
+            s.vstate = v
+            for (m in KMode.entries) { s.tapMode(m); s.holdMode(m) }
+            assertEquals("$v", from, s.mode)
+            assertFalse("$v", s.gameSheet || s.filterSheet)
+        }
+        s.changeMode(KMode.FILTER)
+        s.vstate = VState.ON
+        s.toast = null
+        s.tapMode(KMode.GAME)
+        assertEquals(KMode.FILTER, s.mode)
+        assertEquals(MODE_LOCKED, s.toast)
+        s.tapMode(KMode.FILTER)
+        assertTrue("its own settings stay reachable", s.filterSheet)
+    }
+
+    /** the panel lets one device in: a ping that shakes hands with the user's key never runs beside a connection being made */
+    @Test
+    fun no_keyed_ping_beside_a_connection_attempt() {
+        s.account = account()
+        s.keepPing("de/wireguard", 40L)
+        val at = s.measuredAt["de/wireguard"]
+        for (v in listOf(VState.CONNECTING, VState.DISCONNECTING)) {
+            s.vstate = v
+            onMain { assertEquals(40L, s.probe("de", "wireguard")) }
+            assertTrue("the last ping stays, nothing new was measured", at === s.measuredAt["de/wireguard"])
+            onMain { s.gameScores(listOf("de" to "wireguard")) }
+            assertNull(s.gameSeries["de/wireguard"])
+        }
     }
 
     @Test
@@ -177,7 +251,6 @@ class PickFlowTest {
         assertTrue(s.filterAuto)
         assertEquals("", s.filterProto)
         assertTrue(s.gameAuto)
-        assertFalse(s.gameSet)
         assertNull(s.gameNode)
         assertTrue(s.gameSeries.isEmpty() && s.gameQ.isEmpty() && s.familyMeasured.isEmpty())
         val left = prefs.all.keys.filter { it.startsWith("ngeo_") || it.startsWith("cfg_") || it.startsWith("game") && it != "gameApps" && it != "gamesSeen" }
@@ -189,7 +262,7 @@ class PickFlowTest {
         val starts = { generateSequence { shadowOf(app).nextStartedService }.count { it.action == KankiHyService.START } }
         // nothing was ever connected: Android's start has nothing to bring up
         assertFalse(s.alwaysOnStart())
-        LastConfig.save(app, HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x"), "x")
+        LastConfig.save(app, HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x"), "x", KMode.FILTER)
         val cm = app.getSystemService(ConnectivityManager::class.java)
         assertTrue(s.alwaysOnStart())
         shadowOf(Looper.getMainLooper()).idleFor(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -211,6 +284,29 @@ class PickFlowTest {
         shadowOf(Looper.getMainLooper()).idleFor(3, java.util.concurrent.TimeUnit.MINUTES)
         assertEquals(0, starts())
         assertEquals(VState.OFF, s.vstate)
+    }
+
+    /** «connect again» (tile, Always-on) names the mode of the tunnel it brings up, never the one the screen happened to show */
+    @Test
+    fun the_last_connection_brings_its_own_mode_back() {
+        LastConfig.save(app, "[Interface]\nGameOnly = a.b\n", "x", KMode.GAME)
+        assertEquals(KMode.GAME, LastConfig.mode(app))
+        s.changeMode(KMode.FILTER)
+        onMain { s.userDisconnect().join() }
+        assertTrue(s.alwaysOnStart())
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        until("the start listens for a network") { shadowOf(cm).networkCallbacks.isNotEmpty() }
+        shadowOf(cm).networkCallbacks.toList().forEach { it.onCapabilitiesChanged(ShadowNetwork.newInstance(7), caps) }
+        until("the mode follows") { s.mode == KMode.GAME }
+        onMain { s.userDisconnect().join() }
+        // a config saved before 1.55 carries no mode: its gate tells
+        SecurePrefs.get(app).edit().remove("lastmode").commit()
+        assertEquals(KMode.GAME, LastConfig.mode(app))
+        LastConfig.save(app, HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x"), "x", KMode.FILTER)
+        assertEquals(KMode.FILTER, LastConfig.mode(app))
     }
 
     @Test

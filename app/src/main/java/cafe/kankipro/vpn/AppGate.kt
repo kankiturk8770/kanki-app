@@ -4,6 +4,10 @@ import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetAddress
@@ -49,6 +53,7 @@ class AppGate(
     }.toSet()
 
     companion object {
+        private const val IDLE_MS = 500
         const val UDP_TTL_MS = 30_000L
         const val TCP_TTL_MS = 60_000L
 
@@ -105,7 +110,7 @@ class AppGate(
         while (running) {
             val n = try { inp.read(buf) } catch (e: java.io.IOException) { ended("read", e); break }
             if (n < 0) break
-            if (n == 0) continue
+            if (n == 0) { awaitPacket(); continue }
             if (!pass(buf, n)) {
                 // فقط برنامه‌ای که صاحبش معلوم است و مجاز نیست جواب «اینترنت نیست» می‌گیرد؛ اتصالی که صاحبش
                 // (لحظه‌ای) معلوم نشد بی‌صدا دور ریخته می‌شود، تا بازی با یک جواب اشتباه قطع نشود
@@ -113,6 +118,20 @@ class AppGate(
                 continue
             }
             try { out.write(buf, 0, n) } catch (e: java.io.IOException) { if (!running) break }
+        }
+    }
+
+    /**
+     * the VPN card is non-blocking: reading an empty one gives 0 bytes at once, and going straight back to it kept a core at 100 %
+     * whenever no packet was on its way. The thread sleeps in the system until the next packet instead (it wakes at once), and looks
+     * up now and then so a closed gate always ends.
+     */
+    private fun awaitPacket() {
+        val poll = StructPollfd().apply { fd = tun.fileDescriptor; events = OsConstants.POLLIN.toShort() }
+        try {
+            Os.poll(arrayOf(poll), IDLE_MS)
+        } catch (e: ErrnoException) {
+            ended("poll", e)   // a closed card: the next read ends the loop
         }
     }
 

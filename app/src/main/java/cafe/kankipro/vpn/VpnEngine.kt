@@ -30,7 +30,7 @@ object VpnEngine {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             // an up() that holds the lock while it waits for its core (up to 25 s) is cancelled first, so this never waits it out
             cancelPending(ctx)
-            lock.withLock { downNow(ctx) }
+            lock.withLock { downNow(ctx); coreGone() }
         }
 
     /**
@@ -55,6 +55,19 @@ object VpnEngine {
     private fun downNow(ctx: Context) {
         runCatching { HyEngine.down(ctx) }.onFailure { android.util.Log.w("KankiVPN", "engine down: ${it.javaClass.simpleName}") }
         connectedAt = 0L
+    }
+
+    /**
+     * the disconnect is over only when the core process itself is gone: its connections to the server are closed then, so the
+     * subscription's one device slot is free before anything else connects
+     */
+    private fun coreGone() {
+        try {
+            Cores.awaitGone()
+        } catch (e: IllegalStateException) {
+            // the next core refuses to start for the same reason and says it to the user
+            android.util.Log.w("KankiVPN", "engine down: ${e.message}")
+        }
     }
 
     fun isUp(): Boolean = HyEngine.isUp()

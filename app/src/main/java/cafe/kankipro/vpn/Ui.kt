@@ -62,10 +62,6 @@ class Palette(
     val danger: Color, val warn: Color,
     /** کشور خود کاربر روی نقشه */
     val userCountry: Color,
-    /** تب انتخاب‌شده‌ی نوار پایین: گرادیان بالا به پایین */
-    val navTop: Color, val navBottom: Color,
-    /** رنگ «وصل» وسط دکمه‌ی اتصال (در پیش‌نمایش تم‌ها) */
-    val power: Color,
     /** رنگ دوم هر تم (۱.۳۴): گرادیان نورها، لبه‌های شیشه و نوارها از رنگ اصلی به این رنگ می‌رود تا ظاهر یکنواخت نباشد */
     val gold2: Color,
 )
@@ -91,27 +87,24 @@ private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, ink: L
         modeGame = a, modeAnti = a, protoWg = a,
         danger = Color(0xFFFF6C65), warn = Color(0xFFFFC24A),
         userCountry = hi,
-        navTop = hi, navBottom = a,
-        power = a,
         gold2 = Color(accent2),
     )
 }
 
+/** چهار تم برنامه؛ اولی پیش‌فرض است و هر تم ذخیره‌شده‌ی نسخه‌های قبل که دیگر نیست هم به همان می‌رسد ([AppState]) */
 val Themes: List<Palette> = listOf(
-    // رنگ اصلی همان قبلی؛ رنگ دوم: Kanki سبزآبی، Cyber بنفش، Tiffany آبی یخی، Vulcanico قرمز صورتی آتشی، Malt کهربایی، Cyprus نقره‌ای
+    // سبز نئون؛ رنگ دوم سبزآبی
     glassTheme("kanki", 0xFF141414, 0xFF2BEE34, 0xFF19E6C1),
-    glassTheme("cyber", 0xFF3C1A47, 0xFFB6FF00, 0xFFB44CFF),
-    glassTheme("tiffany", 0xFF171717, 0xFF21F1A8, 0xFF4FACFE),
-    glassTheme("vulcan", 0xFF001621, 0xFFFF4103, 0xFFFF2A6D),
-    glassTheme("malt", 0xFF2A2312, 0xFFFFBE0B, 0xFFFF8C00),
-    glassTheme("cyprus", 0xFF004741, 0xFFF0EDE4, 0xFFB8C4C2, ink = 0xFF062A27, sub = 0xFFA6C2BD),
+    // قرمز نئون آتشی؛ رنگ دوم سرخابی
+    glassTheme("vulcan", 0xFF001621, 0xFFFF3326, 0xFFFF2A6D),
+    // طلای مات روی زمینه‌ی تقریباً سیاه؛ رنگ دوم برنز
+    glassTheme("malt", 0xFF15130E, 0xFFE3B64E, 0xFFBE8A32),
+    // فیروزه‌ای خنک؛ رنگ دوم آبی یخی
+    glassTheme("tiffany", 0xFF141718, 0xFF16E6D2, 0xFF4FACFE),
 )
 
-/** نام هر تم در تنظیمات (همان نام‌های طرح) */
-val ThemeNames = mapOf(
-    "kanki" to "Kanki Default", "cyber" to "Cyber Gaming", "tiffany" to "Tiffany Pro",
-    "vulcan" to "Vulcanico", "malt" to "Gold Malt", "cyprus" to "Cyprus Sand",
-)
+/** نام هر تم در تنظیمات */
+val ThemeNames = mapOf("kanki" to "Kanki Default", "vulcan" to "Vulcanico", "malt" to "Gold Matt", "tiffany" to "Tiffany Pro")
 
 /** ترکیب دو پالت (برای تغییر نرم تم) */
 fun lerpPalette(a: Palette, b: Palette, f: Float) = Palette(
@@ -126,8 +119,6 @@ fun lerpPalette(a: Palette, b: Palette, f: Float) = Palette(
     modeAnti = lerp(a.modeAnti, b.modeAnti, f), protoWg = lerp(a.protoWg, b.protoWg, f),
     danger = lerp(a.danger, b.danger, f), warn = lerp(a.warn, b.warn, f),
     userCountry = lerp(a.userCountry, b.userCountry, f),
-    navTop = lerp(a.navTop, b.navTop, f), navBottom = lerp(a.navBottom, b.navBottom, f),
-    power = lerp(a.power, b.power, f),
     gold2 = lerp(a.gold2, b.gold2, f),
 )
 
@@ -227,7 +218,6 @@ object D {
     val PagePad = 16.dp
     /** padding داخلی همه‌ی کارت‌ها و فاصله‌ی بین کارت‌ها */
     val CardPad = 12.dp
-    val CardGap = 8.dp
     /** ارتفاع ثابت ردیف‌های لیستی: ردیف اصلی (کشور، تنظیمات، سرور پنل) و ردیف داخلی (کانفیگ داخل کارت باز) */
     val RowH = 52.dp
     val RowS = 40.dp

@@ -16,3 +16,17 @@ internal fun routesExcluding(ip: ByteArray): List<Pair<String, Int>> {
         (InetAddress.getByAddress(raw).hostAddress ?: error("bad address")) to len
     }
 }
+
+/** آدرسی که خودش آی‌پی است و هیچ‌وقت از نو پرسیده نمی‌شود */
+internal fun isIpLiteral(host: String): Boolean = ':' in host || (host.isNotEmpty() && host.all { it.isDigit() || it == '.' })
+
+/**
+ * سرور جابه‌جا شده؟ [used]: آی‌پی‌ای که اتصال با آن ساخته شده؛ [now]: جواب DNS روی شبکه‌ی تازه. تا وقتی [used] هنوز بین جواب‌هاست (چند
+ * آی‌پی برای یک نام عادی است) همان می‌ماند (null). جواب خصوصی یا محلی برای سروری که آی‌پی عمومی داشت، صفحه‌ی فیلتر یا ورود وای‌فای
+ * است، نه سرور: نادیده گرفته می‌شود.
+ */
+internal fun movedAddress(used: InetAddress, now: List<InetAddress>): InetAddress? {
+    fun local(a: InetAddress) = a.isSiteLocalAddress || a.isLoopbackAddress || a.isAnyLocalAddress || a.isLinkLocalAddress || a.isMulticastAddress
+    if (used in now) return null
+    return now.filter { local(used) || !local(it) }.takeIf { it.isNotEmpty() }?.let { Lookup.best(it) }
+}

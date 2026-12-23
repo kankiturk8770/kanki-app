@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,7 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// اتصال صفحه‌ها (HomeUi، ServersUi، SubTab، SettingsUi) به وضعیت برنامه (AppState) و کارهای اندرویدی
+// اتصال صفحه‌ها (NavBar، HomeUi، SheetsUi، SubTab، SettingsUi) به وضعیت برنامه (AppState) و کارهای اندرویدی
 
 /** نسخه‌ی برنامه؛ مستقیم از خود اپ خوانده می‌شود تا همیشه با build.gradle.kts یکی باشد */
 @Suppress("DEPRECATION")
@@ -72,15 +71,20 @@ private fun shareBot(ctx: Context) {
 }
 
 /** متن «معرفی به دوستان» به زبان برنامه، با ربات BOT_URL */
-fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 امنزیا، وایرگارد و هیستریا با یک اشتراک") + "\n" + trf("تست رایگان: %s", BOT_URL)
+fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 با پروتکل‌های ایکس‌ری، امنزیا، وایرگارد و هیستریا") + "\n" + trf("تست رایگان: %s", BOT_URL)
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, tr(msg), Toast.LENGTH_SHORT).show()
 
-/** کپی کد فعال‌سازی (VIP فقط با کد وارد می‌شود؛ هیچ‌وقت لینک اشتراک) */
-fun copyCode(ctx: Context, clip: androidx.compose.ui.platform.ClipboardManager, code: String?) {
+/**
+ * کد اشتراک در کلیپ‌بورد (همیشه خود کد، هیچ‌وقت لینک اشتراک) و یک پیام کوتاه. کد حساس علامت می‌خورد تا اندروید ۱۳ به بالا هم متنش را
+ * در پیش‌نمایش کپی روی صفحه نشان ندهد.
+ */
+fun copyCode(ctx: Context, code: String?) {
     if (code.isNullOrBlank()) { toast(ctx, "کدی برای کپی نیست"); return }
-    clip.setText(AnnotatedString(code))
-    toast(ctx, "کد فعال‌سازی کپی شد")
+    val clip = android.content.ClipData.newPlainText("Kanki", code)
+    clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+    toast(ctx, "کد اشتراک کپی شد")
 }
 
 // ================================================================== ورود
@@ -182,7 +186,6 @@ fun LoginScreen(state: AppState) {
 @Composable
 fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val ctx = LocalContext.current
-    val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val tab = state.tab
     var showSplit by remember { mutableStateOf(false) }
@@ -200,7 +203,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             Guide.asking = true
         }
     }
-    // وقتی آموزش در حال اجراست، ربات خودش تب و پنل هر قدم را باز می‌کند (سرورها، پنل گیمینگ…)
+    // وقتی آموزش در حال اجراست، ربات خودش تب و پنل هر قدم را باز می‌کند (پنل گیمینگ…)
     var guideSheet by remember { mutableStateOf(false) }
     LaunchedEffect(Guide.step) {
         val st = Guide.current
@@ -218,20 +221,16 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     fun startGuide() { state.tab = KTab.HOME; Guide.start() }
 
-    // بیرون رفتن از تب سرورها کشور باز را می‌بندد (برگشتن: همه بسته، مرتب)
-    LaunchedEffect(tab) { if (tab != KTab.SERVERS) state.openNode = null }
     MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) {
         when (tab) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
-            KTab.SERVERS -> ServersTab(state)
             KTab.SUB -> SubscriptionContent(
-                state.account?.let { subTabUi(it, System.currentTimeMillis()) },
-                code = state.code,
+                state.account?.let { subTabUi(it, System.currentTimeMillis(), state.code) },
                 refreshing = state.loading,
                 act = SubTabActions(
                     renew = { state.renewInBot() },
                     refresh = { scope.launch { state.refresh(); if (state.error == null) toast(ctx, "اطلاعات بروز شد") } },
-                    copyCode = { copyCode(ctx, clip, state.code) },
+                    copyCode = { copyCode(ctx, state.code) },
                     support = { openSupport(ctx) },
                 ),
             )
@@ -387,12 +386,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         HomeActions(
             toggle = onToggle,
             tapMode = { m -> state.tapMode(m) },
-            longMode = { m ->
-                if (!state.modeAvailable(m)) state.tapMode(m) else when (m) {
-                    KMode.GAME -> { state.changeMode(m); state.gameSheet = true }
-                    KMode.FILTER -> { state.changeMode(m); state.filterSheet = true }
-                }
-            },
+            longMode = { m -> state.holdMode(m) },
             openSub = { state.tab = KTab.SUB },
             alertAction = { id ->
                 when (id) {
@@ -412,15 +406,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             openPicker = { state.pickerProto = shownProto; state.pickerOpen = true },
         ),
     )
-}
-
-/** «VLESS · اسم اینباند» برای ردیف Xray (اسم از خود لینک یا پنل، کوتاه) */
-private fun xrayLabel(l: ConfigLink): String {
-    val link = l.url.removePrefix("xray:")
-    val remark = runCatching { java.net.URLDecoder.decode(link.substringAfter("#", ""), "UTF-8") }.getOrDefault("")
-        .ifBlank { l.nodeName }.replace(Regex("[\\p{So}\\p{Cn}]"), "").trim()
-    val proto = XrayCfg.protoName(link)
-    return if (remark.isBlank() || remark.equals(proto, ignoreCase = true)) proto else proto + " · " + remark.take(24)
 }
 
 /** گیگ و روز باقی‌مانده (فقط عدد) */
@@ -470,31 +455,29 @@ private fun ModeSheets(state: AppState) {
             list,
         )
     }
-    val busy = state.vstate == VState.CONNECTING
     GameSheet(
         visible = state.gameSheet,
         families = families,
         initFamily = Modes.familyOf(state.gameProto) ?: "amnezia",
         current = state.gameNode?.let { it + "|" + state.gameProto } ?: ("|" + state.gameProto),
         currentAuto = state.gameAuto,
-        busy = busy,
+        busy = state.busy,
         gameCount = state.gameApps.size,
         onPickGames = { state.seedGameApps(); state.gameAppsOpen = true },
         // پینگ همه با باز شدن پنل یک بار (با محدودیت همزمانی) گرفته می‌شود؛ اینجا دوباره پینگ نمی‌شود
         onFamilyShown = { state.measureFamily(it) },
-        onConnect = { n, p ->
-            state.setGame(false, p, n)
+        onPick = { n, p ->
             state.gameSheet = false
-            state.error = null; state.errorDetail = null
-            state.launchConnect(reconnect = true) { state.connectGame() }
+            state.setGame(false, p, n)
+            state.pickChanged()
         },
         onFastest = { f ->
-            state.setGame(true, Modes.familyProtos(f).firstOrNull() ?: return@GameSheet, null)
             state.gameSheet = false
-            state.error = null; state.errorDetail = null
-            state.launchConnect(reconnect = true) { state.connectGame() }
+            state.setGame(true, Modes.familyProtos(f).firstOrNull() ?: return@GameSheet, null)
+            state.pickChanged()
         },
         onClose = { state.gameSheet = false },
+        mtu = { state.mtuFor(it) }, setMtu = { p, v -> state.setMtu(p, v) },
     )
 
     // هر لینک Xray درست همان‌جایی که پنل گفته: تانل در خانه‌ی تانل، مستقیم در خانه‌ی مستقیم (state.cfgSide)؛
@@ -531,102 +514,21 @@ private fun ModeSheets(state: AppState) {
             state.filterNode != null -> state.filterNode + "|" + state.filterProto.ifBlank { if (state.hasCfg(state.filterNode, "amneziawg-direct")) "amneziawg-direct" else "amneziawg" }
             else -> null
         },
-        busy = busy,
+        busy = state.busy,
         onTicks = { x, w -> state.changeFilterTicks(x, w) },
         onShown = { state.startPingAll() },
         onAuto = {
             state.filterSheet = false
-            state.autoConnectNow()
+            state.setFilter(true, "", null)
+            state.pickChanged()
         },
-        onConnect = { n, p ->
+        onPick = { n, p ->
             state.filterSheet = false
-            state.changeMode(KMode.FILTER)
             if (p == "xray") state.setFilter(false, n, null) else state.setFilter(false, p, n)
-            state.error = null; state.errorDetail = null
-            state.launchConnect(reconnect = true) { state.connectFilter() }
+            state.pickChanged()
         },
         onClose = { state.filterSheet = false },
-    )
-}
-
-// ================================================================== تب سرورها
-
-/** اسم کانفیگ در خانه‌اش (تانل یا مستقیم بودن را ستون می‌گوید): «Hysteria2»، «Xray · VLESS» */
-private fun cellTitle(l: ConfigLink): String = when (l.protocol) {
-    "amneziawg", "amneziawg-direct" -> "AmneziaWG"
-    "xray" -> "Xray · " + XrayCfg.protoName(l.url.removePrefix("xray:"))
-    else -> protoTitle(l.protocol)
-}
-
-@Composable
-private fun ServersTab(state: AppState) {
-    val a = state.account
-    // ترتیب ثابت داخل هر کشور (۱.۲۹، خواسته‌ی صاحب اپ): Hysteria2، Amnezia، Xray و WireGuard آخر
-    val order = PROTO_ORDER
-    val usable = a?.configs?.filter { it.protocol in order && state.hasCfg(it.node, it.protocol) } ?: emptyList()
-    // کارت‌ها بر اساس کشور (Xray هم زیر کشور خودش می‌رود اگر اسمش کشور را بگوید)
-    // کشور هر کانفیگ = کشور خروجی واقعی سرورش (از پنل یا از داخل تونل)، نه کشور Endpoint
-    val groups = usable.groupBy { l -> state.isoOfNode(l.node) ?: ("node:" + l.node) }
-    val selKey = "${state.node}/${state.proto}"
-    val cards = groups.map { (key, links) ->
-        val iso = key.takeIf { !it.startsWith("node:") }
-        // چند سرور جدا در یک کشور (کانفیگ‌هایی که از یک IP خارج می‌شوند یک سرورند)
-        val multi = links.map { state.placeCity(it.node) ?: state.parentOf(it.node) }.distinct().size > 1
-        fun row(l: ConfigLink): CfgRowUi {
-            val k = "${l.node}/${l.protocol}"
-            return CfgRowUi(
-                node = l.node, proto = l.protocol, title = cellTitle(l),
-                ping = state.protoPing(l.node, l.protocol), busy = state.pinging[k] == true,
-                selected = k == selKey,
-                host = state.infos[k]?.host?.takeIf { it.isNotBlank() && it != "—" },
-            )
-        }
-        val rows = links.sortedBy { order.indexOf(it.protocol) }.map { row(it) }
-        // هر پروتکل هر سرور یک ردیف: تانل و مستقیم همان سرور کنار هم (Xray: لینک و نسخه‌ی «(تانل)» همان لینک)
-        val famOrder = FAMILY_ORDER
-        val lines = links.groupBy { l ->
-            val fam = when (l.protocol) { "amneziawg", "amneziawg-direct" -> "amnezia"; else -> l.protocol }
-            val who = if (l.protocol == "xray") state.xrayGroup(l.node) else state.parentOf(l.node)
-            Triple(if (multi) (state.placeCity(l.node) ?: state.parentOf(l.node)) else "", fam, who)
-        }.entries.sortedWith(compareBy({ it.key.first }, { famOrder.indexOf(it.key.second) })).flatMap { (key, g) ->
-            val side = { l: ConfigLink -> state.cfgSide(l.node, l.protocol) }
-            val t = g.filter { side(it) == "tunnel" }
-            val d = g.filter { side(it) != "tunnel" }
-            // ۱.۴۵: ردیف Xray نوع و اسم همان اینباند را می‌گوید (VLESS · …)، نه دوباره اسم شهر
-            fun place(i: Int): String? = if (key.second == "xray") (t.getOrNull(i) ?: d.getOrNull(i))?.let { xrayLabel(it) } else key.first.ifBlank { null }
-            (0 until maxOf(t.size, d.size)).map { i -> CfgLineUi(place(i), t.getOrNull(i)?.let { row(it) }, d.getOrNull(i)?.let { row(it) }) }
-        }
-        CountryCardUi(
-            id = key,
-            name = countryName(iso) ?: links.first().nodeName,
-            // شهرهای سرورهای این کشور (از روی IP خروجی)
-            city = links.mapNotNull { exitCityName(iso, state.cityOf(it.node)) }.distinct().joinToString(" · ").ifBlank { links.first().nodeName },
-            flag = flagEmoji(iso) ?: "🌐",
-            best = rows.mapNotNull { it.ping }.filter { it > 0 }.minOrNull() ?: rows.mapNotNull { it.ping }.firstOrNull(),
-            expanded = state.openNode == key,
-            selected = rows.any { it.selected },
-            rows = rows,
-            lines = lines,
-        )
-    }.sortedBy { c -> c.best?.takeIf { it > 0 } ?: 99_999L }
-
-    // آموزش: در قدم «کانفیگ‌های هر کشور» ربات کارت اول را باز می‌کند
-    LaunchedEffect(Guide.step) {
-        if (Guide.current?.target == "country" && state.openNode == null) cards.firstOrNull()?.let { state.openNode = it.id }
-    }
-
-    ServersContent(
-        cards, state.pingAllUi,
-        tip = if (state.tipsSeen["servers"] == true) null else RobotAlert("tip_servers", 0, "روی هر کشور بزن تا کانفیگ‌هاش باز بشه؛ با یه لمس روی هر کانفیگ وصل می‌شی. «شروع» پینگ همه رو با هم می‌گیره."),
-        act = ServersActions(
-            toggle = { id -> state.openNode = if (state.openNode == id) null else id },
-            pick = { id, p -> state.pickFromServers(id, p) },
-            pingAll = { state.startPingAll() },
-            mtu = { p -> state.mtuFor(p) },
-            panelMtu = { n, p -> state.panelMtu(n, p) },
-            setMtu = { p, v -> state.setMtu(p, v) },
-            closeTip = { state.markTip("servers") },
-        ),
+        mtu = { state.mtuFor(it) }, setMtu = { p, v -> state.setMtu(p, v) },
     )
 }
 
@@ -645,7 +547,7 @@ fun SplitTunnelPanel(state: AppState, onClose: () -> Unit) =
 fun GameAppsPanel(state: AppState, onClose: () -> Unit) {
     LaunchedEffect(Unit) { state.seedGameApps() }
     AppPickerPanel(
-        "بازی‌های مجاز", "فقط این بازی‌ها (و سرویس‌های گوگل برای ورود) اینترنت دارند؛ بقیه‌ی برنامه‌ها تا قطع VPN نه",
+        "بازی‌های مجاز", "فقط بازی‌های انتخابی و سرویس‌های گوگل به اینترنت متصل می‌مانند؛ دسترسی سایر برنامه‌ها تا قطع VPN مسدود می‌شود.",
         selected = state.gameApps, onToggle = { state.toggleGameApp(it) }, onClose = onClose, gamesOnly = true,
     )
 }

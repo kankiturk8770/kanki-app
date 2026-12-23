@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.55.0 (versionCode 134) — reliability pass, 3-tab wave bar, sheets instead of the Servers tab
+- Engine: `heal()` re-resolves the server on the new network (`Lookup`, bounded DNS): same IP → `swapCore`, new IP → tun rebuilt (`movedAddress`). `RealPing` through SOCKS sends the name (no local DNS). `Cores` tracks processes and refuses to start over a live one; `HevConfig` = one `hev-*.yaml` per run. The service is exported (guarded by BIND_VPN_SERVICE) and `leave()` drops the foreground notice.
+- Xray: fragment and mKCP masks merge into `finalmask` (last entry = outermost, `udphop` last); hy2 `hop-interval`, `vcn`; certificate faults → `CERT_FAILED`. DNS is IPv4 only (`DnsOptions.saved` cleans old values).
+- Connect: only the orb connects. `AppStateSmart` = `preScore` (signs in nowhere) → one-by-one real tries (`AutoStages.plan`, full `VpnEngine.down` between) with last-known-good per network and mode. `tapMode` select/open sheet, `pickChanged` moves only a live tunnel, `tunnelFits` guards `VState.ON`.
+- UI: `NavBar.kt` (header, `KTab`, `BottomBar`), `SheetsUi.kt` (both sheets, wrap content, MTU), `SubTab` cards (the code is never drawn), four themes. `ServersUi.kt` gone. Tests: `NetworkHardeningTest`, `LocaleThemeTest` (every Persian text has English).
+
 ## 1.54.1 (versionCode 133) — full source review: engine recovery, picks, panel links; dead code out
 - Configs: `WgConf` (parser + UAPI for awg-core, replaces the amnezia AAR), `Xray.kt` one outbound builder for every link of panel 4.4.0 (gecko, mKCP, ech, xhttp, gRPC), `via` = tunnel/direct/cdn (`xraySide`).
 - Engine: a core that dies restarts behind the same tun (`RestartBudget` 3/min); Always-On = `AppState.alwaysOnStart` (`UnderlyingNet`, `tries` + `Backoff`); `connectError` maps core messages; all durations monotonic.

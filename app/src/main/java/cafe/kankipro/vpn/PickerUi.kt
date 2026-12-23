@@ -95,7 +95,7 @@ fun ServerPickerSheet(state: AppState) {
                 Modifier.fillMaxWidth().padding(bottom = D.S2).heightIn(min = 54.dp).clip(shape)
                     .background(if (cur) K.Gold.copy(alpha = .10f) else Color.Black.copy(alpha = .25f))
                     .border(1.dp, if (cur) K.Gold else K.Gold.copy(alpha = .2f), shape)
-                    .clickable(enabled = state.vstate != VState.CONNECTING && state.vstate != VState.DISCONNECTING) { state.pickServer(n, p) }
+                    .clickable(enabled = !state.busy) { state.pickServer(n, p) }
                     .padding(horizontal = D.S3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

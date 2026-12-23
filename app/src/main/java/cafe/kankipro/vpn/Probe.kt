@@ -35,11 +35,8 @@ object Probe {
     fun underlying(ctx: Context): Network? = runCatching {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return null
         @Suppress("DEPRECATION")
-        val all = cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }
-        if (all.none { it.second.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }) return null
-        all.filter { (_, c) -> !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
-            .sortedByDescending { (_, c) -> c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
-            .firstOrNull()?.first
+        if (cm.allNetworks.none { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }) return null
+        UnderlyingNet.current(ctx)
     }.getOrNull()
 
     /** آدرس سرور، با DNS همان شبکه‌ی واقعی (نه DNS داخل VPN)؛ IPv4 اول */

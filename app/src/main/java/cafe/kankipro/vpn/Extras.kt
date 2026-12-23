@@ -19,10 +19,19 @@ import androidx.core.graphics.drawable.toBitmap
 
 object LastConfig {
     private fun prefs(ctx: Context) = SecurePrefs.get(ctx)
-    fun save(ctx: Context, cfg: String, title: String) {
-        prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).apply()
+    fun save(ctx: Context, cfg: String, title: String, mode: KMode) {
+        prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).putString("lastmode", mode.key).apply()
     }
     fun cfg(ctx: Context) = prefs(ctx).getString("lastcfg", null)
+
+    /** this config runs behind the gaming gate (only the games have internet) */
+    fun gated(cfg: String): Boolean = cfg.lineSequence().any { it.trim().startsWith("GameOnly", ignoreCase = true) }
+
+    /** the mode it was connected in; a config saved before 1.55 tells it only by its gate */
+    fun mode(ctx: Context): KMode {
+        val p = prefs(ctx)
+        return p.getString("lastmode", null)?.let { KMode.of(it) } ?: if (gated(cfg(ctx).orEmpty())) KMode.GAME else KMode.FILTER
+    }
 
     /** a config of the retired DNS mode (before 1.54) is dropped: the tile and Always-on would bring up a dead tunnel */
     fun dropRetired(ctx: Context) { if (retired(cfg(ctx))) clear(ctx) }
@@ -31,7 +40,7 @@ object LastConfig {
 
     /** با خروج از حساب پاک می‌شود (کانفیگ شامل کلید خصوصی است) */
     fun clear(ctx: Context) {
-        prefs(ctx).edit().remove("lastcfg").remove("lasttitle").apply()
+        prefs(ctx).edit().remove("lastcfg").remove("lasttitle").remove("lastmode").apply()
     }
 }
 

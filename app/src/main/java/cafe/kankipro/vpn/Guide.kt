@@ -22,7 +22,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,22 +63,22 @@ class GuideStep(
 val guideSteps = listOf(
     GuideStep(null, "سلام، من کانکی‌ام", "یه دور کوتاه می‌زنیم؛ هر جای صفحه رو بزنی، می‌ریم قدم بعد.",
         "Hi, I'm Kanki", "A quick tour; tap anywhere for the next step."),
-    GuideStep("connect", "دکمه‌ی اتصال", "یه بار بزن تا با حالت روشن وصل شی؛ موقع اتصال دوباره بزنی لغو می‌شه، وقتی وصلی دوباره بزنی قطع می‌شه.",
-        "Connect button", "Tap once to connect with the lit mode; tap again while connecting to cancel, or while connected to disconnect."),
-    GuideStep("mode_filter", "حالت‌های اتصال", "دو دکمه‌ی گرد کنار اتصال، هر کدوم برای یه کار:",
-        "Connection modes", "The two round buttons beside Connect, one job each:",
+    GuideStep("connect", "دکمه‌ی اتصال", "وصل شدن فقط با همین دکمه‌ست: یه بار بزن تا بهترین سرور حالت روشن رو پیدا کنم و وصل شی. موقع اتصال دوباره بزنی لغو می‌شه، وقتی وصلی قطع می‌شه.",
+        "Connect button", "This is the only button that connects: tap once and I find the best server of the lit mode. Tap again while connecting to cancel, or while connected to disconnect."),
+    GuideStep("mode_filter", "حالت‌های اتصال", "یه بار بزن تا انتخاب بشه؛ دوباره بزن تا سرورها و تنظیماتش باز بشه.",
+        "Connection modes", "Tap once to select; tap again to open its servers and settings.",
         points = listOf(
-            "ضد فیلتر" to "بزن تا خودش بهترین راه رو بین Xray، Amnezia و Hysteria2 پیدا و وصل کنه؛ نگهش داری، خودت انتخاب می‌کنی.",
-            "گیمینگ" to "پروتکل و سرور بازی رو خودت انتخاب می‌کنی؛ فقط بازی‌ها اینترنت دارن.",
+            "ضد فیلتر" to "حالت اصلی، برای همه‌ی برنامه‌ها.",
+            "گیمینگ" to "کمترین پینگ، فقط برای بازی‌هات.",
         ),
         pointsEn = listOf(
-            "Anti-filter" to "Tap: it finds and connects the best way through Xray, Amnezia or Hysteria2. Hold it to choose yourself.",
-            "Gaming" to "You pick the game protocol and server; only your games get internet.",
+            "Anti-filter" to "The main mode, for every app.",
+            "Gaming" to "Lowest ping, only for your games.",
         ), also = "mode_game"),
     GuideStep("server_card", "سرور", "پیش از اتصال، سرور انتخابی اینجاست؛ حالت خودکار «ضد فیلتر» ممکنه سرور بهتری پیدا کنه. وقتی وصلی، سرور واقعی رو با برچسب «مستقیم» یا «تانل» می‌بینی. بزنش تا سرور دیگه‌ای با همین پروتکل انتخاب کنی.",
         "Server", "Before connecting, this is the chosen server; automatic Anti-filter may find a better one. Once connected it shows the real server, tagged Direct or Tunnel. Tap it to pick another server with the same protocol."),
-    GuideStep("store", "تمدید و خرید", "با این دکمه مستقیم می‌ری توی ربات تلگرام و اشتراکت رو تمدید می‌کنی؛ برگشتی، خودم تمدید رو اینجا نشونت می‌دم. حجم و روزهای باقی‌مونده توی تب «اشتراک» هست.",
-        "Renew and buy", "This button takes you straight to the Telegram bot to renew your plan; when you come back, I'll show the renewal here. Data and days left are in the «Plan» tab."),
+    GuideStep("store", "تمدید و خرید", "با این دکمه مستقیم می‌ری توی ربات تلگرام و اشتراکت رو تمدید می‌کنی؛ برگشتی، خودم تمدید رو اینجا نشونت می‌دم. حجم و روزهای باقی‌مونده توی تب «اشتراک من» هست.",
+        "Renew and buy", "This button takes you straight to the Telegram bot to renew your plan; when you come back, I'll show the renewal here. Data and days left are in the «My Subscription» tab."),
     GuideStep("robot", "من همین‌جام", "هر وقت سؤال داشتی روی من بزن تا این راهنما دوباره باز بشه.",
         "I'm right here", "Tap me whenever you have a question and this guide opens again."),
 )
@@ -128,17 +128,15 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
         var box by remember { mutableStateOf(Size.Zero) }
         val pad = with(density) { 8.dp.toPx() }
         val raw = step.target?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
-        val hole = raw?.let { Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad) }
-        // بخش دوم (اگر دارد) و جای کل برای نشستن حباب
-        val hole2 = step.also?.takeIf { hole != null }?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
-            ?.let { Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad) }
-        val cx = box.width / 2; val cy = box.height / 2
-        val spec = tween<Float>(380, easing = FastOutSlowInEasing)
-        val l by animateFloatAsState(hole?.left ?: cx, spec, label = "l")
-        val t by animateFloatAsState(hole?.top ?: cy, spec, label = "t")
-        val r by animateFloatAsState(hole?.right ?: cx, spec, label = "r")
-        val b by animateFloatAsState(hole?.bottom ?: cy, spec, label = "b")
+        fun spot(it: Rect) = Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad)
+        val hole = raw?.let(::spot)
+        // بخش دوم (اگر دارد)؛ قدمی که ندارد: جای همان بخش اول، تا دو نور از هم جدا شوند و دوباره یکی شوند، نه اینکه بپرند
+        val hole2 = step.also?.takeIf { hole != null }?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }?.let(::spot)
+        val rest = Rect(box.width / 2, box.height / 2, box.width / 2, box.height / 2)
+        val first = movingSpot(hole ?: rest)
+        val second = movingSpot(hole2 ?: hole ?: rest)
         val holeAlpha by animateFloatAsState(if (hole != null) 1f else 0f, tween(250), label = "ha")
+        val hole2Alpha by animateFloatAsState(if (hole2 != null) 1f else 0f, tween(SPOT_MS), label = "ha2")
         val pulse by rememberInfiniteTransition(label = "gp").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "p")
         fun next() { if (last) { Guide.stop(); onFinish() } else Guide.next() }
 
@@ -148,35 +146,38 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
                 .pointerInput(idx) { detectTapGestures { next() } },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val spots = if (holeAlpha <= 0f) emptyList() else listOfNotNull(Rect(l, t, r, b), hole2)
-                // پرده با سوراخ واقعی (شکل زوج‌فرد، بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود
-                val veil = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRect(Rect(Offset.Zero, size))
-                    spots.forEach { addRoundRect(RoundRect(it, spotCorner(it))) }
+                val spots = buildList {
+                    if (holeAlpha > 0f) add(first to holeAlpha)
+                    if (hole2Alpha > 0f) add(second to hole2Alpha)
                 }
+                // پرده با سوراخ واقعی (بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود. دو سوراخ وسط راه روی هم می‌افتند، پس کم کردن شکل، نه زوج‌فرد
+                var veil = Path().apply { addRect(Rect(Offset.Zero, size)) }
+                spots.forEach { (s, _) -> veil = Path.combine(PathOperation.Difference, veil, Path().apply { addRoundRect(RoundRect(s, spotCorner(s))) }) }
                 drawPath(veil, VEIL)
-                for (s in spots) {
+                if (holeAlpha < 1f) spots.firstOrNull()?.let { (s, _) -> drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - holeAlpha)), s.topLeft, s.size, spotCorner(s)) }
+                for ((s, alpha) in spots) {
                     val cr = spotCorner(s)
-                    if (holeAlpha < 1f) drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - holeAlpha)), s.topLeft, s.size, cr)
                     // قاب نئونی تپنده دور بخش روشن، با درخشش نرم
-                    val grow = pulse * 10.dp.toPx()
-                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * holeAlpha), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
-                    for ((w, a) in listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * holeAlpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
-                    drawRoundRect(K.GoldLight.copy(alpha = holeAlpha), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
+                    val grow = pulse * SPOT_PULSE.toPx()
+                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * alpha), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
+                    for ((w, a) in listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * alpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
+                    drawRoundRect(K.GoldLight.copy(alpha = alpha), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
                 }
             }
 
-            // حباب ربات: اگر بخش روشن بالای صفحه است، زیرش؛ وگرنه بالایش
-            // حباب جایی می‌رود که جای بیشتری دارد (قبلاً همیشه زیر بخش بالایی می‌رفت و دکمه‌ها از پایین صفحه بیرون می‌زدند)
-            val placeBelow = hole != null && (box.height - hole.bottom) >= hole.top
+            // حباب ربات جایی می‌رود که جای بیشتری دارد (بالا یا پایین بخش‌های روشن)، همیشه بیرون موج قاب نور؛ حاشیه‌ی نوارهای سیستم
+            // فقط در همان لبه‌ای که حباب به آن می‌رسد کم می‌شود، تا روی گوشی کوچک جای متن هدر نرود
+            val top = hole?.let { minOf(it.top, hole2?.top ?: it.top) } ?: 0f
+            val bottom = hole?.let { maxOf(it.bottom, hole2?.bottom ?: it.bottom) } ?: 0f
             val bubbleMod = when {
-                hole == null -> Modifier.align(Alignment.Center)
-                placeBelow -> Modifier.align(Alignment.TopCenter).padding(top = with(density) { (hole.bottom + 14.dp.toPx()).coerceAtLeast(0f).toDp() })
-                else -> Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { (box.height - hole.top + 14.dp.toPx()).coerceAtLeast(0f).toDp() })
+                hole == null -> Modifier.align(Alignment.Center).systemBarsPadding().padding(vertical = D.S2)
+                box.height - bottom >= top -> Modifier.align(Alignment.TopCenter).navigationBarsPadding()
+                    .padding(top = with(density) { bottom.coerceAtLeast(0f).toDp() } + SPOT_PULSE + D.S2, bottom = D.S2)
+                else -> Modifier.align(Alignment.BottomCenter).statusBarsPadding()
+                    .padding(bottom = with(density) { (box.height - top).coerceAtLeast(0f).toDp() } + SPOT_PULSE + D.S2, top = D.S2)
             }
             GuideBubble(
-                step, idx, last, bubbleMod.systemBarsPadding().padding(horizontal = D.PagePad, vertical = D.S2),
+                step, idx, last, bubbleMod.padding(horizontal = D.PagePad),
                 onNext = { next() }, onBack = { Guide.back() }, onSkip = { Guide.stop(); onFinish() },
             )
         }
@@ -185,7 +186,24 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
 
 private val VEIL = Color(0xD9000000)
 
-/** هدف گرد (دکمه‌ی اتصال، دکمه‌های بالا): سوراخ گرد؛ بقیه گوشه‌گرد */
+/** زمان جابه‌جایی نورها بین قدم‌ها */
+private const val SPOT_MS = 380
+
+/** قاب تپنده تا این فاصله از لبه‌ی بخش روشن بیرون می‌زند */
+private val SPOT_PULSE = 10.dp
+
+/** جای یک نور که نرم از قدم قبلی به جای تازه‌اش می‌رود */
+@Composable
+private fun movingSpot(to: Rect): Rect {
+    val spec = tween<Float>(SPOT_MS, easing = FastOutSlowInEasing)
+    val l by animateFloatAsState(to.left, spec, label = "l")
+    val t by animateFloatAsState(to.top, spec, label = "t")
+    val r by animateFloatAsState(to.right, spec, label = "r")
+    val b by animateFloatAsState(to.bottom, spec, label = "b")
+    return Rect(l, t, r, b)
+}
+
+/** هدف گرد (دکمه‌ی اتصال، دو دکمه‌ی حالت، دکمه‌های بالا): سوراخ گرد؛ بقیه گوشه‌گرد */
 private fun DrawScope.spotCorner(r: Rect): CornerRadius =
     CornerRadius(if (kotlin.math.abs(r.width - r.height) < 24.dp.toPx()) r.minDimension / 2 else 24.dp.toPx())
 
@@ -357,7 +375,7 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?):
     return null
 }
 
-/** حباب پیام ربات (روی صفحه‌ی اتصال و راهنمای اول هر تب) */
+/** حباب پیام ربات (روی صفحه‌ی اتصال و راهنمای اول تنظیمات) */
 @Composable
 fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (String) -> Unit = {}, onClose: () -> Unit) {
     val c = when (alert.level) { 2 -> K.Red; 1 -> K.Warn; else -> K.Gold }

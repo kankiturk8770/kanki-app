@@ -18,6 +18,9 @@ object TProxyService {
     external fun TProxyGetStats(): LongArray
 }
 
+/** پراکسی SOCKS5 محلی هسته‌ی زنده (Xray و Hysteria2) */
+class LocalSocks(val auth: SocksAuth, val port: Int)
+
 /** بالا و پایین آوردن همه‌ی اتصال‌ها (از VpnEngine صدا زده می‌شود)؛ کار اصلی در KankiHyService */
 object HyEngine {
     const val IDLE = 0
@@ -33,8 +36,13 @@ object HyEngine {
     @Volatile internal var crashed = false
     /** اتصال فعلی WireGuard/AmneziaWG است (هسته‌ی libawg.so)؛ دریافت و ارسال از گزارش‌های خود هسته */
     @Volatile internal var awg = false
+    /** مصرف تا این‌جا: گزارش هسته (awg)، یا مصرف کارت‌های VPN پیشین همین اتصال وقتی tun2socks از نو شروع کرد */
     @Volatile internal var coreRx = 0L
     @Volatile internal var coreTx = 0L
+    /** پراکسی محلی اتصال فعلی؛ null یعنی اتصال Xray/Hysteria2 در کار نیست */
+    @Volatile internal var socks: LocalSocks? = null
+    /** تونل فعلی از پشت دروازه‌ی گیمینگ (AppGate) است: فقط بازی‌ها اینترنت دارند */
+    @Volatile internal var gated = false
 
     /** کانفیگ WireGuard / AmneziaWG (با هسته‌ی libawg.so)؛ بقیه لینک‌اند (Hysteria2 و Xray، با هسته‌ی libxray.so) */
     fun isWg(text: String) = text.lineSequence().any { it.trim().equals("[Peer]", ignoreCase = true) }
@@ -85,7 +93,7 @@ object HyEngine {
         awg -> coreRx to coreTx
         !TProxyService.loaded -> null
         // [tx_packets, tx_bytes, rx_packets, rx_bytes]
-        else -> TProxyService.TProxyGetStats().takeIf { it.size >= 4 }?.let { it[1] to it[3] }
+        else -> TProxyService.TProxyGetStats().takeIf { it.size >= 4 }?.let { (coreRx + it[1]) to (coreTx + it[3]) }
     }
 
     /**

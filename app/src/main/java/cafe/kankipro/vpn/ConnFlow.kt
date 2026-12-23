@@ -49,8 +49,17 @@ fun connectError(why: String?): String = when {
     "(update the app)" in why -> "این کانفیگ با این نسخه‌ی برنامه باز نمی‌شود؛ برنامه را به‌روز کنید."
     // Xray refuses VLESS and Trojan without encryption to a public address
     "is prohibited unless the server address" in why -> "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید."
+    CERT_FAULT.containsMatchIn(why) -> CERT_FAILED
     else -> CONNECT_FAILED
 }
+
+/**
+ * the server's certificate was refused, in the words of Go's TLS and of Xray («x509: certificate has expired», «tls: failed to verify
+ * certificate», «peer cert is unrecognized»). Other TLS failures (a cut handshake) are the network's and are not blamed on it.
+ */
+internal val CERT_FAULT = Regex("x509:|certificate|peer cert is", RegexOption.IGNORE_CASE)
+
+const val CERT_FAILED = "گواهی امنیتی سرور نامعتبر است یا ساعت گوشی تنظیم نیست"
 
 const val CONNECT_FAILED = "اتصال برقرار نشد. سرور یا پروتکل دیگری را امتحان کنید."
 
@@ -76,6 +85,25 @@ object AutoStages {
 
     /** پینگی که «خوب» است: کمتر یا مساوی این، همان لحظه وصل می‌شود و مرحله‌های بعد سنجیده نمی‌شوند */
     const val GOOD_PING = 300L
+
+    /** در هر مرحله حداکثر این تعداد کانفیگ یکی‌یکی امتحان می‌شود، بعد نوبت پروتکل بعدی است */
+    const val PER_STAGE = 2
+
+    /**
+     * کدام کانفیگ‌های یک مرحله، به چه ترتیب، امتحان شوند: اول آن‌ها که با پینگ خوب جواب دادند ([answers] از [scan])، بعد آن‌ها که سنجش
+     * بی‌ورود درباره‌شان چیزی نمی‌گوید ([blind]) و جوابی نیامد. سروری که باید جواب می‌داد و نداد امتحان نمی‌شود.
+     */
+    fun <T> plan(items: List<T>, answers: List<Pair<T, Long>>, blind: (T) -> Boolean): List<T> {
+        val heard = answers.map { it.first }.toSet()
+        return (answers.filter { it.second <= GOOD_PING }.map { it.first } + items.filter { it !in heard && blind(it) }).take(PER_STAGE)
+    }
+
+    /**
+     * ترتیب کانفیگ‌های گیمینگ: اول آن‌ها که پایداری‌شان تازه سنجیده شده ([quality]: پینگ + لرزش×۳ + افت×۲۰)، بعد به ترتیب پینگ، بعد
+     * بی‌جواب‌ها به ترتیب فهرست، و آخر آن‌هایی که همین تازگی به دست‌دادن واقعی هم جواب نداده‌اند ([silent])
+     */
+    fun <T> rankGames(items: List<T>, answers: Map<T, Long>, quality: (T) -> Double?, silent: (T) -> Boolean): List<T> =
+        items.sortedWith(compareBy({ silent(it) }, { quality(it) == null }, { quality(it) ?: answers[it]?.toDouble() ?: Double.MAX_VALUE }))
 
     /**
      * همه‌ی کاندیداهای یک مرحله هم‌زمان سنجیده می‌شوند (کل مرحله حداکثر `timeoutMs`). همین که یکی با پینگ خوب (≤ `good`) جواب

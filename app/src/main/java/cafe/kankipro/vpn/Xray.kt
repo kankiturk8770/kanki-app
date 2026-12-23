@@ -130,7 +130,8 @@ object XrayCfg {
      * تنظیمات ترنسپورت و امنیت سمت کلاینت از پارامترهای لینک. host = آدرس سرور (برای SNI پیش‌فرض)
      * ترنسپورت‌ها: TCP (با هدر HTTP)، WebSocket، gRPC، HTTPUpgrade، XHTTP، mKCP
      * امنیت: TLS (SNI، ALPN، fingerprint، pcs، vcn، ech) و REALITY (pbk، sid، spx، pqv)
-     * fm: پوشش (finalmask) همان اینباند، همان‌طور که سرور دارد
+     * fm: پوشش‌های (finalmask) همان اینباند، همان‌طور که سرور دارد. seed و headerType قدیمی mKCP و fragment هم حالا پوشش‌اند و کنار
+     * همان‌ها می‌نشینند؛ پوششی که خود fm دارد دوباره گذاشته نمی‌شود
      */
     private fun stream(q: Map<String, String>, host: String, defaultSecurity: String = ""): JSONObject {
         fun g(k: String) = q[k].orEmpty()
@@ -138,6 +139,7 @@ object XrayCfg {
             when (it) { "splithttp" -> "xhttp"; "mkcp" -> "kcp"; "h2", "http" -> "xhttp"; "raw" -> "tcp"; else -> it }
         }
         val st = JSONObject().put("network", net)
+        val fm = json(q, "fm") ?: JSONObject()
         val path = g("path").ifBlank { "/" }
         // the app connects by IP: the HTTP Host must stay the server's name (a CDN routes by it)
         val hh = g("host").ifBlank { if (isName(host)) host else "" }
@@ -161,10 +163,10 @@ object XrayCfg {
                 // a server of Xray 26 speaks mKCP as it is. The seed and header of old servers are masks now: the cipher
                 // first (with no seed, mKCP's original one), then the header around it
                 val head = g("headerType").lowercase().takeIf { it.isNotBlank() && it != "none" }
-                if (g("seed").isNotBlank() || head != null) {
-                    val masks = JSONArray().put(mask("mkcp-legacy", JSONObject().apply { if (g("seed").isNotBlank()) put("value", g("seed")) }))
-                    head?.let { masks.put(mask("mkcp-legacy", JSONObject().put("header", it.removeSuffix("-video")))) }
-                    st.put("finalmask", JSONObject().put("udp", masks))
+                if ((g("seed").isNotBlank() || head != null) && !has(fm, "udp", "mkcp-legacy")) {
+                    val masks = mutableListOf(mask("mkcp-legacy", JSONObject().apply { if (g("seed").isNotBlank()) put("value", g("seed")) }))
+                    head?.let { masks.add(mask("mkcp-legacy", JSONObject().put("header", it.removeSuffix("-video")))) }
+                    fm.put("udp", JSONArray(masks + masks(fm, "udp")))
                 }
             }
             else -> if (g("headerType") == "http") st.put(
@@ -189,24 +191,38 @@ object XrayCfg {
                 st.put("security", "reality").put("realitySettings", r)
             }
         }
-        json(q, "fm")?.let { st.put("finalmask", it) }
+        // mKCP is UDP: nothing there to cut
+        val cut = if (net == "kcp" || has(fm, "tcp", "fragment")) null else fragment(q)
+        cut?.let { fm.put("tcp", JSONArray(masks(fm, "tcp") + it)) }
+        if (fm.length() > 0) st.put("finalmask", fm)
         return st
     }
 
     private fun mask(type: String, settings: JSONObject) = JSONObject().put("type", type).put("settings", settings)
 
+    /** the masks of one layer (tcp, udp) of a finalmask. The list goes from the inside out: the last one is what the network sees */
+    private fun masks(fm: JSONObject, layer: String): List<JSONObject> =
+        fm.optJSONArray(layer)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+
+    private fun has(fm: JSONObject, layer: String, type: String) = masks(fm, layer).any { it.optString("type").equals(type, ignoreCase = true) }
+
     /**
      * Hysteria2 با هسته‌ی Xray. رمز obfs فقط در finalmask.udp (gecko همان ماسک است با اندازه‌ی بسته)؛ نگه‌داشتن راه NAT هر ۱۰ ثانیه؛ سرعت
-     * Brutal تعیین نمی‌شود (هسته خودش با BBR اندازه می‌گیرد). port-hopping اگر لینک پورت‌هایش را داده باشد.
+     * Brutal تعیین نمی‌شود (هسته خودش با BBR اندازه می‌گیرد). port-hopping اگر لینک پورت‌هایش را داده باشد: هم پورت سرور و هم پورت
+     * خود گوشی عوض می‌شوند (وگرنه همه‌ی پرش‌ها از یک پورت گوشی یک جریان دیده می‌شد)، هر چند ثانیه که لینک گفته (وگرنه پیش‌فرض هسته).
      */
     private fun hysteria(h: HyUri, serverIp: String?): JSONObject {
         val tls = JSONObject().put("serverName", h.sni).put("alpn", JSONArray().put("h3"))
         h.pin?.let { tls.put("pinnedPeerCertSha256", it) }
+        h.certName?.let { tls.put("verifyPeerCertByName", it) }
         val masks = JSONArray()
         h.obfs?.let { o ->
             masks.put(mask("salamander", JSONObject().put("password", o.password).apply { if (o.gecko) put("packetSize", "${QuicPing.MIN_PACKET}-${QuicPing.MAX_PACKET}") }))
         }
-        h.ports?.let { masks.put(mask("udphop", JSONObject().put("mode", "intervalRemote").put("remotePorts", it))) }
+        // the outermost mask: the core takes udphop only at the end of the list
+        h.ports?.let { ports ->
+            masks.put(mask("udphop", JSONObject().put("mode", "intervallocal,intervalremote").put("remotePorts", ports).apply { h.hopEvery?.let { put("interval", it) } }))
+        }
         val fm = JSONObject().put("quicParams", JSONObject().put("keepAlivePeriod", 10))
         if (masks.length() > 0) fm.put("udp", masks)
         return JSONObject().put("protocol", "hysteria")
@@ -263,48 +279,46 @@ object XrayCfg {
                 set.put("method", userinfo.substringBefore(":")).put("password", userinfo.substringAfter(":"))
                 val o = JSONObject().put("protocol", "shadowsocks").put("settings", set)
                 // Shadowsocks روی ترنسپورت دیگر (ws، grpc …) یا با TLS
-                if (q["type"].orEmpty().isNotBlank() || q["security"].orEmpty().isNotBlank()) o.put("streamSettings", stream(q, host))
+                if (listOf("type", "security", "fm", "fragment").any { q[it].orEmpty().isNotBlank() }) o.put("streamSettings", stream(q, host))
                 o
             }
             else -> error("xray: unsupported link")
         }
     }
 
-    /** fragment لینک (پنل ۳.۶۵): (packets, length, interval)؛ null اگر نیست یا شکلی که Xray قبول می‌کند ندارد */
-    fun fragment(link: String): Triple<String, String, String>? {
-        val l = link.trim()
-        if (HyUri.isLink(l) || l.substringBefore("://").lowercase() == "vmess") return null
-        val q = query(parts(l).third)
-        val v = q["fragment"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val p = v.split(",")
-        if (p.size != 3) return null
-        fun range(x: String): Boolean {
+    /**
+     * fragment لینک (پنل ۳.۶۵: «packets,length,interval») به شکل پوشش TCP هسته: بسته‌ی اول TLS (یا بسته‌های یک بازه) تکه‌تکه می‌رود.
+     * null اگر نیست یا شکلی که Xray قبول می‌کند ندارد (تکه‌ی بی‌اندازه و بسته‌ی صفرم کل کانفیگ را رد می‌کنند)
+     */
+    private fun fragment(q: Map<String, String>): JSONObject? {
+        val p = q["fragment"]?.split(",")?.map { it.trim() }?.takeIf { it.size == 3 } ?: return null
+        fun range(x: String, min: Int): Boolean {
             val a = x.substringBefore("-")
             val b = x.substringAfter("-", a)
-            return a.isNotEmpty() && b.isNotEmpty() && a.length <= 5 && b.length <= 5 && (a + b).all { it.isDigit() } && a.toInt() <= b.toInt()
+            return a.isNotEmpty() && b.isNotEmpty() && a.length <= 5 && b.length <= 5 && (a + b).all { it in '0'..'9' } && a.toInt() in min..b.toInt()
         }
-        val packets = p[0].trim()
-        if (!(packets == "tlshello" || range(packets)) || !range(p[1].trim()) || !range(p[2].trim())) return null
-        return Triple(packets, p[1].trim(), p[2].trim())
+        val (packets, length, interval) = p
+        if (!(packets == "tlshello" || range(packets, 1)) || !range(length, 1) || !range(interval, 0)) return null
+        return mask("fragment", JSONObject().put("packets", packets).put("lengths", JSONArray().put(length)).put("delays", JSONArray().put(interval)))
     }
 
-    /** کل کانفیگ Xray: یک ورودی SOCKS محلی و یک خروجی به سرور (با fragment لینک: از راه یک freedom که تکه می‌کند) */
+    /**
+     * خطی از گزارش هسته که برای پیدا کردن خرابی لازم است. هسته سطح info دارد، چون دلیل وصل نشدن به سرور (مثلاً گواهی نامعتبر) را
+     * فقط آن‌جا می‌نویسد؛ خط‌های عادی همان سطح (که مقصد کاربر را هم دارند) همین‌جا دور ریخته می‌شوند و نگه داشته نمی‌شوند.
+     */
+    fun notable(line: String): Boolean =
+        "[Info]" !in line && "[Debug]" !in line || "failed to process outbound traffic" in line
+
+    /** کل کانفیگ Xray: یک ورودی SOCKS محلی و یک خروجی به سرور. فهرست اتصال‌های کاربر (access) هیچ‌وقت نوشته نمی‌شود */
     fun config(link: String, serverIp: String, socksPort: Int, auth: SocksAuth): String {
         val out = outbound(link, serverIp).put("tag", "proxy")
-        val frag = fragment(link)?.let { (p, l, i) ->
-            val st = out.optJSONObject("streamSettings") ?: JSONObject().also { out.put("streamSettings", it) }
-            val so = st.optJSONObject("sockopt") ?: JSONObject().also { st.put("sockopt", it) }
-            so.put("dialerProxy", "fragment")
-            JSONObject().put("tag", "fragment").put("protocol", "freedom")
-                .put("settings", JSONObject().put("fragment", JSONObject().put("packets", p).put("length", l).put("interval", i)))
-        }
         val socks = JSONObject().put("tag", "socks").put("listen", auth.host).put("port", socksPort).put("protocol", "socks")
             .put("settings", auth.xraySettings())
             .put("sniffing", JSONObject().put("enabled", false))
         return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
+            .put("log", JSONObject().put("access", "none").put("loglevel", "info"))
             .put("inbounds", JSONArray().put(socks))
-            .put("outbounds", JSONArray().put(out).apply { if (frag != null) put(frag) }.put(JSONObject().put("protocol", "blackhole").put("tag", "block")))
+            .put("outbounds", JSONArray().put(out).put(JSONObject().put("protocol", "blackhole").put("tag", "block")))
             .toString()
     }
 }

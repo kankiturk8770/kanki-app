@@ -22,7 +22,7 @@ val flagTable = listOf(
     listOf("FR", "FRANCE", "PARIS", "فرانسه") to "🇫🇷",
     listOf("UK", "GB", "ENGLAND", "LONDON", "انگلیس") to "🇬🇧",
     listOf("US", "USA", "AMERICA", "آمریکا") to "🇺🇸",
-    listOf("AE", "UAE", "DUBAI", "امارات") to "🇦🇪",
+    listOf("AE", "UAE", "UNITED ARAB EMIRATES", "DUBAI", "امارات") to "🇦🇪",
     listOf("RU", "RUSSIA", "MOSCOW", "روسیه") to "🇷🇺",
     listOf("SE", "SWEDEN", "سوئد") to "🇸🇪",
     listOf("CA", "CANADA", "کانادا") to "🇨🇦",
@@ -202,10 +202,12 @@ private val cityFa = mapOf(
     "baku" to "باکو", "tehran" to "تهران",
 )
 
-/** شهر خروجی برای نمایش: شهری که از IP خروجی آمده (فارسی‌شده اگر شناخته‌شده است)، وگرنه شهر معمول آن کشور */
+/** شهر خروجی برای نمایش به زبان برنامه: شهری که از IP خروجی یا پنل آمده، وگرنه شهر معمول آن کشور */
 fun exitCityName(iso: String?, exitCity: String?): String? {
     val c = exitCity?.trim().orEmpty()
     if (c.isEmpty()) return cityName(iso)
-    if (LangState.en) return c
+    // a panel's admin may have written the city in Persian: an English screen shows its Latin name, never the Persian one
+    if (LangState.en) return if (isLatin(c)) c
+        else cityFa.entries.firstOrNull { it.value == c }?.key?.split(" ")?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } ?: cityName(iso)
     return cityFa[c.lowercase()] ?: c
 }

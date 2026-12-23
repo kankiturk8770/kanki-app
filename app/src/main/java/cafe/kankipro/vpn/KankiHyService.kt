@@ -4,11 +4,13 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.net.Inet4Address
@@ -33,8 +35,12 @@ class KankiHyService : VpnService() {
         const val START = "cafe.kankipro.vpn.HY_START"
         /** MTU پیش‌فرض کارت شبکه برای tun2socks (فقط داخل گوشی است؛ بزرگ‌تر یعنی بسته‌ی کمتر و سرعت بیشتر) */
         const val TUN_MTU = 8500
-        private const val HEV_FILE = "hev.yaml"
         private const val HEAL_TRIES = 2
+        /** مهلت پیدا کردن دوباره‌ی آدرس سرور روی شبکه‌ی تازه */
+        private const val RELOOK_MS = 4_000L
+        /** نگاه به شمارنده‌های tun2socks تا معلوم شود فایلش را خوانده: هر ۲۰۰ میلی‌ثانیه، حداکثر یک دقیقه */
+        private const val HEV_LOOK_MS = 200L
+        private const val HEV_LOOKS = 300
         /** مهلت باز شدن پراکسی محلی Xray و آماده شدن هسته‌ی WireGuard */
         private const val PROXY_WAIT_MS = 10_000L
         private const val AWG_WAIT_MS = 15_000L
@@ -59,6 +65,11 @@ class KankiHyService : VpnService() {
     @Volatile private var proc: Process? = null
     /** اجرای دوباره‌ی هسته‌ی همین اتصال با همان کارت VPN ([heal]) */
     @Volatile private var relaunch: (() -> Unit)? = null
+    /** نام سرور همین اتصال، و آی‌پی‌ای که مسیرهای کارت VPN فعلی آن را بیرون گذاشته‌اند */
+    private class Server(val host: String, val ip: InetAddress)
+    @Volatile private var server: Server? = null
+    /** همین اتصال برای آی‌پی دیگر سرور: هسته، کارت VPN و مسیرهای تازه ([renew]) */
+    @Volatile private var rebuild: ((InetAddress) -> Unit)? = null
     /** شبکه‌ی واقعی زیر VPN */
     private var under: UnderlyingNet? = null
     @Volatile private var lastNet: android.net.Network? = null
@@ -84,7 +95,8 @@ class KankiHyService : VpnService() {
         if (intent?.action == START) {
             val my = synchronized(this) { ++gen }
             val text = HyEngine.pending
-            if (text == null) { stopSelf(); return START_NOT_STICKY }
+            // the attempt was taken back (down) before the service got here: nothing stays, the notification neither
+            if (text == null) { shutdown(); return START_NOT_STICKY }
             HyEngine.crashed = false
             HyEngine.service = this
             restarts.reset()
@@ -100,7 +112,17 @@ class KankiHyService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private fun shutdownIfIdle() = synchronized(this) { if (tun == null && proc == null && HyEngine.service !== this) stopSelf() }
+    private fun shutdownIfIdle() = synchronized(this) { if (tun == null && proc == null && HyEngine.service !== this) leave() }
+
+    /**
+     * the end of the service's work. Always-On binds the service, and stopSelf() alone never ends a bound one: the foreground notice
+     * is taken away first, so «connecting…» never stays without a connection.
+     */
+    private fun leave() {
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+            .onFailure { android.util.Log.w("KankiVPN", "foreground: ${it.javaClass.simpleName}") }
+        stopSelf()
+    }
 
     private fun goForeground() {
         val n = KankiNotif.build(this, LastConfig.title(this), tr("در حال اتصال…"))
@@ -161,6 +183,8 @@ class KankiHyService : VpnService() {
      */
     private fun followNetwork(my: Int) = synchronized(this) {
         if (cancelled(my)) return@synchronized
+        // a card rebuilt for a new address of the server ([renew]): the same network watch goes on
+        if (under != null) return@synchronized
         val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return@synchronized
         try {
             under = UnderlyingNet(cm) { net -> onNetwork(net, my) }.also { it.start() }
@@ -184,7 +208,7 @@ class KankiHyService : VpnService() {
     }
 
     /**
-     * تونل جواب می‌دهد؟ اگر نه، هسته با همان کارت VPN از نو اجرا می‌شود (حداکثر [HEAL_TRIES] بار). true یعنی تونل جواب داد.
+     * تونل جواب می‌دهد؟ اگر نه، هسته از نو اجرا می‌شود ([renew]، حداکثر [HEAL_TRIES] بار). true یعنی تونل جواب داد.
      * WireGuard/AmneziaWG و TCP معمولاً خودشان روی شبکه‌ی تازه ادامه می‌دهند و همان بررسی اول کافی است.
      */
     fun heal(my: Int = gen): Boolean = healLock.withLock {
@@ -192,7 +216,7 @@ class KankiHyService : VpnService() {
         if (cancelled(my) || HyEngine.state != HyEngine.UP) return false
         repeat(HEAL_TRIES) {
             if (alive(my)) return true
-            if (cancelled(my) || !swapCore(my)) return false
+            if (cancelled(my) || !renew(my)) return false
         }
         alive(my)
     }
@@ -200,9 +224,16 @@ class KankiHyService : VpnService() {
     private fun alive(my: Int): Boolean =
         !cancelled(my) && HyEngine.state == HyEngine.UP && (RealPing.quick(0) != null || RealPing.quick(1) != null)
 
-    /** هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند؛ کارت VPN و tun2socks دست نمی‌خورند، پس ترافیک بیرون نمی‌رود */
-    private fun swapCore(my: Int): Boolean {
-        val start = relaunch ?: return false
+    /**
+     * هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند. آدرس سرور اول روی شبکه‌ی فعلی گوشی از نو پرسیده می‌شود:
+     *   همان آی‌پی قبلی  کارت VPN و tun2socks دست نمی‌خورند
+     *   آی‌پی دیگر        کارت تازه با مسیرهای تازه (وگرنه بسته‌های هسته به آی‌پی تازه دور خود VPN می‌چرخید). کارت قبلی تا نشستن
+     *                    کارت تازه می‌ماند، پس در هیچ حالت ترافیکی بیرون نمی‌رود.
+     */
+    private fun renew(my: Int): Boolean {
+        val moved = newAddress()
+        val again = rebuild
+        val start = if (moved != null && again != null) ({ again(moved) }) else relaunch ?: return false
         val old = synchronized(this) {
             if (cancelled(my)) return false
             proc.also { proc = null }
@@ -216,6 +247,15 @@ class KankiHyService : VpnService() {
             crash(my, e.message ?: e.javaClass.simpleName)
             false
         }
+    }
+
+    /** آی‌پی تازه‌ی سرور روی شبکه‌ی فعلی گوشی؛ null یعنی همان قبلی (عوض نشده، خود کانفیگ آی‌پی است، یا جوابی نیامد) */
+    private fun newAddress(): InetAddress? {
+        val s = server ?: return null
+        if (isIpLiteral(s.host)) return null
+        val net = lastNet ?: UnderlyingNet.current(this) ?: return null
+        val now = Lookup.all(s.host, RELOOK_MS) { net.getAllByName(it) } ?: return null
+        return movedAddress(s.ip, now)
     }
 
     private fun keepLog(line: String) = synchronized(log) {
@@ -255,58 +295,73 @@ class KankiHyService : VpnService() {
     private fun gameGate(fd: ParcelFileDescriptor, apps: List<String>): AppGate =
         AppGate(this, fd, AppGate.uidsOf(this, GameApps.gatePackages(apps)) + android.os.Process.myUid(), tunDns)
 
-    /** کارت شبکه‌ی VPN و tun2socks به پراکسی SOCKS محلی هسته (Hysteria2 و Xray)؛ excluded: برنامه‌هایی که از VPN رد نمی‌شوند */
-    private fun tunUp(session: String, ip: InetAddress, socksPort: Int, auth: SocksAuth, mtu: Int, dns: List<String>, excluded: List<String>, my: Int) {
-        val b = Builder()
-            .setSession(session)
-            .setMtu(mtu)
-            .addAddress("198.18.0.1", 32)
+    /** کارت VPN، مشترک همه‌ی پروتکل‌ها: مسیرها (بی آی‌پی سرور) و DNS، فقط IPv4 (کارت آدرس IPv6 ندارد و چنین DNSی هیچ جوابی نمی‌گیرد) */
+    private fun card(session: String, mtu: Int, ip: InetAddress, dns: List<String>): Builder {
+        val b = Builder().setSession(session).setMtu(mtu)
         serverRoutes(b, ip)
-        tunDns = dns
-        dns.forEach { d -> runCatching { b.addDnsServer(d) } }
-        exclude(b, excluded)
+        tunDns = dns.filter { ':' !in it }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+        tunDns.forEach { d -> runCatching { b.addDnsServer(d) }.onFailure { android.util.Log.w("KankiVPN", "dns: ${it.javaClass.simpleName}") } }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+        lastNet?.let { b.setUnderlyingNetworks(arrayOf(it)) }
+        return b
+    }
 
-        val hevFile = writeHev(mtu, socksPort, auth)
+    /**
+     * [b] بالا می‌آید و کارت VPN این اتصال می‌شود. اگر کارتی از پیش هست ([renew])، اندروید کارت تازه را همان لحظه جایش می‌گذارد و بعد
+     * قبلی با هر چه از آن می‌خواند بسته می‌شود. زیر قفل: پس از لغو یا قطع، VPN هرگز بی‌صدا بالا نمی‌آید.
+     */
+    private fun takeCard(b: Builder, host: String, ip: InetAddress, my: Int): ParcelFileDescriptor {
+        if (cancelled(my)) error("cancelled")
+        val fd = b.establish() ?: error("VPN permission is missing")
+        if (tun != null) dropCard()
+        tun = fd
+        server = Server(host, ip)
+        return fd
+    }
 
-        // بررسی لغو و بالا آوردن VPN با هم (زیر یک قفل با shutdown) انجام می‌شود؛
-        // پس اگر زمان تمام شده یا کاربر قطع کرده، VPN دیگر بی‌صدا وصل نمی‌شود
+    /** کارت VPN و هر چه از آن می‌خواند: tun2socks (با فایلش) و دروازه‌ی گیمینگ */
+    private fun dropCard() {
+        if (TProxyService.loaded) runCatching { TProxyService.TProxyStopService() }.onFailure { android.util.Log.w("KankiVPN", "tun2socks stop: ${it.javaClass.simpleName}") }
+        hevRead?.cancel()
+        hevRead = null
+        HevConfig.clear(this)
+        gate?.stop()
+        gate = null
+        runCatching { tun?.close() }.onFailure { android.util.Log.w("KankiVPN", "card close: ${it.javaClass.simpleName}") }
+        tun = null
+    }
+
+    /** کارت VPN و tun2socks به پراکسی SOCKS محلی هسته (Hysteria2 و Xray)؛ excluded: برنامه‌هایی که از VPN رد نمی‌شوند */
+    private fun tunUp(session: String, host: String, ip: InetAddress, socks: LocalSocks, mtu: Int, dns: List<String>, excluded: List<String>, my: Int) {
+        val b = card(session, mtu, ip, dns).addAddress("198.18.0.1", 32)
+        exclude(b, excluded)
         synchronized(this) {
-            if (cancelled(my)) error("cancelled")
-            val fd = b.establish() ?: error("VPN permission is missing")
-            tun = fd
-            if (!TProxyService.TProxyStartService(hevFile.path, fd.fd)) error("tun2socks did not start")
+            // tun2socks counts from zero again: what the card before it carried stays in the total
+            val before = HyEngine.stats()
+            val fd = takeCard(b, host, ip, my)
+            if (before != null) { HyEngine.coreRx = before.first; HyEngine.coreTx = before.second }
+            val f = HevConfig.write(this, mtu, socks)
+            if (!TProxyService.TProxyStartService(f.path, fd.fd)) error("tun2socks did not start")
+            hevRead = dropWhenRead(f)
+            HyEngine.socks = socks
+            HyEngine.gated = false
             HyEngine.state = HyEngine.UP
         }
         followNetwork(my)
     }
 
     /**
-     * تنظیمات hev-socks5-tunnel: MTU بزرگ کارت داخلی (سربار کمتر، سرعت بیشتر). کتابخانه فقط فایل می‌خواند؛ رمز پراکسی محلی همان
-     * لحظه‌ای که خوانده و بسته شد از گوشی پاک می‌شود (و در هر حال با shutdown).
+     * tun2socks فایلش را روی رشته‌ی خودش می‌خواند و می‌بندد و فقط بعد از آن بسته‌ها را می‌شمارد: اولین بسته‌ی شمرده‌شده یعنی فایل دیگر
+     * لازم نیست. اگر هیچ بسته‌ای نیامد، با پایین آمدن تونل پاک می‌شود.
      */
-    private fun writeHev(mtu: Int, socksPort: Int, auth: SocksAuth): File {
-        val hevCfg = "tunnel:\n  mtu: $mtu\n  ipv4: 198.18.0.1\nsocks5:\n  port: $socksPort\n  address: ${auth.host}\n  udp: 'udp'\n" +
-            "  username: '${auth.user}'\n  password: '${auth.pass}'\n" +
-            "misc:\n  task-stack-size: 81920\n"
-        val f = File(filesDir, HEV_FILE).apply { writeText(hevCfg) }
-        hevSeen = watchRead(f)
-        return f
-    }
-
-    @Suppress("DEPRECATION")   // the File constructor needs Android 10
-    private fun watchRead(f: File) = object : android.os.FileObserver(f.path, CLOSE_NOWRITE) {
-        override fun onEvent(event: Int, path: String?) {
-            stopWatching()
-            removeFile(f)
+    private fun dropWhenRead(f: File): Job = scope.launch {
+        repeat(HEV_LOOKS) {
+            delay(HEV_LOOK_MS)
+            if (TProxyService.TProxyGetStats().any { it > 0 }) { HevConfig.remove(f); return@launch }
         }
-    }.also { it.startWatching() }
-
-    private fun removeFile(f: File) {
-        if (f.exists() && !f.delete()) android.util.Log.w("KankiVPN", "${f.name} not removed")
     }
 
-    private var hevSeen: android.os.FileObserver? = null
+    private var hevRead: Job? = null
     @Volatile private var gate: AppGate? = null
 
     /** سرورهای DNS آخرین کارت شبکه‌ی ساخته‌شده (دروازه فقط DNS به همین‌ها را بی‌پرسش رد می‌کند) */
@@ -382,24 +437,31 @@ class KankiHyService : VpnService() {
     /** Hysteria2 و Xray: هر دو با هسته‌ی Xray (libxray.so)، یک پراکسی SOCKS محلی و tun2socks */
     private fun startProxy(link: String, lines: List<String>, my: Int) {
         fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
-        val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+        val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val mtu = v("MTU")?.toIntOrNull()?.coerceIn(1280, 9000) ?: TUN_MTU
         if (!TProxyService.loaded) error("xray: tun2socks library is missing in this build")
         val bin = File(applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) error("xray: core is missing in this build")
 
         val (host, _) = XrayCfg.endpoint(link)
-        val ip = resolve(host, my)
-        val auth = SocksAuth.random()
-        val socksPort = auth.freePort()
-        val cfg = XrayCfg.config(link, ip.hostAddress ?: host, socksPort, auth)
-        val launch = {
-            val p = startCore(listOf(bin.path, "run", "-c", "stdin:"), "xray", cfg, my) { keepLog(it) }
-            awaitProxy(p, auth, socksPort, my)
+        val name = if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray"
+        val excluded = excludedApps(lines)
+        HyEngine.coreRx = 0
+        HyEngine.coreTx = 0
+        val open = { ip: InetAddress ->
+            val auth = SocksAuth.random()
+            val socks = LocalSocks(auth, auth.freePort())
+            val cfg = XrayCfg.config(link, ip.hostAddress ?: host, socks.port, auth)
+            val launch = {
+                val p = startCore(listOf(bin.path, "run", "-c", "stdin:"), "xray", cfg, my) { if (XrayCfg.notable(it)) keepLog(it) }
+                awaitProxy(p, auth, socks.port, my)
+            }
+            launch()
+            relaunch = launch
+            tunUp(name, host, ip, socks, mtu, dns, excluded, my)
         }
-        launch()
-        relaunch = launch
-        tunUp(if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray", ip, socksPort, auth, mtu, dns, excludedApps(lines), my)
+        rebuild = open
+        open(resolve(host, my))
     }
 
     // ---------------------------------------------------------------- WireGuard / AmneziaWG
@@ -415,40 +477,34 @@ class KankiHyService : VpnService() {
         val bin = File(applicationInfo.nativeLibraryDir, "libawg.so")
         if (!bin.exists()) error("wireguard: the core is missing in this build")
         val cfg = WgConf.parse(text)
-        val ip = resolve(cfg.host, my)
-        val uapi = cfg.uapi(ip)
         val mtu = (cfg.mtu ?: 1280).coerceIn(1280, 1500)
-        val dns = cfg.dns.filter { ':' !in it }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
         val sock = File(filesDir, "awg.sock")
         HyEngine.coreRx = 0
         HyEngine.coreTx = 0
-        // the core prints READY once it has the VPN card; an exit before that ends the wait with its own words
-        val launch = { card: ParcelFileDescriptor ->
-            val ready = CountDownLatch(1)
-            val base = HyEngine.coreRx to HyEngine.coreTx
-            val p = startCore(listOf(bin.path, "client", "--sock", sock.path, "--mtu", mtu.toString()), "wireguard", uapi, my) { awgLine(it, base, ready) }
-            sendTun(sock, card, p, my)
-            awaitReady(p, ready, my)
+        val open = { ip: InetAddress ->
+            val uapi = cfg.uapi(ip)
+            // the core prints READY once it has the VPN card; an exit before that ends the wait with its own words
+            val launch = { card: ParcelFileDescriptor ->
+                val ready = CountDownLatch(1)
+                val base = HyEngine.coreRx to HyEngine.coreTx
+                val p = startCore(listOf(bin.path, "client", "--sock", sock.path, "--mtu", mtu.toString()), "wireguard", uapi, my) { awgLine(it, base, ready) }
+                sendTun(sock, card, p, my)
+                awaitReady(p, ready, my)
+            }
+            val b = card("Kanki · WireGuard", mtu, ip, cfg.dns)
+            if (games == null) exclude(b, excludedApps(lines))
+            // دروازه فقط IPv4 را می‌شناسد: IPv6 بی آدرس (برنامه‌ها فوری IPv4 می‌گیرند)، مسیر ::/0 در serverRoutes تا بیرون نرود
+            cfg.addresses.filter { it.ip is Inet4Address }.forEach { a -> b.addAddress(a.ip, a.len) }
+            val card = synchronized(this) { gated(takeCard(b, cfg.host, ip, my), games) }
+            launch(card)
+            relaunch = { launch(card) }
         }
-
-        val b = Builder().setSession("Kanki · WireGuard").setMtu(mtu)
-        if (games == null) exclude(b, excludedApps(lines))
-        // دروازه فقط IPv4 را می‌شناسد: IPv6 بی آدرس (برنامه‌ها فوری IPv4 می‌گیرند)، مسیر ::/0 در serverRoutes تا بیرون نرود
-        cfg.addresses.filter { it.ip is Inet4Address }.forEach { a -> b.addAddress(a.ip, a.len) }
-        serverRoutes(b, ip)
-        tunDns = dns
-        dns.forEach { d -> runCatching { b.addDnsServer(d) } }
-        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
-        val fd = synchronized(this) {
-            if (cancelled(my)) error("wireguard: cancelled")
-            (b.establish() ?: error("VPN permission is missing")).also { tun = it }
-        }
-        val card = gated(fd, games, my)
-        launch(card)
-        relaunch = { launch(card) }
+        rebuild = open
+        open(resolve(cfg.host, my))
         synchronized(this) {
             if (cancelled(my)) error("wireguard: cancelled")
             HyEngine.awg = true
+            HyEngine.gated = gate != null
             HyEngine.state = HyEngine.UP
         }
         followNetwork(my)
@@ -481,14 +537,9 @@ class KankiHyService : VpnService() {
         }
     }
 
-    /** «فقط بازی»: دروازه‌ی تازه روی کارت fd و سر دیگرش برای هسته؛ وگرنه خود کارت */
-    private fun gated(fd: ParcelFileDescriptor, games: List<String>?, my: Int): ParcelFileDescriptor {
-        if (games == null) return fd
-        return synchronized(this) {
-            if (cancelled(my)) error("cancelled")
-            gameGate(fd, games).also { gate = it; it.start() }.inner
-        }
-    }
+    /** «فقط بازی»: دروازه‌ی تازه روی کارت fd و سر دیگرش برای هسته؛ وگرنه خود کارت (زیر قفل) */
+    private fun gated(fd: ParcelFileDescriptor, games: List<String>?): ParcelFileDescriptor =
+        if (games == null) fd else gameGate(fd, games).also { gate = it; it.start() }.inner
 
     /** کارت VPN را از راه سوکت یونیکس (SCM_RIGHTS) به هسته می‌دهد؛ هسته سوکت را کمی بعد از شروع باز می‌کند */
     private fun sendTun(sock: File, fd: ParcelFileDescriptor, p: Process, my: Int) {
@@ -523,6 +574,9 @@ class KankiHyService : VpnService() {
         }
     }
 
+    /** what the core said about the server's certificate, if that is why nothing answers */
+    fun certFault(): String? = synchronized(log) { log.lines().lastOrNull { CERT_FAULT.containsMatchIn(it) }?.trim()?.takeLast(300) }
+
     private fun lastLog(): String = synchronized(log) {
         log.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(3).joinToString(" | ").takeLast(400)
     }
@@ -545,24 +599,21 @@ class KankiHyService : VpnService() {
     fun shutdown() {
         gen++   // هر تلاش در حال اجرا لغو می‌شود
         HyEngine.awg = false
+        HyEngine.gated = false
+        HyEngine.socks = null
         relaunch = null
+        rebuild = null
+        server = null
         healJob?.cancel()
         healJob = null
         lastNet = null
         runCatching { under?.stop() }.onFailure { android.util.Log.w("KankiVPN", "network callback: ${it.javaClass.simpleName}") }
         under = null
-        if (TProxyService.loaded) runCatching { TProxyService.TProxyStopService() }
-        gate?.stop()
-        gate = null
-        runCatching { tun?.close() }
-        tun = null
+        dropCard()
         proc?.let { Cores.stop(it) }
         proc = null
-        hevSeen?.stopWatching()
-        hevSeen = null
-        removeFile(File(filesDir, HEV_FILE))
         if (HyEngine.service === this) HyEngine.service = null
-        runCatching { stopSelf() }
+        leave()
     }
 
     override fun onRevoke() {

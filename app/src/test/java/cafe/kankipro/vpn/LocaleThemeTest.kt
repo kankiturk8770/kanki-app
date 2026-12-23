@@ -1,0 +1,98 @@
+package cafe.kankipro.vpn
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** 1.55: the English screens hold no Persian (texts, countries, cities) and the app has exactly its four themes */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class LocaleThemeTest {
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private val persian = Regex("[\\u0600-\\u06FF]")
+
+    private fun newState(): AppState {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        return AppState.from(app)
+    }
+
+    @After fun down() { LangState.lang = "fa"; ThemeState.set("kanki") }
+
+    /** every Persian literal of the app's own code has an English entry; a text added without one fails here */
+    @Test
+    fun every_persian_text_has_an_english_one() {
+        // these files carry their own English next to the Persian (guide steps, country and city names)
+        val own = setOf("I18n.kt", "Guide.kt", "Names.kt")
+        // the language's own name, two halves of the home card's line ([SubUi.quotaLine]) and marks read from the panel
+        val data = setOf("فارسی", " گیگ مصرف‌شده", " گیگ مانده", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
+        val token = Regex("\"\"\"[\\s\\S]*?\"\"\"+|\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\"|//[^\\n]*|/\\*[\\s\\S]*?\\*/|'(?:\\\\.[^']*|[^'\\\\])'")
+        val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") && f.name !in own }!!
+        assertTrue("the sources are found", files.size > 40)
+        LangState.lang = "en"
+        val missing = files.flatMap { f ->
+            token.findAll(f.readText()).map { it.value }
+                .filter { it.startsWith("\"") && !it.startsWith("\"\"\"") }
+                .map { it.drop(1).dropLast(1) }
+                .filter { persian.containsMatchIn(it) && it !in data && tr(it) == it }
+                .map { "${f.name}: $it" }.toList()
+        }
+        assertEquals(emptyList<String>(), missing.distinct())
+    }
+
+    @Test
+    fun an_english_screen_names_every_place_in_english() {
+        LangState.lang = "en"
+        assertEquals(listOf("Germany", "France", "Turkey", "United Arab Emirates"), listOf("DE", "FR", "TR", "AE").map { countryName(it) })
+        assertEquals(listOf("Frankfurt", "Paris", "Istanbul"), listOf("DE", "FR", "TR").map { cityName(it) })
+        for (iso in java.util.Locale.getISOCountries()) for (n in listOfNotNull(countryName(iso), cityName(iso), exitCityName(iso, "یک شهر")))
+            assertTrue("$iso: $n", !persian.containsMatchIn(n))
+        // a city the panel's admin wrote in Persian
+        assertEquals("Berlin", exitCityName("DE", "برلین"))
+        assertEquals("Frankfurt", exitCityName("DE", "شهری دیگر"))
+        assertEquals("Nuremberg", exitCityName("DE", "Nuremberg"))
+        LangState.lang = "fa"
+        assertEquals("نورنبرگ", exitCityName("DE", "Nuremberg"))
+    }
+
+    /** the servers are named when they are shown, so a language switch reaches them at once (no reload of the account) */
+    @Test
+    fun switching_the_language_renames_the_servers_at_once() {
+        val s = newState()
+        s.account = SubscriptionApi.parse(javaClass.classLoader!!.getResource("sub-panel-3.32.html")!!.readText(), "https://panel.example.com")
+        s.nodeIso["de"] = "DE"
+        s.nodeCity["de"] = "Frankfurt am Main"
+        assertEquals("آلمان · فرانکفورت", s.placeName("de"))
+        s.setLang("en")
+        assertTrue(s.placeName("de"), s.placeName("de").startsWith("Germany · Frankfurt"))
+        s.nodeCity["de"] = "فرانکفورت"
+        assertTrue(s.placeName("de"), s.placeName("de").startsWith("Germany · Frankfurt"))
+        s.setLang("fa")
+        assertEquals("آلمان · فرانکفورت", s.placeName("de"))
+    }
+
+    @Test
+    fun there_are_four_themes_and_a_retired_one_becomes_the_default() {
+        assertEquals(listOf("kanki", "vulcan", "malt", "tiffany"), Themes.map { it.id })
+        assertEquals(listOf("Kanki Default", "Vulcanico", "Gold Matt", "Tiffany Pro"), Themes.map { ThemeNames[it.id] })
+        assertEquals("every accent is its own", 4, Themes.map { it.gold }.distinct().size)
+        val prefs = SecurePrefs.get(app)
+        for (old in listOf("cyber", "cyprus")) {
+            prefs.edit().putString("theme", old).commit()
+            newState()
+            assertEquals(old, "kanki", ThemeState.targetId)
+            assertEquals(old, "kanki", prefs.getString("theme", null))
+        }
+        prefs.edit().putString("theme", "malt").commit()
+        newState()
+        assertEquals("malt", ThemeState.targetId)
+        assertNotNull(ThemeNames[ThemeState.targetId])
+    }
+}

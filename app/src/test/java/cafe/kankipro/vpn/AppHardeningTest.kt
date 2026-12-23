@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 1.45: the code never in a URL, no panel address in the code, encrypted storage, Xray fragment, node parents */
+/** 1.45: the code never in a URL, no panel address in the code, encrypted storage, node parents */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class AppHardeningTest {
@@ -85,28 +85,6 @@ class AppHardeningTest {
         fresh.edit().putString("code", "kanki-1-new0").commit()
         assertEquals("kanki-1-new0", fresh.getString("code", null))
         useSoftKeys()
-    }
-
-    @Test
-    fun xray_fragment_of_the_panel_link() {
-        val link = "vless://11111111-2222-3333-4444-555555555555@x.example:443?security=tls&type=tcp&sni=x.example&fragment=tlshello%2C100-200%2C10-20#a"
-        assertEquals(Triple("tlshello", "100-200", "10-20"), XrayCfg.fragment(link))
-        val cfg = JSONObject(XrayCfg.config(link, "203.0.113.9", 10808, SocksAuth("u", "p")))
-        val outs = cfg.getJSONArray("outbounds")
-        val proxy = outs.getJSONObject(0)
-        assertEquals("fragment", proxy.getJSONObject("streamSettings").getJSONObject("sockopt").getString("dialerProxy"))
-        val frag = (0 until outs.length()).map { outs.getJSONObject(it) }.first { it.optString("tag") == "fragment" }
-        assertEquals("freedom", frag.getString("protocol"))
-        assertEquals("100-200", frag.getJSONObject("settings").getJSONObject("fragment").getString("length"))
-        // malformed fragments are ignored, never passed to Xray
-        for (bad in listOf("tlshello", "tlshello,100-200", "evil,1-2,1-2", "tlshello,200-100,1-2", "tlshello,1-2,1-2,9", "tlshello,123456-1,1-2")) {
-            val l = link.replace("tlshello%2C100-200%2C10-20", bad.replace(",", "%2C"))
-            assertNull(bad, XrayCfg.fragment(l))
-            val c = JSONObject(XrayCfg.config(l, "203.0.113.9", 10808, SocksAuth("u", "p")))
-            assertFalse(c.toString().contains("dialerProxy"))
-        }
-        // vmess links carry none
-        assertNull(XrayCfg.fragment("vmess://e30="))
     }
 
     @Test

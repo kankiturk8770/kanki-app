@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -16,6 +17,28 @@ internal fun <N> bestNet(nets: Map<N, NetFacts>): N? =
  * شبکه‌ی واقعی زیر VPN (وای‌فای یا دیتا) از خود اندروید، بی هیچ تأخیر حدسی: [onBest] با هر عوض شدن، null وقتی هیچ شبکه‌ای نمانده.
  */
 internal class UnderlyingNet(private val cm: ConnectivityManager, private val onBest: (Network?) -> Unit) {
+    companion object {
+        private fun factsOf(c: NetworkCapabilities) = NetFacts(
+            validated = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            rank = when {
+                c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
+                c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+                else -> 2
+            },
+        )
+
+        /** همان شبکه، همین لحظه و بی گوش دادن؛ null یعنی گوشی به هیچ شبکه‌ای وصل نیست */
+        fun current(ctx: Context): Network? {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return null
+            // allNetworks: the only way to see the real networks at once while the app's own VPN is up
+            @Suppress("DEPRECATION")
+            val all = cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }.filter { (_, c) ->
+                !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+            return bestNet(all.associateTo(LinkedHashMap()) { (n, c) -> n to factsOf(c) })
+        }
+    }
+
     private val nets = LinkedHashMap<Network, NetFacts>()
     private var best: Network? = null
     private var running = false
@@ -24,15 +47,6 @@ internal class UnderlyingNet(private val cm: ConnectivityManager, private val on
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update { nets[network] = factsOf(caps) }
         override fun onLost(network: Network) = update { nets.remove(network) }
     }
-
-    private fun factsOf(c: NetworkCapabilities) = NetFacts(
-        validated = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-        rank = when {
-            c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 0
-            c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
-            else -> 2
-        },
-    )
 
     private fun update(change: () -> Unit) {
         val now = synchronized(this) {

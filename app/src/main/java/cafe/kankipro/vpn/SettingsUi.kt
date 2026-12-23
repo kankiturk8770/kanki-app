@@ -1,8 +1,11 @@
 package cafe.kankipro.vpn
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -10,10 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -110,7 +118,7 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
 
         Spacer(Modifier.height(D.S4))
         T("Kanki VPN · v${ui.version}", size = 12.sp, color = K.Sub, font = Poppins, ltr = true, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(D.S4))
+        Spacer(Modifier.height(D.S4 + NAV_RISE))
     }
 }
 
@@ -190,7 +198,9 @@ fun DnsPicker(current: String, onSet: (String) -> Unit) {
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Gold, unfocusedBorderColor = K.Line, cursorColor = K.Gold),
                 )
             }
-            if (customBad) T(trf("فقط آدرس IP، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS), size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
+            val hint = if (DnsOptions.looksIpv6(custom)) tr("DNS از نوع IPv6 پشتیبانی نمی‌شود؛ فقط آدرس IPv4 وارد کنید")
+                else trf("فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS)
+            if (customBad) T(hint, size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
         }
         T("تغییر DNS از اتصال بعدی اعمال می‌شود", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
     }
@@ -211,80 +221,52 @@ private fun DnsRow(title: String, sub: String, selected: Boolean, onClick: () ->
     }
 }
 
-/**
- * انتخاب تم (۱.۳۲): شش تم شیشه‌ای در دو ردیف سه‌تایی. هر خانه یک دایره از زمینه و رنگ نئونی همان تم و نامش؛
- * انتخاب‌شده حلقه‌ی نئونی می‌گیرد.
- */
+/** انتخاب تم (۱.۵۵): چهار دایره‌ی رنگ در یک ردیف، هر کدام با نام تم زیرش */
 @Composable
 fun ThemePicker(onSet: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = D.S2)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SettingIcon("palette", K.Accent)
             Spacer(Modifier.width(D.S3))
             T("تم برنامه", size = D.TxtTitle)
         }
-        Spacer(Modifier.height(D.S3))
-        Themes.chunked(3).forEachIndexed { ri, rowItems ->
-            if (ri > 0) Spacer(Modifier.height(D.S2))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
-                rowItems.forEach { p ->
-                    val sel = ThemeState.targetId == p.id
-                    ThemePreview(p, sel, Modifier.weight(1f)) { onSet(p.id) }
-                }
-            }
+        Spacer(Modifier.height(D.S2))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            Themes.forEach { p -> ThemeSwatch(p, ThemeState.targetId == p.id, Modifier.weight(1f)) { onSet(p.id) } }
         }
     }
 }
 
 /**
- * ۱.۴۵.۱: هر تم یک پیش‌نمایش واقعی از صفحه‌ی خودش، فقط با رنگ‌های همان تم (نه تم فعلی): زمینه‌ی گرادیان، نور رنگ
- * اصلی، دکمه‌ی پاور، دو نقطه‌ی رنگ حالت‌ها، یک خط متن و زیرمتن به رنگ متن همان تم (تا کنتراستش دیده شود) و نوار تب‌ها.
- * انتخاب‌شده: قاب دولایه‌ی رنگ همان تم و تیک در گوشه‌ی شروع (راست در فارسی). کل کارت یک گزینه‌ی رادیویی است.
+ * یک تم: دایره‌ی گرادیان دو رنگ همان تم با حلقه‌ی نئونی باریک دورش (نه رنگ تم فعلی). انتخاب‌شده: حلقه‌ی پررنگ با هاله و تیک واضح
+ * وسط. دایره و نام با هم یک گزینه‌ی رادیویی‌اند.
  */
 @Composable
-private fun ThemePreview(p: Palette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(D.RM)
+private fun ThemeSwatch(p: Palette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val on by animateFloatAsState(if (sel) 1f else 0f, tween(240), label = "swatch")
     Column(
-        modifier.clip(shape).selectable(selected = sel, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick).padding(2.dp),
+        modifier.clip(RoundedCornerShape(D.RM)).selectable(selected = sel, role = Role.RadioButton, onClick = onClick).padding(vertical = D.S1),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.fillMaxWidth().height(88.dp)
-                .border(if (sel) 2.dp else 0.dp, if (sel) p.gold.copy(alpha = .45f) else Color.Transparent, RoundedCornerShape(D.RM + 2.dp))
-                .padding(if (sel) 3.dp else 0.dp)
-                .clip(shape)
-                .background(Brush.verticalGradient(listOf(p.bgTop, p.bgMid, p.bgBottom)))
-                .border(if (sel) 2.dp else 1.dp, if (sel) p.gold else p.sub.copy(alpha = .30f), shape)
-                .drawBehind {
-                    val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height * .40f)
-                    // نور رنگ اصلی تم پشت دکمه
-                    drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .42f), Color.Transparent), center = c, radius = size.minDimension * .5f), size.minDimension * .5f, c)
-                    // دکمه‌ی پاور کوچک: حلقه‌ی رنگ تم و نشان پاور
-                    val r = size.minDimension * .2f
-                    drawCircle(p.bgMid, r, c)
-                    drawCircle(p.gold, r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                    val ir = r * .5f
-                    drawArc(p.power, -60f, 300f, false, topLeft = c - androidx.compose.ui.geometry.Offset(ir, ir),
-                        size = androidx.compose.ui.geometry.Size(ir * 2, ir * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                    drawLine(p.power, c - androidx.compose.ui.geometry.Offset(0f, ir * 1.15f), c - androidx.compose.ui.geometry.Offset(0f, ir * .2f), 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    // دو حالت دو طرف دکمه، به رنگ‌های همان تم
-                    val dr = 2.6.dp.toPx()
-                    listOf(p.modeAnti to -1f, p.modeGame to 1f).forEach { (col, x) ->
-                        drawCircle(col, dr, c + androidx.compose.ui.geometry.Offset(x * r * 2.1f, 0f))
-                    }
-                    // نوار پایین (مثل نوار تب‌ها)
-                    drawRoundRect(Brush.verticalGradient(listOf(p.navTop, p.navBottom)), topLeft = androidx.compose.ui.geometry.Offset(size.width * .2f, size.height * .88f),
-                        size = androidx.compose.ui.geometry.Size(size.width * .6f, size.height * .06f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f))
-                },
-        ) {
-            // متن نمونه به رنگ متن همان تم روی زمینه‌ی همان تم
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                T("Kanki", size = 9.sp, color = p.text, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1)
-                T("متصل", size = 7.5.sp, color = p.sub, weight = FontWeight.Bold, maxLines = 1)
+        Canvas(Modifier.size(52.dp)) {
+            val ring = 20.dp.toPx()
+            if (on > 0f) drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .55f * on), Color.Transparent), radius = 26.dp.toPx()), 26.dp.toPx())
+            drawCircle(p.bgBottom, ring)
+            drawCircle(p.gold.copy(alpha = .16f + .14f * on), ring, style = Stroke(4.dp.toPx()))
+            drawCircle(p.gold.copy(alpha = .55f + .45f * on), ring, style = Stroke((1.2f + .8f * on).dp.toPx()))
+            val dot = 15.dp.toPx()
+            drawCircle(Brush.linearGradient(listOf(p.goldLight, p.gold, p.gold2), Offset(center.x - dot, center.y - dot), Offset(center.x + dot, center.y + dot)), dot)
+            if (on > 0f) {
+                val u = 1.dp.toPx()
+                val tick = Path().apply {
+                    moveTo(center.x - 6.2f * u, center.y + .4f * u)
+                    lineTo(center.x - 1.8f * u, center.y + 4.8f * u)
+                    lineTo(center.x + 6.6f * u, center.y - 4.6f * u)
+                }
+                drawPath(tick, p.onGold.copy(alpha = on), style = Stroke(2.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
-            if (sel) Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { CheckMark(true, 16.dp, p.gold) }
         }
-        Spacer(Modifier.height(5.dp))
-        T(ThemeNames[p.id] ?: p.id, size = 10.5.sp, color = if (sel) K.Text else K.Sub, font = Poppins, weight = if (sel) FontWeight.Bold else FontWeight.SemiBold, ltr = true, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        T(ThemeNames[p.id] ?: p.id, size = 10.5.sp, color = if (sel) K.Text else K.Sub, font = Poppins, weight = if (sel) FontWeight.Bold else FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
     }
 }

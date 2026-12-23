@@ -275,17 +275,9 @@ fun SmallLine(text: String, modifier: Modifier = Modifier, color: Color = K.Gold
     ) { T(text, size = 13.sp, color = color, weight = FontWeight.Bold) }
 }
 
-/** عنوان یک بخش با زیرعنوان اختیاری */
+/** عنوان یک صفحه */
 @Composable
-fun Heading(title: String, sub: String? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            T(title, size = D.TxtPage, color = K.Text, weight = FontWeight.Black)
-            sub?.let { T(it, size = 12.sp, color = K.Sub, weight = FontWeight.Normal) }
-        }
-        trailing()
-    }
-}
+fun Heading(title: String) = T(title, size = D.TxtPage, color = K.Text, weight = FontWeight.Black)
 
 /**
  * پیام کوتاه شیشه‌ای شناور (۱.۴۱): پایین صفحه بالای نوار تب‌ها، روی هیچ چیز قفل نمی‌شود و بعد از ۳ ثانیه خودش محو می‌شود.
@@ -298,7 +290,7 @@ fun GlassToast(text: String?, onGone: () -> Unit) {
     LaunchedEffect(text) {
         if (text != null) { kotlinx.coroutines.delay(3000); onGone() }
     }
-    Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 104.dp), contentAlignment = Alignment.BottomCenter) {
         androidx.compose.animation.AnimatedVisibility(
             visible = text != null,
             enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 2 },
