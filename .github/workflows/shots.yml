@@ -8,6 +8,8 @@ on:
     paths:
       - "app/src/test/**"
       - "app/src/main/java/**/*Ui.kt"
+      - "app/src/main/java/**/OrbButton.kt"
+      - "app/src/main/java/**/Icons.kt"
       - ".github/workflows/shots.yml"
 
 permissions:

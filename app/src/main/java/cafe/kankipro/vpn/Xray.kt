@@ -5,12 +5,13 @@ import org.json.JSONObject
 import java.net.URLDecoder
 
 /*
- * اتصال Xray
- * -----------
- * مثل Hysteria2: هسته‌ی رسمی Xray-core (فایل libxray.so که در واقع برنامه‌ی xray است) یک پراکسی SOCKS5
- * روی 127.0.0.1 باز می‌کند و hev-socks5-tunnel همه‌ی ترافیک گوشی را به آن می‌فرستد. فایل‌های geo داخل
- * برنامه نیستند (حجم کم)، پس کانفیگ هیچ geosite/geoip ندارد. لینک‌ها از ساب پنل می‌آیند (بخش xray).
- * موتور امنزیا دست نخورده؛ این فقط یک هسته‌ی دیگر کنار Hysteria2 است.
+ * کانفیگ Xray و Hysteria2
+ * -----------------------
+ * هسته‌ی رسمی Xray-core (فایل libxray.so که در واقع برنامه‌ی xray است) یک پراکسی SOCKS5 محلی باز می‌کند و
+ * hev-socks5-tunnel همه‌ی ترافیک گوشی را به آن می‌فرستد. فایل‌های geo داخل برنامه نیستند (حجم کم)، پس کانفیگ
+ * هیچ geosite/geoip ندارد. لینک‌های Xray از ساب پنل می‌آیند (بخش xray) و لینک Hysteria2 از آدرس کانفیگ خودش.
+ * گواهی سرور: Xray از ۲۰۲۶ اتصال TLS بی‌بررسی (allowInsecure) را نمی‌پذیرد و کل کانفیگ را رد می‌کند؛ پس آن پارامتر
+ * فرستاده نمی‌شود و سرور یا گواهی معتبر دارد یا لینک اثر انگشتش را (pcs / pinSHA256) یا نام گواهی را (vcn).
  */
 object XrayCfg {
     fun supported(link: String): Boolean {
@@ -79,12 +80,32 @@ object XrayCfg {
         return Triple(main.substringBeforeLast("@", ""), main.substringAfterLast("@"), rest.substringAfter("?", ""))
     }
 
+    /**
+     * ss:// in both shapes as (method:password, host:port, query): SIP002 (ss://userinfo@host:port, the userinfo plain or base64)
+     * and the old one with everything inside one base64 (ss://base64(method:password@host:port))
+     */
+    private fun ssParts(link: String): Triple<String, String, String> {
+        val (userinfo, hp, q) = parts(link)
+        if (userinfo.isEmpty()) {
+            val all = String(b64(dec(hp).trimEnd('/')) ?: error("xray: bad ss link"), Charsets.UTF_8)
+            val cred = all.substringBeforeLast("@", "")
+            if (!cred.contains(":")) error("xray: bad ss link")
+            return Triple(cred, all.substringAfterLast("@"), q)
+        }
+        val ui = dec(userinfo)
+        val cred = if (ui.contains(":")) ui else String(b64(ui) ?: error("xray: bad ss link"), Charsets.UTF_8)
+        if (!cred.contains(":")) error("xray: bad ss link")
+        return Triple(cred, hp, q)
+    }
+
     private fun vmessJson(link: String): JSONObject =
         JSONObject(String(b64(link.trim().substringAfter("://").substringBefore("#")) ?: error("xray: bad vmess link"), Charsets.UTF_8))
 
     /** آدرس و پورت سرور یک لینک */
     fun endpoint(link: String): Pair<String, Int> {
         val l = link.trim()
+        if (HyUri.isLink(l)) return HyUri.parse(l).let { it.host to it.port }
+        if (l.lowercase().startsWith("ss://")) return hostPort(ssParts(l).second)
         if (l.lowercase().startsWith("vmess://")) {
             val j = vmessJson(l)
             val host = j.optString("add").takeIf { h -> h.isNotBlank() && h.none { it.isWhitespace() || it.isISOControl() } } ?: error("xray: bad address")
@@ -131,11 +152,12 @@ object XrayCfg {
                 st.put("grpcSettings", gs)
             }
             "kcp" -> {
-                val k = JSONObject().put("mtu", 1350).put("tti", 20).put("uplinkCapacity", 12).put("downlinkCapacity", 100)
-                    .put("congestion", false).put("readBufferSize", 2).put("writeBufferSize", 2)
-                    .put("header", JSONObject().put("type", g("headerType").ifBlank { "none" }))
-                g("seed").takeIf { it.isNotBlank() }?.let { k.put("seed", it) }
-                st.put("kcpSettings", k)
+                st.put("kcpSettings", JSONObject().put("mtu", 1350).put("tti", 20).put("uplinkCapacity", 12).put("downlinkCapacity", 100))
+                // Xray 26: what kcpSettings.header and .seed were are now masks: the cipher first (with no seed, mKCP's
+                // original one), then the header around it; checked against a server of Xray 25
+                val masks = JSONArray().put(mask("mkcp-legacy", JSONObject().apply { if (g("seed").isNotBlank()) put("value", g("seed")) }))
+                g("headerType").lowercase().takeIf { it.isNotBlank() && it != "none" }?.let { masks.put(mask("mkcp-legacy", JSONObject().put("header", it.removeSuffix("-video")))) }
+                st.put("finalmask", JSONObject().put("udp", masks))
             }
             else -> if (g("headerType") == "http") st.put(
                 "tcpSettings",
@@ -147,7 +169,8 @@ object XrayCfg {
             "tls" -> {
                 val t = JSONObject().put("serverName", g("sni").ifBlank { g("host").substringBefore(",").ifBlank { host } }).put("fingerprint", fp)
                 if (g("alpn").isNotBlank()) t.put("alpn", csv(g("alpn")))
-                if (g("allowInsecure") == "1" || g("allowInsecure") == "true" || g("insecure") == "1") t.put("allowInsecure", true)
+                g("pcs").takeIf { it.isNotBlank() }?.let { p -> t.put("pinnedPeerCertSha256", p.split(",").filter { it.isNotBlank() }.joinToString(",") { HyUri.certPin(it) }) }
+                g("vcn").takeIf { it.isNotBlank() }?.let { t.put("verifyPeerCertByName", it) }
                 st.put("security", "tls").put("tlsSettings", t)
             }
             "reality" -> {
@@ -160,12 +183,36 @@ object XrayCfg {
         return st
     }
 
+    private fun mask(type: String, settings: JSONObject) = JSONObject().put("type", type).put("settings", settings)
+
+    /**
+     * Hysteria2 با هسته‌ی Xray. رمز obfs فقط در finalmask.udp و فقط با obfs=salamander؛ نگه‌داشتن راه NAT هر ۱۰ ثانیه؛ سرعت
+     * Brutal تعیین نمی‌شود (هسته خودش با BBR اندازه می‌گیرد). port-hopping اگر لینک پورت‌هایش را داده باشد.
+     */
+    private fun hysteria(h: HyUri, serverIp: String?): JSONObject {
+        val tls = JSONObject().put("serverName", h.sni).put("alpn", JSONArray().put("h3"))
+        h.pin?.let { tls.put("pinnedPeerCertSha256", it) }
+        val masks = JSONArray()
+        h.obfsPassword?.let { masks.put(mask("salamander", JSONObject().put("password", it))) }
+        h.ports?.let { masks.put(mask("udphop", JSONObject().put("mode", "intervalRemote").put("remotePorts", it))) }
+        val fm = JSONObject().put("quicParams", JSONObject().put("keepAlivePeriod", 10))
+        if (masks.length() > 0) fm.put("udp", masks)
+        return JSONObject().put("protocol", "hysteria")
+            .put("settings", JSONObject().put("version", 2).put("address", serverIp ?: h.host).put("port", h.port))
+            .put(
+                "streamSettings",
+                JSONObject().put("network", "hysteria").put("hysteriaSettings", JSONObject().put("version", 2).put("auth", h.auth))
+                    .put("security", "tls").put("tlsSettings", tls).put("finalmask", fm),
+            )
+    }
+
     /**
      * خروجی Xray از روی لینک. serverIp: آی‌پی که برنامه از قبل پیدا کرده (هسته‌ی Go روی اندروید
      * فایل resolv.conf ندارد و خودش دامنه را پیدا نمی‌کند)؛ اسم دامنه برای SNI و Host می‌ماند.
      */
     fun outbound(link: String, serverIp: String? = null): JSONObject {
         val l = link.trim()
+        if (HyUri.isLink(l)) return hysteria(HyUri.parse(l), serverIp)
         val scheme = l.substringBefore("://").lowercase()
         if (scheme == "vmess") {
             val j = vmessJson(l)
@@ -173,37 +220,33 @@ object XrayCfg {
             val q = mutableMapOf(
                 "type" to s("net"), "security" to s("tls").lowercase().takeIf { it == "tls" || it == "reality" }.orEmpty(), "sni" to s("sni"), "fp" to s("fp"),
                 "alpn" to s("alpn"), "host" to s("host"), "mode" to s("mode"), "headerType" to s("type"),
-                "pbk" to s("pbk"), "sid" to s("sid"), "spx" to s("spx"), "allowInsecure" to s("allowInsecure"),
+                "pbk" to s("pbk"), "sid" to s("sid"), "spx" to s("spx"), "pcs" to s("pcs"), "vcn" to s("vcn"),
             )
             if (s("net") == "grpc") q["serviceName"] = s("path") else q["path"] = s("path")
             if (s("net") == "kcp" || s("net") == "mkcp") q["seed"] = s("path")
-            val user = JSONObject().put("id", s("id")).put("security", s("scy").ifBlank { "auto" })
-            val vnext = JSONObject().put("address", serverIp ?: s("add")).put("port", s("port").toIntOrNull() ?: j.optInt("port")).put("users", JSONArray().put(user))
-            return JSONObject().put("protocol", "vmess").put("settings", JSONObject().put("vnext", JSONArray().put(vnext))).put("streamSettings", stream(q, s("add")))
+            val set = JSONObject().put("address", serverIp ?: s("add")).put("port", s("port").toIntOrNull() ?: j.optInt("port"))
+                .put("id", s("id")).put("security", s("scy").ifBlank { "auto" })
+            return JSONObject().put("protocol", "vmess").put("settings", set).put("streamSettings", stream(q, s("add")))
         }
-        val (userinfo, hp, qs) = parts(l)
+        val (userinfo, hp, qs) = if (scheme == "ss") ssParts(l) else parts(l)
         val (host, port) = hostPort(hp)
         val q = query(qs)
-        val addr = serverIp ?: host
+        // Xray 26.12: the server is written flat in settings (the old vnext / servers lists are refused)
+        val set = JSONObject().put("address", serverIp ?: host).put("port", port)
         return when (scheme) {
             "vless" -> {
-                val u = JSONObject().put("id", dec(userinfo)).put("encryption", q["encryption"]?.ifBlank { null } ?: "none")
-                q["flow"]?.takeIf { it.isNotBlank() }?.let { u.put("flow", it) }
-                val vnext = JSONObject().put("address", addr).put("port", port).put("users", JSONArray().put(u))
-                JSONObject().put("protocol", "vless").put("settings", JSONObject().put("vnext", JSONArray().put(vnext))).put("streamSettings", stream(q, host))
+                set.put("id", dec(userinfo)).put("encryption", q["encryption"]?.ifBlank { null } ?: "none")
+                q["flow"]?.takeIf { it.isNotBlank() }?.let { set.put("flow", it) }
+                JSONObject().put("protocol", "vless").put("settings", set).put("streamSettings", stream(q, host))
             }
             "trojan" -> {
-                val srv = JSONObject().put("address", addr).put("port", port).put("password", dec(userinfo))
-                q["flow"]?.takeIf { it.isNotBlank() }?.let { srv.put("flow", it) }
+                set.put("password", dec(userinfo))
                 // تروجان بدون TLS معنا ندارد: اگر لینک امنیت را نگفته، TLS
-                JSONObject().put("protocol", "trojan").put("settings", JSONObject().put("servers", JSONArray().put(srv))).put("streamSettings", stream(q, host, "tls"))
+                JSONObject().put("protocol", "trojan").put("settings", set).put("streamSettings", stream(q, host, "tls"))
             }
             "ss" -> {
-                val ui = dec(userinfo)
-                val plain = if (ui.contains(":")) ui else String(b64(ui) ?: error("xray: bad ss link"), Charsets.UTF_8)
-                val srv = JSONObject().put("address", addr).put("port", port).put("method", plain.substringBefore(":")).put("password", plain.substringAfter(":"))
-                    .put("uot", true)
-                val o = JSONObject().put("protocol", "shadowsocks").put("settings", JSONObject().put("servers", JSONArray().put(srv)))
+                set.put("method", userinfo.substringBefore(":")).put("password", userinfo.substringAfter(":"))
+                val o = JSONObject().put("protocol", "shadowsocks").put("settings", set)
                 // Shadowsocks روی ترنسپورت دیگر (ws، grpc …) یا با TLS
                 if (q["type"].orEmpty().isNotBlank() || q["security"].orEmpty().isNotBlank()) o.put("streamSettings", stream(q, host))
                 o
@@ -215,7 +258,7 @@ object XrayCfg {
     /** fragment لینک (پنل ۳.۶۵): (packets, length, interval)؛ null اگر نیست یا شکلی که Xray قبول می‌کند ندارد */
     fun fragment(link: String): Triple<String, String, String>? {
         val l = link.trim()
-        if (l.substringBefore("://").lowercase() == "vmess") return null
+        if (HyUri.isLink(l) || l.substringBefore("://").lowercase() == "vmess") return null
         val q = query(parts(l).third)
         val v = q["fragment"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val p = v.split(",")
@@ -249,29 +292,13 @@ object XrayCfg {
             .put("outbounds", JSONArray().put(out).apply { if (frag != null) put(frag) }.put(JSONObject().put("protocol", "blackhole").put("tag", "block")))
             .toString()
     }
-
-    /**
-     * کانفیگ «خروجی مستقیم» برای حالت DNS با برنامه‌های انتخابی: بدون سرور، فقط SOCKS محلی ← اینترنت خود گوشی.
-     * هسته بیرون از VPN است (خود برنامه از VPN مستثناست)، پس اتصال‌هایش دور خودش نمی‌چرخد.
-     */
-    fun directConfig(socksPort: Int, auth: SocksAuth): String {
-        val socks = JSONObject().put("tag", "socks").put("listen", auth.host).put("port", socksPort).put("protocol", "socks")
-            .put("settings", auth.xraySettings())
-            .put("sniffing", JSONObject().put("enabled", false))
-        val direct = JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject().put("domainStrategy", "AsIs"))
-        return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
-            .put("inbounds", JSONArray().put(socks))
-            .put("outbounds", JSONArray().put(direct))
-            .toString()
-    }
 }
 
 /**
  * نام و رمز تصادفی پراکسی SOCKS محلی هر اتصال (۱.۳۵، بررسی امنیتی). پراکسی روی 127.0.0.1 است ولی هر برنامه‌ی دیگر گوشی
  * هم به 127.0.0.1 دسترسی دارد: بی رمز، یک برنامه‌ی دیگر می‌توانست از همین پراکسی رد شود (حتی برنامه‌ای که از VPN بیرون
  * گذاشته شده یا در حالت «فقط برنامه‌های انتخابی» نباید از VPN رد شود) و آدرس واقعی سرور VPN را بفهمد. حالا فقط هسته‌ی
- * tun2socks خود برنامه رمز را دارد. رمز فقط در فایل‌های خصوصی برنامه (filesDir) نوشته می‌شود و هر اتصال تازه است.
+ * tun2socks خود برنامه رمز را دارد. رمز هر اتصال تازه است.
  */
 class SocksAuth(val user: String, val pass: String, val host: String = "127.0.0.1") {
     /** یک پورت آزاد روی همین آدرس (هسته کمی بعد همان را می‌گیرد) */

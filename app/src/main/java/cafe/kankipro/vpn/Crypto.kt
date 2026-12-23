@@ -136,6 +136,44 @@ object KCrypto {
         return out.copyOf(outLen)
     }
 
+    private val IV_2B = longArrayOf(
+        0x6a09e667f3bcc908L, -0x4498517a7b3558c5L, 0x3c6ef372fe94f82bL, -0x5ab00ac5a0e2c90fL,
+        0x510e527fade682d1L, -0x64fa9773d4c193e1L, 0x1f83d9abfb41bd6bL, 0x5be0cd19137e2179L,
+    )
+
+    /** BLAKE2b-256 (RFC 7693)، بی کلید: رمز بسته‌های salamander در Hysteria2 */
+    fun blake2b256(data: ByteArray): ByteArray {
+        val h = IV_2B.copyOf()
+        h[0] = h[0] xor 0x01010000L xor 32L
+        val blocks = maxOf(1, (data.size + 127) / 128)
+        val m = LongArray(16)
+        for (b in 0 until blocks) {
+            val block = ByteArray(128)
+            val from = b * 128
+            data.copyInto(block, 0, from, minOf(data.size, from + 128))
+            for (i in 0 until 16) m[i] = (0 until 8).fold(0L) { a, k -> a or ((block[i * 8 + k].toLong() and 0xff) shl (8 * k)) }
+            val last = b == blocks - 1
+            val v = LongArray(16) { if (it < 8) h[it] else IV_2B[it - 8] }
+            v[12] = v[12] xor (if (last) data.size.toLong() else from + 128L)
+            if (last) v[14] = v[14].inv()
+            fun g(a: Int, c: Int, d: Int, e: Int, x: Long, y: Long) {
+                v[a] += v[c] + x; v[e] = (v[e] xor v[a]).rotateRight(32)
+                v[d] += v[e]; v[c] = (v[c] xor v[d]).rotateRight(24)
+                v[a] += v[c] + y; v[e] = (v[e] xor v[a]).rotateRight(16)
+                v[d] += v[e]; v[c] = (v[c] xor v[d]).rotateRight(63)
+            }
+            for (r in 0 until 12) {
+                val s = SIGMA[r % 10]
+                g(0, 4, 8, 12, m[s[0]], m[s[1]]); g(1, 5, 9, 13, m[s[2]], m[s[3]])
+                g(2, 6, 10, 14, m[s[4]], m[s[5]]); g(3, 7, 11, 15, m[s[6]], m[s[7]])
+                g(0, 5, 10, 15, m[s[8]], m[s[9]]); g(1, 6, 11, 12, m[s[10]], m[s[11]])
+                g(2, 7, 8, 13, m[s[12]], m[s[13]]); g(3, 4, 9, 14, m[s[14]], m[s[15]])
+            }
+            for (i in 0 until 8) h[i] = h[i] xor v[i] xor v[i + 8]
+        }
+        return ByteArray(32) { i -> (h[i / 8] ushr (8 * (i % 8))).toByte() }
+    }
+
     fun hash(vararg parts: ByteArray): ByteArray = blake2s(parts.fold(ByteArray(0)) { a, b -> a + b })
 
     /** HMAC با BLAKE2s (بلوک ۶۴ بایت) */

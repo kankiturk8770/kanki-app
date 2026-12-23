@@ -88,9 +88,9 @@ abstract class ShotsBase {
     )
 
     protected fun home(
-        on: Boolean, smart: SmartPanelUi = SmartPanelUi(), mode: KMode = KMode.SMART,
+        on: Boolean, mode: KMode = KMode.FILTER,
         vs: VState = if (on) VState.ON else VState.OFF, hist: List<Long> = listOf(82, 77, 75, 79, 73, 74, 76, 74),
-        alert: RobotAlert? = null, dns: DnsCardUi = DnsCardUi(),
+        alert: RobotAlert? = null,
     ) = HomeUi(
         vstate = vs,
         hasAccount = true,
@@ -110,16 +110,10 @@ abstract class ShotsBase {
         locationIso = if (on) "DE" else "IR",
         locationIsExit = on,
         sheetOpen = false,
-        smart = smart,
-        dns = dns,
         accent = if (vs != VState.OFF) modeColor(mode) else K.Gold,
-        server = if (on && mode != KMode.DNS) ServerChipUi("🇩🇪", "آلمان", "فرانکفورت", "amneziawg", tunnel = true) else null,
-    )
-
-    protected val dnsCard = DnsCardUi(
-        hasDns = true,
-        servers = listOf(DnsRowUi("", "خودکار", "auto", ""), DnsRowUi("de", "آلمان", "direct", "🇩🇪")),
-        pick = "", active = "آلمان", activeRoute = "مستقیم", sessionBytes = 4_200_000,
+        server = if (on) ServerChipUi("🇩🇪", "آلمان", "فرانکفورت", "amneziawg", tunnel = true) else null,
+        cardProto = "AmneziaWG",
+        cardTunnel = true,
     )
 
     protected val robotAlert = RobotAlert("low", 1, "حجم اشتراک شما رو به اتمام است", action = "تمدید", actionId = "buy")
@@ -161,28 +155,9 @@ abstract class ShotsBase {
     // ------------------------------------------------------------------ تعریف همه‌ی صفحه‌ها (یک بار، برای هر سه تم)
 
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
-    protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME, modeColor(KMode.SMART)) { HomeContent(home(true), HomeActions()) } }
-    protected fun pgHomeSmart(): @Composable () -> Unit = {
-        Frame(KTab.HOME) {
-            HomeContent(
-                home(false, SmartPanelUi(
-                    open = true, done = 6, total = 8, status = "سنجش پینگ همه‌ی سرورها…",
-                    rows = listOf(
-                        SmartRowUi("tr|amneziawg", "🇹🇷", "ترکیه · استانبول · AmneziaWG", 61),
-                        SmartRowUi("de|amneziawg", "🇩🇪", "آلمان · فرانکفورت · AmneziaWG", 74),
-                        SmartRowUi("fr|hysteria2", "🇫🇷", "فرانسه · پاریس · Hysteria2", 88),
-                    ),
-                    current = "tr|amneziawg",
-                )),
-                HomeActions(),
-            )
-        }
-    }
+    protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME, modeColor(KMode.FILTER)) { HomeContent(home(true), HomeActions()) } }
     protected fun pgHomeConnecting(): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, vs = VState.CONNECTING), HomeActions()) }
-    }
-    protected fun pgHomeDns(): @Composable () -> Unit = {
-        Frame(KTab.HOME, modeColor(KMode.DNS)) { HomeContent(home(true, mode = KMode.DNS, dns = dnsCard), HomeActions()) }
     }
     protected fun pgHomeAlert(): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, alert = robotAlert), HomeActions()) }
@@ -236,7 +211,6 @@ abstract class ShotsBase {
         val fams = listOf(
             GameFamilyUi("xray", "Xray", "", x),
             GameFamilyUi("amnezia", "Amnezia", "", awg),
-            GameFamilyUi("wireguard", "WireGuard", "", awg.filter { it.side == "tunnel" }.map { it.copy(proto = "wireguard") }),
             GameFamilyUi("hysteria2", "Hysteria2", "", awg.map { it.copy(proto = "hysteria2") }),
         )
         FilterSheet(true, fams, "xray", true, true, false, "x3|xray", false, { _, _ -> }, {}, {}, { _, _ -> }, {}, startInSettings = settings)
@@ -257,7 +231,6 @@ abstract class ShotsBase {
     protected fun pages(): List<Pair<String, @Composable () -> Unit>> = listOf(
         "01-home-off" to pgHomeOff(),
         "02-home-on" to pgHomeOn(),
-        "03-home-smart" to pgHomeSmart(),
         "04-servers" to pgServers(),
         "05-sub" to pgSub(),
         "06-settings" to pgSettings(),
@@ -270,7 +243,7 @@ abstract class ShotsBase {
 
     /**
      * صفحه‌ی اول در حالت گیمینگ، هر ۵۰ میلی‌ثانیه یک فریم (build/shots/frames/game-NNN.jpg):
-     * خاموش با «هوشمند» ← انتخاب گیمینگ ← در حال اتصال ← وصل، و هر ۱.۵ ثانیه یک نمونه‌ی تازه‌ی پینگ (یکی با پرش بزرگ).
+     * خاموش با «ضد فیلتر» ← انتخاب گیمینگ ← در حال اتصال ← وصل، و هر ۱.۵ ثانیه یک نمونه‌ی تازه‌ی پینگ (یکی با پرش بزرگ).
      */
     /**
      * فقط دکمه‌ی اتصال در حالت گیمینگ از نزدیک (build/shots/frames/orb-NNN.jpg، هر ۵۰ میلی‌ثانیه): انتخاب گیمینگ ←
@@ -282,7 +255,7 @@ abstract class ShotsBase {
         org.junit.Assume.assumeTrue(System.getenv("KANKI_ORB") != null)
         ThemeState.set("malt")
         LangState.lang = "fa"
-        val mode = mutableStateOf(KMode.SMART)
+        val mode = mutableStateOf(KMode.FILTER)
         val vs = mutableStateOf(VState.OFF)
         val hist = mutableStateOf(listOf<Long>(41, 39, 44, 38, 40, 37, 42, 39))
         val traffic = mutableStateOf(60_000L)
@@ -330,7 +303,7 @@ abstract class ShotsBase {
         org.junit.Assume.assumeTrue(System.getenv("KANKI_ORB") != null)
         ThemeState.set("malt")
         LangState.lang = "fa"
-        val mode = mutableStateOf(KMode.SMART)
+        val mode = mutableStateOf(KMode.FILTER)
         val vs = mutableStateOf(VState.OFF)
         val hist = mutableStateOf(listOf<Long>(41, 39, 44, 38, 40, 37, 42, 39))
         rule.mainClock.autoAdvance = false
@@ -373,8 +346,7 @@ abstract class ShotsBase {
 }
 
 /**
- * کوچک‌ترین گوشی (۳۶۰×۶۴۰dp): صفحه‌ی خانه در هر شش حالت (خاموش، در حال اتصال، وصل، هوشمند با پنل باز، DNS، هشدار ربات)
- * و گیمینگ وصل باید بدون اسکرول جا شود و چیزی زیر نوار پایین نرود. عکس‌ها با پیشوند s640-.
+ * کوچک‌ترین گوشی (۳۶۰×۶۴۰dp): صفحه‌ی خانه در هر حالت (خاموش، در حال اتصال، وصل، هشدار ربات) و گیمینگ وصل باید بدون اسکرول جا شود و چیزی زیر نوار پایین نرود. عکس‌ها با پیشوند s640-.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -382,9 +354,7 @@ abstract class ShotsBase {
 class ShotsSmall : ShotsBase() {
     @Test fun w01() = shot("s640-kanki-01-home-off", "kanki", pgHomeOff())
     @Test fun w02() = shot("s640-kanki-02-home-on", "kanki", pgHomeOn())
-    @Test fun w03() = shot("s640-kanki-03-home-smart", "kanki", pgHomeSmart())
     @Test fun w04() = shot("s640-kanki-11-home-connecting", "kanki", pgHomeConnecting())
-    @Test fun w05() = shot("s640-kanki-12-home-dns", "kanki", pgHomeDns())
     @Test fun w06() = shot("s640-kanki-13-home-alert", "kanki", pgHomeAlert())
     @Test fun w07() = shot("s640-kanki-14-home-game-on", "kanki", pgHomeGameOn())
     @Test fun w08() = shot("s640-malt-01-home-off", "malt", pgHomeOff())
@@ -401,8 +371,6 @@ class ShotsSmall : ShotsBase() {
 class ShotsMid : ShotsBase() {
     @Test fun a01() = shot("s740-kanki-01-home-off", "kanki", pgHomeOff())
     @Test fun a02() = shot("s740-kanki-02-home-on", "kanki", pgHomeOn())
-    @Test fun a03() = shot("s740-kanki-03-home-smart", "kanki", pgHomeSmart())
-    @Test fun a04() = shot("s740-kanki-12-home-dns", "kanki", pgHomeDns())
     @Test fun a05() = shot("s740-kanki-13-home-alert", "kanki", pgHomeAlert())
 }
 
@@ -412,8 +380,6 @@ class ShotsMid : ShotsBase() {
 class ShotsTall : ShotsBase() {
     @Test fun b01() = shot("s850-kanki-01-home-off", "kanki", pgHomeOff())
     @Test fun b02() = shot("s850-kanki-02-home-on", "kanki", pgHomeOn())
-    @Test fun b03() = shot("s850-kanki-03-home-smart", "kanki", pgHomeSmart())
-    @Test fun b04() = shot("s850-kanki-12-home-dns", "kanki", pgHomeDns())
     @Test fun b05() = shot("s850-kanki-13-home-alert", "kanki", pgHomeAlert())
 }
 
@@ -434,7 +400,6 @@ class Shots : ShotsBase() {
     @Test fun l02() = shot("malt-00-login", "malt") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
     @Test fun g01() = shot("malt-01-home-off", "malt", pgHomeOff())
     @Test fun g02() = shot("malt-02-home-on", "malt", pgHomeOn())
-    @Test fun g03() = shot("malt-03-home-smart", "malt", pgHomeSmart())
     @Test fun g04() = shot("malt-04-servers", "malt", pgServers())
     @Test fun g05() = shot("malt-05-sub", "malt", pgSub())
     @Test fun g06() = shot("malt-06-settings", "malt", pgSettings())
@@ -444,7 +409,6 @@ class Shots : ShotsBase() {
     // ------------------------------------------------------------------ تم زرشکی (AMOLED)
     @Test fun m01() = shot("kanki-01-home-off", "kanki", pgHomeOff())
     @Test fun m02() = shot("kanki-02-home-on", "kanki", pgHomeOn())
-    @Test fun m03() = shot("kanki-03-home-smart", "kanki", pgHomeSmart())
     @Test fun m04() = shot("kanki-04-servers", "kanki", pgServers())
     @Test fun m05() = shot("kanki-05-sub", "kanki", pgSub())
     @Test fun m06() = shot("kanki-06-settings", "kanki", pgSettings())
@@ -452,6 +416,9 @@ class Shots : ShotsBase() {
         pgSub()()
         PurchaseDoneCard(PurchaseDone(PurchaseChange.RENEWED, "142", "1405/11/04")) {}
     }
+    @Test fun m06c() = shot("kanki-06b-logout", "kanki") { pgSettings()(); LogoutDialog({}, {}) }
+    @Test fun m07() = shotEn("kanki-en-01-home-on", "kanki", pgHomeOn())
+    @Test fun m07b() = shotEn("kanki-en-04-servers", "kanki", pgServers())
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
     @Test fun m08f() = shot("kanki-08-filter", "kanki", pgFilter())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
@@ -459,7 +426,6 @@ class Shots : ShotsBase() {
     // ------------------------------------------------------------------ تم زرد کانکی
     @Test fun y01() = shot("vulcan-01-home-off", "vulcan", pgHomeOff())
     @Test fun y02() = shot("vulcan-02-home-on", "vulcan", pgHomeOn())
-    @Test fun y03() = shot("vulcan-03-home-smart", "vulcan", pgHomeSmart())
     @Test fun y04() = shot("vulcan-04-servers", "vulcan", pgServers())
     @Test fun y06() = shot("vulcan-06-settings", "vulcan", pgSettings())
 
@@ -482,13 +448,13 @@ class Shots : ShotsBase() {
     @Test fun q03() = shot("vulcan-11-game-on", "vulcan", pgHomeGameOn())
     @Test fun q04() = shot("cyber-11-game-on", "cyber", pgHomeGameOn())
 
-    // ------------------------------------------------------------------ ربات راهنما: پنل گیمینگ، کارت کشور، دکمه‌ی اتصال
-    @Test fun r01() = guideShot("malt-12-guide-game", "malt", 4, pgGame())
-    @Test fun r02() = guideShot("malt-13-guide-servers", "malt", 3, pgServers())
-    @Test fun r05() = guideShot("malt-15-guide-robot", "malt", 6, pgHomeOff())
+    // ------------------------------------------------------------------ ربات راهنما: هر قدم (0 تا 5) روی صفحه‌ی خودش
+    @Test fun r01() = guideShot("malt-12-guide-hello", "malt", 0, pgHomeOff())
     @Test fun r03() = guideShot("kanki-12-guide-connect", "kanki", 1, pgHomeOff())
-    @Test fun r06() = guideShot("vulcan-12-guide-modes", "vulcan", 3, pgHomeOff())
-    @Test fun r07() = guideShot("vulcan-13-guide-game-only", "vulcan", 5, pgGame())
+    @Test fun r06() = guideShot("vulcan-12-guide-modes", "vulcan", 2, pgHomeOff())
+    @Test fun r02() = guideShot("malt-13-guide-server", "malt", 3, pgHomeOff())
+    @Test fun r07() = guideShot("vulcan-13-guide-store", "vulcan", 4, pgHomeOff())
+    @Test fun r05() = guideShot("malt-15-guide-robot", "malt", 5, pgHomeOff())
     @Test fun r04() {
         Guide.asking = true
         try { shot("malt-14-guide-ask", "malt", pgGuide(pgHomeOff())) } finally { Guide.asking = false }
@@ -497,7 +463,6 @@ class Shots : ShotsBase() {
     // ------------------------------------------------------------------ تم بنفش سلطنتی
     @Test fun n01() = shot("cyber-01-home-off", "cyber", pgHomeOff())
     @Test fun n02() = shot("cyber-02-home-on", "cyber", pgHomeOn())
-    @Test fun n03() = shot("cyber-03-home-smart", "cyber", pgHomeSmart())
     @Test fun n04() = shot("cyber-04-servers", "cyber", pgServers())
     @Test fun n05() = shot("cyber-05-sub", "cyber", pgSub())
     @Test fun n06() = shot("cyber-06-settings", "cyber", pgSettings())

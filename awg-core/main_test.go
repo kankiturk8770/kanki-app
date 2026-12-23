@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -49,9 +50,22 @@ func TestPacketEnds(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
-	f := flags([]string{"--uapi", "x", "--sock", "y", "--mtu", "1300"})
-	if f["uapi"] != "x" || f["sock"] != "y" || f["mtu"] != "1300" {
+	f := flags([]string{"--sock", "y", "--mtu", "1300"})
+	if f["sock"] != "y" || f["mtu"] != "1300" {
 		t.Fatal(f)
+	}
+}
+
+// the settings come whole from stdin; none, or an endless stream, is refused
+func TestReadSettings(t *testing.T) {
+	want := "private_key=ab\nlisten_port=0\n"
+	if got, err := readSettings(strings.NewReader(want)); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+	for name, in := range map[string]string{"empty": "", "too long": strings.Repeat("a", maxSettings+1)} {
+		if _, err := readSettings(strings.NewReader(in)); err == nil {
+			t.Fatal(name + " settings accepted")
+		}
 	}
 }
 
@@ -177,5 +191,69 @@ func TestHandshakeAge(t *testing.T) {
 		if got := handshakeAge(c.now, c.sec); got != c.want {
 			t.Fatalf("handshakeAge(%d,%d)=%d want %d", c.now, c.sec, got, c.want)
 		}
+	}
+}
+
+// the core must end on SIGTERM: closing the packet end wakes a read that is waiting for a packet, also when the app
+// handed over a blocking descriptor (the gate's socket)
+func TestCloseWakesRead(t *testing.T) {
+	conns, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fa, fb := os.NewFile(uintptr(conns[0]), "a"), os.NewFile(uintptr(conns[1]), "b")
+	defer fa.Close()
+	defer fb.Close()
+	ca, err := net.FileConn(fa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ca.Close()
+	cb, err := net.FileConn(fb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cb.Close()
+	card, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_SEQPACKET, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(card[0])
+	defer syscall.Close(card[1])
+	if _, _, err := ca.(*net.UnixConn).WriteMsgUnix([]byte{1}, syscall.UnixRights(card[1]), nil); err != nil {
+		t.Fatal(err)
+	}
+	f, err := recvFD(cb.(*net.UnixConn), uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newPktDev(f, 1280)
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Read([][]byte{make([]byte, 1500)}, make([]int, 1), 0)
+		done <- err
+	}()
+	// a packet that arrives proves that the reader runs; it then waits for the next one
+	if _, err := syscall.Write(card[0], []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, err := d.Read([][]byte{make([]byte, 1500)}, make([]int, 1), 0)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a closed device returned a packet")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the read still waits after Close")
 	}
 }

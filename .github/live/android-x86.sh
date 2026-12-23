@@ -7,16 +7,8 @@ if [ ! -d "$NDK" ]; then NDK=$(printf '%s\n' "$ANDROID_HOME"/ndk/*/ | sed 's:/$:
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 A=x86_64; d=$PWD/app/src/main/jniLibs/$A; mkdir -p "$d"
 
-# Hysteria2 (hash from the release's own list)
-HY=v2.12.3; base="https://github.com/HyNetworks/hysteria/releases/download/app%2F$HY"
-curl -fsSL --retry 3 -o /tmp/hy-hashes.txt "$base/hashes.txt"
-curl -fsSL --retry 3 -o "$d/libhysteria.so" "$base/hysteria-android-amd64"
-want=$(awk '{ n=$2; sub(/^.*\//,"",n); if (n=="hysteria-android-amd64") print $1 }' /tmp/hy-hashes.txt)
-[ "$want" = "$(sha256sum "$d/libhysteria.so" | cut -d' ' -f1)" ] || { echo "hysteria hash"; exit 1; }
-chmod +x "$d/libhysteria.so"
-
-# Xray
-XR=v26.3.27; xb="https://github.com/XTLS/Xray-core/releases/download/$XR"
+# Xray (Hysteria2 too)
+XR=v26.12.22; xb="https://github.com/XTLS/Xray-core/releases/download/$XR"
 curl -fsSL --retry 3 -o /tmp/x.zip "$xb/Xray-android-amd64.zip"; curl -fsSL --retry 3 -o /tmp/x.dgst "$xb/Xray-android-amd64.zip.dgst"
 [ "$(grep -m1 '^SHA2-256' /tmp/x.dgst | awk '{print $2}')" = "$(sha256sum /tmp/x.zip | cut -d' ' -f1)" ] || { echo "xray hash"; exit 1; }
 rm -rf /tmp/xr && unzip -q -o /tmp/x.zip xray -d /tmp/xr && mv /tmp/xr/xray "$d/libxray.so" && chmod +x "$d/libxray.so"

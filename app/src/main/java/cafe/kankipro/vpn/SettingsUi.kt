@@ -245,7 +245,7 @@ fun ThemePicker(onSet: (String) -> Unit) {
 
 /**
  * ۱.۴۵.۱: هر تم یک پیش‌نمایش واقعی از صفحه‌ی خودش، فقط با رنگ‌های همان تم (نه تم فعلی): زمینه‌ی گرادیان، نور رنگ
- * اصلی، دکمه‌ی پاور، چهار نقطه‌ی رنگ حالت‌ها، یک خط متن و زیرمتن به رنگ متن همان تم (تا کنتراستش دیده شود) و نوار تب‌ها.
+ * اصلی، دکمه‌ی پاور، دو نقطه‌ی رنگ حالت‌ها، یک خط متن و زیرمتن به رنگ متن همان تم (تا کنتراستش دیده شود) و نوار تب‌ها.
  * انتخاب‌شده: قاب دولایه‌ی رنگ همان تم و تیک در گوشه‌ی شروع (راست در فارسی). کل کارت یک گزینه‌ی رادیویی است.
  */
 @Composable
@@ -274,10 +274,10 @@ private fun ThemePreview(p: Palette, sel: Boolean, modifier: Modifier, onClick: 
                     drawArc(p.power, -60f, 300f, false, topLeft = c - androidx.compose.ui.geometry.Offset(ir, ir),
                         size = androidx.compose.ui.geometry.Size(ir * 2, ir * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
                     drawLine(p.power, c - androidx.compose.ui.geometry.Offset(0f, ir * 1.15f), c - androidx.compose.ui.geometry.Offset(0f, ir * .2f), 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    // چهار حالت دور دکمه، به رنگ‌های همان تم
+                    // دو حالت دو طرف دکمه، به رنگ‌های همان تم
                     val dr = 2.6.dp.toPx()
-                    listOf(p.modeSmart to (-1f to -1f), p.modeGame to (-1f to 1f), p.modeAnti to (1f to -1f), p.modeDns to (1f to 1f)).forEach { (col, xy) ->
-                        drawCircle(col, dr, c + androidx.compose.ui.geometry.Offset(xy.first * r * 1.9f, xy.second * r * .9f))
+                    listOf(p.modeAnti to -1f, p.modeGame to 1f).forEach { (col, x) ->
+                        drawCircle(col, dr, c + androidx.compose.ui.geometry.Offset(x * r * 2.1f, 0f))
                     }
                     // نوار پایین (مثل نوار تب‌ها)
                     drawRoundRect(Brush.verticalGradient(listOf(p.navTop, p.navBottom)), topLeft = androidx.compose.ui.geometry.Offset(size.width * .2f, size.height * .88f),

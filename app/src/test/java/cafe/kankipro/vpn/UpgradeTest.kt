@@ -21,8 +21,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 1.46: the map frames the real origin and the server inside the safe area for any pair of countries; rapid taps pass the
- * gate once; Smart races each stage and cancels the losers; the device id is stable and opaque; the store only follows
- * the panel's links and the return link carries only a well-formed code.
+ * gate once; automatic anti-filter races each stage and cancels the losers; the two modes and the picker.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -83,19 +82,39 @@ class UpgradeTest {
     }
 
     @Test
-    fun smart_runs_xray_amnezia_hysteria2_wireguard_and_nothing_else() {
+    fun automatic_anti_filter_tries_xray_amnezia_hysteria2_and_nothing_else() {
         val c = listOf("n1" to "wireguard", "n2" to "openvpn", "n3" to "hysteria2", "n4" to "amneziawg-direct", "n5" to "xray", "n6" to "amneziawg")
-        val g = SmartStages.group(c) { it.second }
-        assertEquals(listOf("xray", "amnezia", "hysteria2", "wireguard"), g.map { it.first })
+        val g = AutoStages.group(c) { it.second }
+        assertEquals(listOf("xray", "amnezia", "hysteria2"), g.map { it.first })
         assertEquals(listOf("n4", "n6"), g[1].second.map { it.first })
-        assertTrue(g.none { st -> st.second.any { it.second == "openvpn" } })
+        assertTrue("plain WireGuard is only in gaming", g.none { st -> st.second.any { it.second in setOf("openvpn", "wireguard") } })
+    }
+
+    /** 1.54: two modes; what an older version saved (smart, dns, …) is «anti-filter», gaming stays gaming */
+    @Test
+    fun every_saved_mode_is_one_of_the_two() {
+        assertEquals(listOf(KMode.FILTER, KMode.GAME), KMode.entries.toList())
+        for (old in listOf(null, "", "smart", "dns", "filter", "x")) assertEquals(old, KMode.FILTER, KMode.of(old))
+        assertEquals(KMode.GAME, KMode.of("game"))
+        // the last config of the removed DNS mode is never started again (Always-On, the tile)
+        assertTrue(LastConfig.retired("[Interface]\n[KankiDNS]\nServer = 198.51.100.1 - -\n"))
+        assertFalse(LastConfig.retired("[Interface]\n[Xray]\nURI = vless://x\n"))
+        assertFalse(LastConfig.retired(null))
+    }
+
+    /** the picker lists a server's direct copy beside its tunnel, and never the same server and route twice */
+    @Test
+    fun the_picker_keeps_both_routes_of_one_server() {
+        val all = listOf("de" to "amneziawg", "de" to "amneziawg-direct", "nl" to "amneziawg-direct", "nl" to "amneziawg")
+        val side = { c: Pair<String, String> -> if (c.second == "amneziawg-direct" || c.first == "nl") "direct" else "tunnel" }
+        assertEquals(listOf("de" to "amneziawg", "de" to "amneziawg-direct", "nl" to "amneziawg-direct"), pickerPairs(all, side))
     }
 
     @Test
     fun a_stage_connects_the_first_good_server_at_once_and_cancels_the_rest() = runBlocking {
         val slowCancelled = AtomicBoolean(false)
         val t0 = System.currentTimeMillis()
-        val res = SmartStages.scan(listOf("slow", "fast", "dead", "far")) { s ->
+        val res = AutoStages.scan(listOf("slow", "fast", "dead", "far")) { s ->
             when (s) {
                 "fast" -> { delay(40); 90L }
                 "dead" -> { delay(20); null }
@@ -110,20 +129,10 @@ class UpgradeTest {
         // before its 900 ms would have ended
         kotlinx.coroutines.withTimeout(300) { while (!slowCancelled.get()) kotlinx.coroutines.yield() }
         // only bad pings: every answer, fastest first, after the window
-        assertEquals(listOf("b" to 400L, "a" to 500L), SmartStages.scan(listOf("a", "b")) { s -> if (s == "a") 500L else 400L })
+        assertEquals(listOf("b" to 400L, "a" to 500L), AutoStages.scan(listOf("a", "b")) { s -> if (s == "a") 500L else 400L })
         // nobody within the 1 s handshake window: nothing
-        assertTrue(SmartStages.scan(listOf("a", "b"), timeoutMs = 100) { delay(500); 1L }.isEmpty())
-        assertTrue(SmartStages.scan(listOf("a")) { -1L }.isEmpty())
-    }
-
-    @Test
-    fun the_device_id_is_stable_opaque_and_separates_its_parts() {
-        val a = DeviceId.compute("8f3a1b2c4d5e6f70", byteArrayOf(1, 2, 3))
-        assertEquals(a, DeviceId.compute("8f3a1b2c4d5e6f70", byteArrayOf(1, 2, 3)))
-        assertTrue(Regex("^[0-9a-f]{64}$").matches(a))
-        assertFalse(a.contains("8f3a1b2c"))
-        assertNotEquals(a, DeviceId.compute("8f3a1b2c4d5e6f70", null))
-        assertNotEquals(DeviceId.compute("ab", "c".toByteArray()), DeviceId.compute("a", "bc".toByteArray()))
+        assertTrue(AutoStages.scan(listOf("a", "b"), timeoutMs = 100) { delay(500); 1L }.isEmpty())
+        assertTrue(AutoStages.scan(listOf("a")) { -1L }.isEmpty())
     }
 
     @Test
@@ -133,7 +142,7 @@ class UpgradeTest {
         assertEquals("30 Nov 2026 · 14:05", PanelTime.dateShown(at))
         val left = PanelTime.remainingShown(System.currentTimeMillis() + 3 * 86_400_000L + 4 * 3_600_000L + 60_000L)
         assertEquals("3 days 4 h", left)
-        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("تمدید و خرید") + tr("دریافت تست رایگان")))
+        assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("تمدید و خرید") + tr("دریافت تست رایگان در ربات")))
         LangState.lang = "fa"
         // شمسی با رقم لاتین و بی ویرگول فارسی (دیگر «18:31 ,1405 ۹ دی» در متن راست‌به‌چپ نمی‌شود)
         assertEquals("1405/09/09 · 14:05", PanelTime.dateShown(at))
@@ -144,28 +153,5 @@ class UpgradeTest {
             listOf("amneziawg", "amneziawg-direct", "wireguard", "xray", "hysteria2").map { protoLabel(it) })
         assertEquals("Trojan", protoLabel("Trojan (تانل)"))
         assertEquals("VLESS", protoLabel("VLESS · Direct"))
-    }
-
-    /** ۱.۴۶: سروری که گوشی نمی‌تواند رویش ثبت شود (سرور هر آدرس ناشناس را رد می‌کند) هیچ‌وقت به موتور داده نمی‌شود */
-    @Test
-    fun dns_mode_only_uses_servers_the_phone_can_register_on() {
-        fun srv(ip: String, https: String, http: String) = DnsServer(ip, ip, "", "exit", ip, "", "", "", https, http)
-        val text = KankiDns.wrap(listOf(
-            srv("198.51.100.1", "https://a.dns.example/r/t", "-"),
-            srv("198.51.100.2", "", "http://198.51.100.2/kdns/r/t"),
-            srv("198.51.100.3", "", ""),
-            srv("", "https://b.dns.example/r/t", ""),
-        ))
-        val servers = text.lines().filter { it.startsWith("Server") }
-        assertEquals(listOf("Server = 198.51.100.1 https://a.dns.example/r/t -", "Server = 198.51.100.2 - http://198.51.100.2/kdns/r/t"), servers)
-        // the DNS-only engine reads no custom DNS line: the VPN modes' DNS choice never reaches Kanki DNS
-        assertFalse(text.lines().any { it.trim().startsWith("DNS", ignoreCase = true) && it.contains("=") })
-    }
-
-    @Test
-    fun a_private_dns_on_the_phone_is_the_users_to_change_not_support() {
-        val a = robotAlertFor(null, 0, "x", "dns-private: dns.google")
-        assertEquals(1, a?.level)
-        assertEquals(2, robotAlertFor(null, 0, "x", "dns: timeout")?.level)
     }
 }

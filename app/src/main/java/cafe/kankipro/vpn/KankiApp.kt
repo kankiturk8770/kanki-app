@@ -2,19 +2,14 @@ package cafe.kankipro.vpn
 
 import android.app.Application
 import android.content.Context
-import org.amnezia.awg.backend.AbstractBackend
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * کلاس برنامه: قبل از هر صفحه یا سرویسی اجرا می‌شود.
- * این‌جا به موتور امنزیا می‌گوییم وقتی اندروید خودش VPN را روشن کرد («همیشه‌روشن») چه کند.
- */
+/** کلاس برنامه: قبل از هر صفحه یا سرویسی اجرا می‌شود */
 class KankiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Motion.init(this)
         Seal.init(this)
-        AbstractBackend.setAlwaysOnCallback { AlwaysOn.start(this) }
     }
 }
 
@@ -28,11 +23,11 @@ object AlwaysOn {
     fun start(ctx: Context) {
         val app = ctx.applicationContext
         if (!busy.compareAndSet(false, true)) return
-        // اتصال روی رشته‌ی اصلی ممنوع است (Hysteria2 روی رشته‌ی اصلی خطا می‌دهد)
+        // اتصال روی رشته‌ی اصلی ممنوع است (HyEngine.up روی آن خطا می‌دهد)
         Thread({
             try {
                 val cfg = LastConfig.cfg(app)
-                if (cfg != null && !VpnEngine.isUp(app)) {
+                if (cfg != null && !VpnEngine.isUp()) {
                     try {
                         VpnEngine.upBlocking(app, cfg)
                         KankiNotif.show(app, LastConfig.title(app), tr("متصل"))

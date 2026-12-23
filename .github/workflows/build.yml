@@ -43,43 +43,12 @@ jobs:
           curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson || curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson || curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/martynafford/natural-earth-geojson/master/110m/cultural/ne_110m_admin_0_countries.json || echo '{"features":[]}' > app/src/main/assets/countries.geojson
           ls -la app/src/main/assets
 
-      # نسخه‌ی هسته ثابت است (نه «آخرین نسخه»)، تا هر ساخت دقیقاً همان هسته‌ی تست‌شده را بگیرد.
-      # برای ارتقا فقط HY_VERSION را عوض کن (فهرست نسخه‌ها: github.com/HyNetworks/hysteria/releases؛ ریپو قبلاً apernet بود و لینک قدیمی ۵۰۴ می‌دهد).
-      - name: دریافت هسته‌ی Hysteria2
-        env:
-          HY_VERSION: v2.12.3
-        run: |
-          set -e
-          base="https://github.com/HyNetworks/hysteria/releases/download/app%2F$HY_VERSION"
-          # آینه‌ی رسمی خود Hysteria؛ وقتی دانلود گیت‌هاب ۵۰۴ می‌دهد (2026-11-09 چند ساعت داد). اثر انگشت همان است.
-          mirror="https://download.hysteria.network/app/$HY_VERSION"
-          fetch() { # $1=اسم فایل  $2=مقصد: اول گیت‌هاب، بعد آینه
-            curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$2" "$base/$1" ||
-              curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$2" "$mirror/$1"
-          }
-          # فهرست اثر انگشت (SHA256) فایل‌ها که خود Hysteria برای همین نسخه منتشر کرده
-          fetch hashes.txt /tmp/hy-hashes.txt
-          get() { # $1=ABI اندروید  $2=اسم معماری در فایل‌های Hysteria
-            d=app/src/main/jniLibs/$1; mkdir -p "$d"
-            f="hysteria-android-$2"
-            fetch "$f" "$d/libhysteria.so"
-            want=$(awk -v f="$f" '{ n = $2; sub(/^.*\//, "", n); if (n == f) print $1 }' /tmp/hy-hashes.txt)
-            got=$(sha256sum "$d/libhysteria.so" | cut -d' ' -f1)
-            if [ -z "$want" ] || [ "$want" != "$got" ]; then
-              echo "::error::SHA256 of $f does not match ($HY_VERSION): want=$want got=$got"; exit 1
-            fi
-            chmod +x "$d/libhysteria.so"
-            echo "$1 <- $f ($HY_VERSION) sha256=$got"
-          }
-          get arm64-v8a arm64
-          get armeabi-v7a armv7
-          ls -la app/src/main/jniLibs/*
-
-      # هسته‌ی Xray-core، نسخه‌ی ثابت و تست‌شده (همان که پنل با آن کانفیگ‌ها را چک می‌کند).
+      # هسته‌ی Xray-core برای همه‌ی پروتکل‌های ضد فیلتر، Hysteria2 هم (۱.۵۴). نسخه ثابت است (نه «آخرین نسخه»)، تا هر ساخت
+      # دقیقاً همان هسته‌ی تست‌شده را بگیرد؛ برای ارتقا فقط XRAY_VERSION را عوض کن و شکل کانفیگ‌ها را با هسته‌ی واقعی بسنج.
       # فایل‌های geoip/geosite برداشته نمی‌شوند (حجم کم)؛ کانفیگ اپ به آن‌ها نیاز ندارد.
       - name: دریافت هسته‌ی Xray-core
         env:
-          XRAY_VERSION: v26.3.27
+          XRAY_VERSION: v26.12.22
         run: |
           set -e
           base="https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION"
@@ -100,7 +69,7 @@ jobs:
           get armeabi-v7a Xray-linux-arm32-v7a.zip
           ls -la app/src/main/jniLibs/*
 
-      - name: ساخت tun2socks برای Hysteria2 (hev-socks5-tunnel)
+      - name: ساخت tun2socks (hev-socks5-tunnel)
         run: |
           set -e
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$ANDROID_NDK}}"
@@ -131,9 +100,9 @@ jobs:
           go-version-file: awg-core/go.mod
           cache-dependency-path: awg-core/go.sum
 
-      # هسته‌ی WireGuard/AmneziaWG گیمینگ (پوشه‌ی awg-core) هم برنامه‌ی جدای libawg.so است: همان amneziawg-go کتابخانه‌ی امنزیا،
-      # پشت دروازه‌ی بازی‌ها (موتور خود کتابخانه کارت VPN را خودش می‌سازد و دروازه نمی‌تواند جلویش بنشیند).
-      - name: ساخت هسته‌ی WireGuard گیمینگ (libawg.so)
+      # هسته‌ی WireGuard/AmneziaWG (پوشه‌ی awg-core) برنامه‌ی جدای libawg.so است: همان amneziawg-go کتابخانه‌ی امنزیا، ولی
+      # کارت VPN را سرویس خود برنامه می‌سازد (در گیمینگ پشت دروازه‌ی بازی‌ها).
+      - name: ساخت هسته‌ی WireGuard/AmneziaWG (libawg.so)
         working-directory: awg-core
         run: |
           set -e

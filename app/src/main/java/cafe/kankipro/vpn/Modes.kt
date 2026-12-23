@@ -3,31 +3,22 @@ package cafe.kankipro.vpn
 import android.content.Context
 
 /*
- * حالت‌های اتصال (چهار دکمه‌ی صفحه‌ی اول)
+ * حالت‌های اتصال (دو دکمه‌ی کنار دکمه‌ی اتصال)
  * -----------------------------------------
- *   هوشمند    پینگ همه‌ی کانفیگ‌ها (Xray، AmneziaWG تانل/مستقیم، WireGuard، Hysteria2) را می‌گیرد و به
- *              کمترین پینگ وصل می‌شود؛ اگر واقعاً وصل نشد، بعدی
- *   گیمینگ     کاربر پروتکل (AmneziaWG تانل/مستقیم، WireGuard، Hysteria2) و کشور را انتخاب می‌کند؛
- *              «انتخاب هوشمند سرور» کم‌پینگ‌ترین کشور و پروتکل را برمی‌دارد
- *   ضد فیلتر   لمس اول: اول راه‌های مستقیم (اینباندهای Xray، AmneziaWG مستقیم)، اگر جواب ندادند تانل؛
- *              لمس دوباره (وقتی همین حالت انتخاب است): تب سرورها برای انتخاب دستی
- *   DNS        رفع تحریم با DNS کانکی (اول ریلی‌های ایران، بعد خروجی‌های مستقیم)
- * سرور و پروتکلی که کاربر انتخاب کرده قفل است: برنامه خودش آن را عوض نمی‌کند
- * (فقط «هوشمند» و «انتخاب هوشمند سرور» اجازه‌ی امتحان گزینه‌ی بعدی را دارند).
+ *   ضد فیلتر   لمس: خودش بهترین راه را بین Xray، Amnezia و Hysteria2 پیدا و وصل می‌کند (منطق «هوشمند» پیشین)؛
+ *              نگه‌داشتن (یا لمس دوباره وقتی وصل است): پنل انتخاب دستی سرور و پروتکل
+ *   گیمینگ     کاربر پروتکل (AmneziaWG تانل/مستقیم، WireGuard) و کشور را انتخاب می‌کند؛ «بهترین سرور برای بازی»
+ *              پایدارترین را برمی‌دارد. فقط بازی‌ها اینترنت دارند
+ * سرور و پروتکلی که کاربر انتخاب کرده قفل است: برنامه خودش آن را عوض نمی‌کند (فقط حالت‌های خودکار اجازه‌ی امتحان
+ * گزینه‌ی بعدی را دارند).
  */
 enum class KMode(val key: String, val title: String, val sub: String) {
-    SMART("smart", "هوشمند", "بهترین سرور ضد فیلتر را خودش پیدا و وصل می‌کند"),
-    GAME("game", "گیمینگ", "کمترین پینگ برای بازی · پروتکل و کشور با شما"),
-    FILTER("filter", "ضد فیلتر", "Xray، Amnezia، WireGuard و Hysteria2 · مستقیم یا تانل"),
-    DNS("dns", "DNS", "رفع تحریم بازی‌ها و برنامه‌ها با DNS کانکی");
+    FILTER("filter", "ضد فیلتر", "بهترین راه عبور از فیلتر را خودش پیدا و وصل می‌کند"),
+    GAME("game", "گیمینگ", "کمترین پینگ برای بازی · پروتکل و کشور با شما");
 
     companion object {
-        /** کلیدهای نسخه‌های قبل (auto، web، strict) هم به حالت تازه‌ی هم‌معنا برمی‌گردند */
-        fun of(k: String?) = when (k) {
-            "auto", "web" -> SMART
-            "strict" -> FILTER
-            else -> entries.firstOrNull { it.key == k } ?: SMART
-        }
+        /** کلیدهای نسخه‌های قبل (smart، auto، web، strict، dns) همه به ضد فیلتر می‌رسند */
+        fun of(k: String?): KMode = entries.firstOrNull { it.key == k } ?: FILTER
     }
 }
 
@@ -43,14 +34,6 @@ object Modes {
     fun familyOf(p: String): String? = GAME_FAMILIES.firstOrNull { p in it.second }?.first
 
     fun familyProtos(f: String): List<String> = GAME_FAMILIES.firstOrNull { it.first == f }?.second ?: emptyList()
-
-    /**
-     * مسیر گیمینگ (فقط برای «سریع‌ترین سرور»):
-     *   auto    هر دو راه سنجیده می‌شود و بهترین امتیاز برنده است
-     *   direct  مستقیم تا سرور خارج (اینترنتی که مسیر خوبی دارد)
-     *   tunnel  از سرور ایران و تانل ضد افت (Game-FEC) تا سرور خارج
-     */
-    val GAME_ROUTES = listOf("auto", "direct", "tunnel")
 
     /**
      * امتیاز یک کانفیگ برای بازی (کمتر = بهتر): میانگین پینگ + لرزش × ۳ + درصد افت × ۲۰.
@@ -114,19 +97,5 @@ object Modes {
         }
     }.getOrDefault("x")
 
-    /** اسم قابل‌فهم اپراتور برای نمایش */
-    fun networkName(ctx: Context): String {
-        val k = networkKey(ctx)
-        if (k == "wifi") return "Wi-Fi"
-        val code = k.removePrefix("mob-")
-        return when {
-            code.startsWith("43235") -> "ایرانسل"
-            code.startsWith("43211") -> "همراه اول"
-            code.startsWith("43220") -> "رایتل"
-            code.startsWith("43214") -> "تالیا"
-            k == "none" || k == "x" -> "—"
-            else -> runCatching { ctx.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperatorName }.getOrNull()?.ifBlank { null } ?: "موبایل"
-        }
-    }
-}
 
+}

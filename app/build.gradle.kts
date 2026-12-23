@@ -66,8 +66,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 131
-        versionName = "1.53.0"
+        versionCode = 132
+        versionName = "1.54.0"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -123,19 +123,19 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // libhysteria.so در واقع برنامه‌ی hysteria است؛ دست‌کاری (strip) نشود
-            keepDebugSymbols += "**/libhysteria.so"
-            // libxray.so هم برنامه‌ی xray است
+            // libxray.so در واقع برنامه‌ی xray است؛ دست‌کاری (strip) نشود
             keepDebugSymbols += "**/libxray.so"
-            // libawg.so هم برنامه‌ی هسته‌ی WireGuard/AmneziaWG گیمینگ است
+            // libawg.so هم برنامه‌ی هسته‌ی WireGuard/AmneziaWG است
             keepDebugSymbols += "**/libawg.so"
+            // کتابخانه‌ی امنزیا فقط برای خواندن کانفیگ است؛ موتور خودش (حدود ۸ مگ برای هر پردازنده) به کار نمی‌رود
+            excludes += setOf("**/libam-go.so", "**/libam.so", "**/libam-quick.so")
         }
         resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST") }
     }
 }
 
 dependencies {
-    // موتور اتصال امنزیا (وایرگارد معمولی را هم پشتیبانی می‌کند)
+    // خواندن کانفیگ WireGuard / AmneziaWG و ساخت تنظیم هسته (خود هسته: awg-core)
     implementation("com.zaneschepke:amneziawg-android:2.3.7")
 
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")

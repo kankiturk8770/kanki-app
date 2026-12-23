@@ -9,36 +9,35 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -63,30 +62,28 @@ class GuideStep(
     val pointsEn: List<Pair<String, String>> = emptyList(),
     val tab: KTab = KTab.HOME,
     val sheet: String? = null,
+    /** بخش دوم همان قدم (دو دکمه‌ی حالت، دو طرف دکمه‌ی اتصال) */
+    val also: String? = null,
 )
 
-/** ۱.۴۷: هفت قدم کوتاه، فقط کنترل‌های اصلی صفحه‌ی خانه (اتصال، حالت‌ها، سرور، DNS، فروشگاه و اشتراک) */
+/** شش قدم کوتاه، فقط کنترل‌های اصلی صفحه‌ی خانه (اتصال، حالت‌ها، سرور، تمدید و خرید) */
 val guideSteps = listOf(
     GuideStep(null, "سلام، من کانکی‌ام", "یه دور کوتاه می‌زنیم؛ هر جای صفحه رو بزنی، می‌ریم قدم بعد.",
         "Hi, I'm Kanki", "A quick tour; tap anywhere for the next step."),
     GuideStep("connect", "دکمه‌ی اتصال", "یه بار بزن تا با حالت روشن وصل شی؛ موقع اتصال دوباره بزنی لغو می‌شه، وقتی وصلی دوباره بزنی قطع می‌شه.",
         "Connect button", "Tap once to connect with the lit mode; tap again while connecting to cancel, or while connected to disconnect."),
-    GuideStep("protocols", "حالت‌های اتصال", "دکمه‌های گرد دور اتصال، هر کدوم برای یه کار:",
-        "Connection modes", "The round buttons around Connect, one job each:",
+    GuideStep("mode_filter", "حالت‌های اتصال", "دو دکمه‌ی گرد کنار اتصال، هر کدوم برای یه کار:",
+        "Connection modes", "The two round buttons beside Connect, one job each:",
         points = listOf(
-            "هوشمند" to "خودش کم‌پینگ‌ترین و پایدارترین سرور رو وصل می‌کنه.",
-            "گیمینگ" to "پروتکل و سرور بازی رو خودت انتخاب می‌کنی.",
-            "ضد فیلتر" to "برای محدودیت شدید: Xray، Amnezia، WireGuard و Hysteria2.",
+            "ضد فیلتر" to "بزن تا خودش بهترین راه رو بین Xray، Amnezia و Hysteria2 پیدا و وصل کنه؛ نگهش داری، خودت انتخاب می‌کنی.",
+            "گیمینگ" to "پروتکل و سرور بازی رو خودت انتخاب می‌کنی؛ فقط بازی‌ها اینترنت دارن.",
         ),
         pointsEn = listOf(
-            "Smart" to "Connects the lowest-ping, steadiest server by itself.",
-            "Gaming" to "You pick the game protocol and server.",
-            "Anti-filter" to "For heavy restrictions: Xray, Amnezia, WireGuard and Hysteria2.",
-        )),
-    GuideStep("server_card", "انتخاب سرور", "کشور و پروتکل فعال اینجاست، با برچسب «مستقیم» یا «تانل». بزنش تا کشور دیگه‌ای با همین پروتکل انتخاب کنی.",
-        "Server picker", "Your country and active protocol, tagged Direct or Tunnel. Tap it to pick another country with the same protocol."),
-    GuideStep("dns_bar", "DNS کانکی", "اگه اشتراکت داشته باشه: VPN نیست، فقط سایت‌ها و بازی‌های تحریمی رو باز می‌کنه و بقیه مستقیم می‌رن.",
-        "Kanki DNS", "If your subscription has it: not a VPN, it only unblocks sanctioned sites and games; everything else goes direct."),
+            "Anti-filter" to "Tap: it finds and connects the best way through Xray, Amnezia or Hysteria2. Hold it to choose yourself.",
+            "Gaming" to "You pick the game protocol and server; only your games get internet.",
+        ), also = "mode_game"),
+    GuideStep("server_card", "سرور", "پیش از اتصال، سرور انتخابی اینجاست؛ حالت خودکار «ضد فیلتر» ممکنه سرور بهتری پیدا کنه. وقتی وصلی، سرور واقعی رو با برچسب «مستقیم» یا «تانل» می‌بینی. بزنش تا سرور دیگه‌ای با همین پروتکل انتخاب کنی.",
+        "Server", "Before connecting, this is the chosen server; automatic Anti-filter may find a better one. Once connected it shows the real server, tagged Direct or Tunnel. Tap it to pick another server with the same protocol."),
     GuideStep("store", "تمدید و خرید", "با این دکمه مستقیم می‌ری توی ربات تلگرام و اشتراکت رو تمدید می‌کنی؛ برگشتی، خودم تمدید رو اینجا نشونت می‌دم. حجم و روزهای باقی‌مونده توی تب «اشتراک» هست.",
         "Renew and buy", "This button takes you straight to the Telegram bot to renew your plan; when you come back, I'll show the renewal here. Data and days left are in the «Plan» tab."),
     GuideStep("robot", "من همین‌جام", "هر وقت سؤال داشتی روی من بزن تا این راهنما دوباره باز بشه.",
@@ -139,6 +136,9 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
         val pad = with(density) { 8.dp.toPx() }
         val raw = step.target?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
         val hole = raw?.let { Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad) }
+        // بخش دوم (اگر دارد) و جای کل برای نشستن حباب
+        val hole2 = step.also?.takeIf { hole != null }?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
+            ?.let { Rect(it.left - origin.x - pad, it.top - origin.y - pad, it.right - origin.x + pad, it.bottom - origin.y + pad) }
         val cx = box.width / 2; val cy = box.height / 2
         val spec = tween<Float>(380, easing = FastOutSlowInEasing)
         val l by animateFloatAsState(hole?.left ?: cx, spec, label = "l")
@@ -154,19 +154,23 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
                 .onGloballyPositioned { origin = it.positionInRoot(); box = Size(it.size.width.toFloat(), it.size.height.toFloat()) }
                 .pointerInput(idx) { detectTapGestures { next() } },
         ) {
-            Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-                drawRect(Color(0xD9000000))
-                if (holeAlpha > 0f) {
-                    // هدف گرد (دکمه‌ی اتصال، دکمه‌های گرد): سوراخ گرد؛ بقیه گوشه‌گرد
-                    val round = kotlin.math.abs((r - l) - (b - t)) < 24.dp.toPx()
-                    val cr = CornerRadius(if (round) minOf(r - l, b - t) / 2 else 20.dp.toPx())
-                    val tl = Offset(l, t); val sz = Size(r - l, b - t)
-                    drawRoundRect(Color.Black, tl, sz, cr, blendMode = BlendMode.Clear, alpha = holeAlpha)
+            Canvas(Modifier.fillMaxSize()) {
+                val spots = if (holeAlpha <= 0f) emptyList() else listOfNotNull(Rect(l, t, r, b), hole2)
+                // پرده با سوراخ واقعی (شکل زوج‌فرد، بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود
+                val veil = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(Offset.Zero, size))
+                    spots.forEach { addRoundRect(RoundRect(it, spotCorner(it))) }
+                }
+                drawPath(veil, VEIL)
+                for (s in spots) {
+                    val cr = spotCorner(s)
+                    if (holeAlpha < 1f) drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - holeAlpha)), s.topLeft, s.size, cr)
                     // قاب نئونی تپنده دور بخش روشن، با درخشش نرم
                     val grow = pulse * 10.dp.toPx()
-                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * holeAlpha), Offset(l - grow, t - grow), Size(sz.width + grow * 2, sz.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
-                    for ((w, a) in listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * holeAlpha), tl, sz, cr, style = Stroke(w.dp.toPx()))
-                    drawRoundRect(K.GoldLight.copy(alpha = holeAlpha), tl, sz, cr, style = Stroke(2.dp.toPx()))
+                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * holeAlpha), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
+                    for ((w, a) in listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * holeAlpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
+                    drawRoundRect(K.GoldLight.copy(alpha = holeAlpha), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
                 }
             }
 
@@ -186,11 +190,17 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
     }
 }
 
+private val VEIL = Color(0xD9000000)
+
+/** هدف گرد (دکمه‌ی اتصال، دکمه‌های بالا): سوراخ گرد؛ بقیه گوشه‌گرد */
+private fun DrawScope.spotCorner(r: Rect): CornerRadius =
+    CornerRadius(if (kotlin.math.abs(r.width - r.height) < 24.dp.toPx()) r.minDimension / 2 else 24.dp.toPx())
+
 /** سؤال اول ربات بعد از ورود: «برنامه رو نشونت بدم؟» */
 @Composable
 private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(Color(0xD9000000)).pointerInput(Unit) { detectTapGestures { } },
+        Modifier.fillMaxSize().background(VEIL).pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
         KCard(Modifier.padding(horizontal = D.PagePad).widthIn(max = 420.dp).fillMaxWidth(), padding = D.S5, border = K.Gold.copy(alpha = .7f)) {
@@ -200,7 +210,7 @@ private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
                 T("سلام، من کانکی‌ام", size = 20.sp, color = K.Gold, weight = FontWeight.Black, modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(D.S3))
-            GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ اتصال، حالت‌ها، گیمینگ، سرورها، اشتراک و تنظیمات؛ کمتر از یه دقیقه.")
+            GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ دکمه‌ی اتصال، حالت‌ها، سرور و تمدید؛ کمتر از یه دقیقه.")
             Spacer(Modifier.height(D.S5))
             GoldButton("آره، نشونم بده", Modifier.fillMaxWidth()) { onAnswer(true) }
             Spacer(Modifier.height(D.S1))
@@ -322,24 +332,14 @@ data class RobotAlert(
 private const val DAY_MS = 86_400_000L
 
 /** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است) */
-fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, closedNotice: String? = null, offer: AppApi.Offer? = null): RobotAlert? {
+fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?): RobotAlert? {
     if (error != null) {
         return when {
-            // خطای DNS: پیشنهاد وصل شدن به VPN داده نمی‌شود، فقط پشتیبانی
-            // ۱.۴۶: Private DNS گوشی: کار خود کاربر است، نه پشتیبانی
-            errorDetail != null && errorDetail.startsWith("dns-private:") -> RobotAlert("err:dns-private", 1, error)
-            errorDetail != null && errorDetail.startsWith("dns:") -> RobotAlert("err:$errorDetail", 2, error, "پشتیبانی", "support", errorDetail)
-            error == "اشتراک شما DNS ندارد" -> RobotAlert("err:$error", 1, error)
-            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "انتخاب هوشمند", "smart", errorDetail)
+            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "اتصال خودکار", "auto", errorDetail)
             else -> RobotAlert("err:$error", 2, error)
         }
     }
     a ?: return null
-    // پیام ادمین تا وقتی زمانش تمام نشده و کاربر نبسته‌اش
-    a.notice?.let { n ->
-        if (n.id != closedNotice && (n.until == 0L || n.until > now)) return RobotAlert("msg:${n.id}", 0, n.text)
-    }
-    offerAlert(a, now, offer)?.let { return it }
     when (a.status.lowercase()) {
         "expired" -> return RobotAlert("expired", 2, "اشتراکت تموم شده 😔 برای ادامه از ربات تمدیدش کن.", "تمدید", "renew")
         "limited" -> return RobotAlert("limited", 2, "حجم اشتراکت تموم شده! با تمدید دوباره وصل می‌شی 🚀", "تمدید", "renew")
@@ -351,7 +351,7 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, 
         val left = (limit - used).coerceAtLeast(0.0)
         if (left <= maxOf(1.0, limit * .10)) {
             // فاصله‌ی نشکن بین عدد و واحد، تا «MB» به خط بعد نرود
-            val txt = trf("حجمت داره تموم می‌شه! فقط %s مونده ⚠️", ltr(formatBytes((left * 1073741824.0).toLong())))
+            val txt = trf("حجمت داره تموم می‌شه! فقط %s مونده ⚠️", ltr(faDigits(formatBytes((left * 1073741824.0).toLong()))))
             return RobotAlert("lowdata", 1, txt, "تمدید", "renew")
         }
     }
@@ -362,23 +362,6 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, 
         return RobotAlert("fewdays", 1, txt, "تمدید", "renew")
     }
     return null
-}
-
-/**
- * ۱.۴۷: پیشنهاد تخفیف خرید اول وقتی تست رایگان رو به پایان است (نصف حجم یا بیشتر مصرف شده، کمتر از ۲۴ ساعت مانده، یا تمام
- * شده): «۱۵٪ تخفیف روی همه‌ی پلن‌ها» با زمان باقی‌مانده و دکمه‌ی «خرید با تخفیف». فقط با تخفیفی که پنل برای همین گوشی داده.
- */
-fun offerAlert(a: Account, now: Long, offer: AppApi.Offer?): RobotAlert? {
-    if (offer == null || !offer.activeAt(now)) return null
-    val status = a.status.lowercase()
-    val limit = a.limitGb
-    val used = a.usedGb
-    val half = limit != null && used != null && limit > 0 && used >= limit * .5
-    val ending = a.expiresAt?.let { it - now <= DAY_MS } ?: false
-    if (!half && !ending && status != "expired" && status != "limited") return null
-    val hours = ((offer.until * 1000 - now + 3_599_999L) / 3_600_000L).coerceAtLeast(1)
-    val left = if (hours <= 48) trf("فقط تا %d ساعت دیگه", hours.toInt()) else trf("فقط تا %d روز دیگه", ((hours + 23) / 24).toInt())
-    return RobotAlert("offer", 0, trf("🎁 %d٪ تخفیف روی همه‌ی پلن‌ها! %s ⏳", offer.pct, left), "خرید با تخفیف", "offer")
 }
 
 /** حباب پیام ربات (روی صفحه‌ی اتصال و راهنمای اول هر تب) */

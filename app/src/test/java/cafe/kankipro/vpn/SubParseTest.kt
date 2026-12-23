@@ -105,18 +105,15 @@ class SubParseTest {
         }
     }
 
-    /** ۱.۴۶: پلنی که DNS دارد ولی پنل الان سروری برایش ندارد، «اشتراک شما DNS ندارد» نمی‌شنود */
+    /** ۱.۵۴: پنل ۴.۴ دیگر app_msg ندارد و DNS از برنامه برداشته شد؛ پنل قدیمی‌تر که هنوز می‌فرستد، همان اشتراک را می‌دهد */
     @Test
-    fun a_plan_with_dns_but_no_dns_server_is_not_told_it_has_no_dns() {
-        val none = SubscriptionApi.parse(html, base)
-        assertTrue(none.dns == null && !none.dnsUnavailable)
-        val off = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"unavailable\":true,\"servers\":[]}"), base)
-        assertTrue(off.dns == null && off.dnsUnavailable)
-        // a server without any address is no server: still unavailable-or-none, never a broken DNS list
-        val bare = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"token\":\"t\",\"servers\":[{\"id\":\"de\"}]}"), base)
-        assertTrue(bare.dns == null && !bare.dnsUnavailable)
-        val ok = SubscriptionApi.parse(html.replace("\"dns\":null", "\"dns\":{\"token\":\"t\",\"servers\":[{\"id\":\"de\",\"ip\":\"198.51.100.9\"}]}"), base)
-        assertEquals("198.51.100.9", ok.dns?.servers?.single()?.ip)
-        assertTrue(!ok.dnsUnavailable)
+    fun retired_fields_of_an_older_panel_change_nothing() {
+        val now = SubscriptionApi.parse(html, base)
+        val old = SubscriptionApi.parse(
+            html.replace("\"dns\":null", "\"dns\":{\"token\":\"t\",\"servers\":[{\"id\":\"de\",\"ip\":\"198.51.100.9\"}]}")
+                .replace("\"app_msg\":null", "\"app_msg\":{\"id\":5,\"text\":\"x\"}"), base,
+        )
+        assertEquals(now, old)
+        assertEquals(now, SubscriptionApi.parse(html.replace("\"dns\":null,", "").replace("\"app_msg\":null,", ""), base))
     }
 }

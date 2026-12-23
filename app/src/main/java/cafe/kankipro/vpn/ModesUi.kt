@@ -57,27 +57,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// چهار کاشی حالت، پنل هوشمند، کارت DNS، پنل گیمینگ و انتخاب برنامه‌ها.
+// دو دکمه‌ی حالت، پنل‌های گیمینگ و ضد فیلتر و انتخاب برنامه‌ها.
 
-/** رنگ اختصاصی هر حالت برای حلقه و نور دکمه‌ی اتصال؛ از تم (هر تم چهار رنگ هماهنگ خودش را دارد) */
+/** رنگ اختصاصی هر حالت برای حلقه و نور دکمه‌ی اتصال؛ از تم  */
 fun modeColor(m: KMode): Color = when (m) {
-    KMode.SMART -> ThemeState.current.modeSmart
     KMode.GAME -> ThemeState.current.modeGame
     KMode.FILTER -> ThemeState.current.modeAnti
-    KMode.DNS -> ThemeState.current.modeDns
 }
 
 /** آیکون هر حالت (کشیده‌شده، بدون فایل تصویر) */
 @Composable
 fun ModeIcon(m: KMode, color: Color, size: Dp = D.Icon) {
-    if (m == KMode.DNS) {
-        Box(
-            Modifier.size(size).clip(CircleShape).background(color.copy(alpha = .08f)).border(1.4.dp, color, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { T("DNS", size = (size.value * .26f).sp, color = color, font = Poppins, weight = FontWeight.Bold, ltr = true) }
-    } else {
-        Canvas(Modifier.size(size)) { modeLogo(m, color) }
-    }
+    Canvas(Modifier.size(size)) { modeLogo(m, color) }
 }
 
 fun DrawScope.modeLogo(m: KMode, c: Color) {
@@ -85,19 +76,6 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
     val sw = w * .085f
     val st = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (m) {
-        KMode.SMART -> {
-            // ستاره‌ی چهارپر بزرگ و یک ستاره‌ی کوچک (درخشش)
-            fun star(cx: Float, cy: Float, r: Float) = Path().apply {
-                moveTo(cx, cy - r)
-                quadraticTo(cx + r * .16f, cy - r * .16f, cx + r, cy)
-                quadraticTo(cx + r * .16f, cy + r * .16f, cx, cy + r)
-                quadraticTo(cx - r * .16f, cy + r * .16f, cx - r, cy)
-                quadraticTo(cx - r * .16f, cy - r * .16f, cx, cy - r)
-                close()
-            }
-            drawPath(star(w * .42f, w * .42f, w * .36f), c)
-            drawPath(star(w * .80f, w * .80f, w * .16f), c)
-        }
         KMode.GAME -> {
             // دسته‌ی بازی
             val body = Path().apply {
@@ -140,57 +118,36 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
                 drawCircle(Color.Black.copy(alpha = .55f), w * .035f, Offset(cx, w * .40f))
             }
         }
-        KMode.DNS -> {
-            drawCircle(c, w * .4f, Offset(w * .5f, w * .5f), style = st)
-        }
     }
 }
 
 /**
- * چهار حالت روی یک مدار دور دکمه‌ی اتصال (۱.۳۲، طرح «Kanki Glass»): هوشمند و گیمینگ سمت شروع صفحه، ضد فیلتر و DNS سمت
- * مقابل، قرینه. مرکز هر دایره دقیقاً روی جای خودش است و اسمش زیرش. دو خط منحنی نقطه‌چین هر جفت را از وسط پایینِ دکمه‌ی
- * بالا به وسط بالای دکمه‌ی پایین (و برعکس در طرف مقابل) وصل می‌کنند؛ نور نئونی یک چرخه‌ی پیوسته دارد: هوشمند ← گیمینگ،
- * محو؛ بعد DNS ← ضد فیلتر، محو؛ و دوباره از هوشمند. dial: قطر دکمه‌ی اتصال (جا و اندازه‌ی حالت‌ها با آن مقیاس می‌شود).
+ * یک حالت کنار دکمه‌ی اتصال: مرکز دایره دقیقاً وسط قاب (هم‌تراز با مرکز دکمه‌ی اتصال) و اسمش زیر دایره، بی آن‌که دایره را
+ * جابه‌جا کند. off: پلن این حالت را ندارد (کم‌رنگ؛ لمسش فقط پیام می‌دهد).
  */
 @Composable
-fun ModeOrbit(selected: KMode, dial: Dp, enabled: Boolean, modifier: Modifier = Modifier, showDns: Boolean = true, live: Boolean = false, off: Set<KMode> = emptySet(), onTap: (KMode) -> Unit, onLong: (KMode) -> Unit) {
+fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boolean, modifier: Modifier = Modifier, onTap: (KMode) -> Unit, onLong: (KMode) -> Unit) {
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLong)
-    @Suppress("UNUSED_VARIABLE") val hasDns = showDns // DNS همیشه سر جایش می‌ماند (خواسته‌ی صاحب اپ)
-    val s = dial / OrbBase
-    // کمی بیرون‌تر از مدار طرح (ORBIT_PUSH) تا دکمه‌ها و انیمیشن‌هایشان به دکمه‌ی اتصال نخورند
-    val dx = dial * ORBIT_DX + ORBIT_PUSH
-    val dy = dial * ORBIT_DY
-    val d = (ORBIT_MODE * s).coerceAtLeast(44.dp)
-    val labelGap = 9.dp
-    val labelH = 16.dp
-    // x منفی = سمت شروع صفحه (offset خودش با جهت صفحه برمی‌گردد)، y مثبت = پایین
-    val slots = listOf(KMode.SMART to (-dx to -dy), KMode.GAME to (-dx to dy), KMode.FILTER to (dx to -dy), KMode.DNS to (dx to dy))
-    Box(modifier, contentAlignment = Alignment.Center) {
-        slots.forEach { (m, xy) ->
-            // مرکز دایره درست روی جای حالت، اسم زیرش
-            Box(Modifier.offset(x = xy.first, y = xy.second)) {
-                // DNS همیشه روشن و خوانا (حتی اگر اشتراک ندارد: لمسش پیام «DNS ندارد» را نشان می‌دهد)
-                val dnsOn = m == KMode.DNS && m == selected && live
-                Box(Modifier.alpha(if (m in off && m != KMode.DNS) .4f else 1f)) { ModeOrb(m, m == selected, enabled || m == KMode.DNS, d, tap, long, emerald = dnsOn) }
-            }
-            // ۱.۴۶: اسم دقیقاً زیر وسط دکمه‌ی خودش (تراز)؛ خود دکمه‌ها کمی بیرون‌ترند (ORBIT_PUSH) تا اسم به قاب دکمه‌ی اتصال نخورد
-            Box(Modifier.offset(x = xy.first, y = xy.second + d / 2 + labelGap + labelH / 2 - 2.dp)) {
-                val lc = when { m == KMode.DNS && m == selected && live -> K.Green; m == selected -> K.Gold; m == KMode.DNS -> K.Text.copy(alpha = .85f); else -> K.Sub }
-                T(m.title, size = 10.5.sp, color = lc, weight = if (m == selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
-            }
+    Box(modifier.size(width = MODE_LABEL_W, height = size + MODE_LABEL_ROOM * 2), contentAlignment = Alignment.Center) {
+        Box(Modifier.alpha(if (off) .4f else 1f)) { ModeOrb(m, selected, enabled, size, { tap(it) }, { long(it) }) }
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            T(m.title, size = 11.5.sp, color = if (selected) K.Gold else K.Sub, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
         }
     }
 }
+
+/** پهنای خانه‌ی هر حالت و جای اسم زیر دایره (همان اندازه بالای دایره هم، تا مرکز دایره وسط بماند) */
+private val MODE_LABEL_W = 88.dp
+private val MODE_LABEL_ROOM = 28.dp
 
 /**
  * دکمه‌ی گرد یک حالت: شیشه‌ی تمیز و تاریک (حالت فعال هم هیچ ته‌رنگی روی دکمه نمی‌گیرد) با آیکون به رنگ تم. حالت فعال: دو
  * نقطه‌ی نور با دنباله‌ی ظریف، ۱۸۰ درجه از هم، کمی بیرون از لبه آرام دورش می‌چرخند. زدن انتخاب، نگه‌داشتن پنلش را باز می‌کند.
  */
 @Composable
-private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit, emerald: Boolean = false) {
-    // DNS فعال: درخشش زمردی (رنگ «وصل» تم)؛ بقیه رنگ تم
-    val ac = if (emerald) K.Green else K.Gold
+private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit) {
+    val ac = K.Gold
     val selA by animateFloatAsState(if (sel) 1f else 0f, tween(300), label = "sel")
     val press = remember { Animatable(1f) }
     val clock = motionTime()
@@ -228,9 +185,6 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
                 drawCircle(Color.White.copy(alpha = selA), 2.5.dp.toPx(), hp)
             }
         }
-        if (emerald) Canvas(Modifier.size(d + 14.dp)) {
-            drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .38f), Color.Transparent)), size.minDimension / 2)
-        }
         Box(Modifier.size(d).raisedCircle(ac, 0f), contentAlignment = Alignment.Center) {
             // ۱.۴۶: آیکون خاموش هم کامل و روشن (نه کم‌رنگ و شسته)
             ModeIcon(m, if (sel) ac else lerp(ac, Color.White, .22f), d * .46f)
@@ -252,152 +206,6 @@ fun ModeHint(m: KMode, modifier: Modifier = Modifier) {
         T(tr(m.title) + " : " + tr(m.sub), size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
     }
 }
-
-// ================================================================== پنل هوشمند
-
-data class SmartRowUi(val key: String, val flag: String, val title: String, val ping: Long)
-
-data class SmartPanelUi(
-    val open: Boolean = false,
-    val done: Int = 0,
-    val total: Int = 0,
-    val status: String = "",
-    val rows: List<SmartRowUi> = emptyList(),
-    val current: String? = null,
-)
-
-/** ارتفاع هر ردیف پنل هوشمند (بدون فاصله‌ی بالایش) */
-val SmartRowH = D.S6
-
-/** پنل کوچک «هوشمند»: پیشرفت سنجش، بهترین‌ها و سروری که به آن وصل می‌شود؛ بعد از اتصال خودش بسته می‌شود */
-@Composable
-fun SmartPanel(u: SmartPanelUi, modifier: Modifier = Modifier) {
-    val mc = modeColor(KMode.SMART)
-    KCard(modifier.fillMaxWidth(), padding = D.CardPad, radius = D.RM, border = mc.copy(alpha = .45f)) {
-        Row(Modifier.height(D.S5), verticalAlignment = Alignment.CenterVertically) {
-            Spinner(14.dp, mc)
-            Spacer(Modifier.width(D.S2))
-            T(u.status, size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            if (u.total > 0) T("${u.done}/${u.total}", size = 11.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
-        }
-        if (u.total > 0) {
-            Spacer(Modifier.height(D.S2))
-            ProgressLine(u.done.toFloat() / u.total.coerceAtLeast(1), mc, height = 4.dp)
-        }
-        u.rows.forEachIndexed { i, r ->
-            val cur = r.key == u.current
-            Row(Modifier.fillMaxWidth().padding(top = D.S1).height(SmartRowH), verticalAlignment = Alignment.CenterVertically) {
-                if (cur) Spinner(12.dp, K.Green) else if (i == 0) MiniIcon("crown", mc, 12.dp) else Spacer(Modifier.width(12.dp))
-                Spacer(Modifier.width(D.S2))
-                T(r.flag, size = 13.sp, weight = FontWeight.Normal)
-                Spacer(Modifier.width(D.S2))
-                AutoText(r.title, size = 11.sp, color = if (cur) K.Green else K.Text, modifier = Modifier.weight(1f))
-                PingChip(r.ping)
-            }
-        }
-    }
-}
-
-// ================================================================== کارت حالت DNS
-
-/** یک سرور DNS در فهرست: خودکار، مستقیم (سرور خارج) یا تانل (ریلی ایران ← سرور خارج) */
-data class DnsRowUi(val id: String, val title: String, val role: String, val flag: String, val exitFlag: String = "", val exitTitle: String = "")
-
-data class DnsCardUi(
-    val hasDns: Boolean = false,
-    /** سرورهایی که در پنل اضافه شده‌اند؛ شناسه‌ی خالی یعنی خودکار */
-    val servers: List<DnsRowUi> = emptyList(),
-    val pick: String = "",
-    val active: String? = null,
-    /** مسیر سرور فعال: «از ریلی ایران» یا «مستقیم» */
-    val activeRoute: String? = null,
-    /** مصرف این اتصال (دریافت + ارسال، بایت)؛ null وقتی وصل نیست */
-    val sessionBytes: Long? = null,
-)
-
-class DnsActions(
-    val pickDns: (String) -> Unit = {},
-)
-
-/**
- * کارت حالت DNS: دکمه‌ی «سرورهای DNS» که فهرست سرورهای پنل را باز می‌کند.
- * سرور مستقیم: پرچم و اسم سرور خارج. سرور تانل: 🇮🇷 ← پرچم خارج با برچسب «تانل»، تا معلوم باشد از ایران رد می‌شود.
- */
-@Composable
-fun DnsCard(u: DnsCardUi, vstate: VState, act: DnsActions, modifier: Modifier = Modifier) {
-    val mc = modeColor(KMode.DNS)
-    val shape = RoundedCornerShape(D.RM)
-    val compact = LocalCompact.current
-    var open by remember { mutableStateOf(false) }
-    Column(
-        modifier.fillMaxWidth().goldGlass(shape, tint = mc)
-            .padding(horizontal = D.S3, vertical = if (compact) D.S1 else D.S2),
-    ) {
-        if (!u.hasDns) {
-            T("اشتراک شما DNS ندارد", size = 12.sp, color = K.Warn, weight = FontWeight.Bold)
-            return@Column
-        }
-        val cur = u.servers.firstOrNull { it.id == u.pick } ?: u.servers.firstOrNull()
-        val bs = RoundedCornerShape(D.RS)
-        Row(
-            Modifier.fillMaxWidth().height(if (compact) D.HomeRowS else D.HomeRow).clip(bs)
-                .background(Brush.horizontalGradient(listOf(mc.copy(alpha = .26f), mc.copy(alpha = .10f))))
-                .border(1.dp, mc.copy(alpha = .7f), bs)
-                .clickable { open = !open }
-                .padding(horizontal = D.S3),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T("DNS", size = 11.sp, color = mc, font = Poppins, weight = FontWeight.Bold, ltr = true)
-            Spacer(Modifier.width(D.S3))
-            Column(Modifier.weight(1f)) {
-                T("سرورهای DNS", size = 12.sp, color = K.Text, weight = FontWeight.Black)
-                cur?.let { T(dnsRowLabel(it), size = 10.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1) }
-            }
-            T(if (open) "▴" else "▾", size = 14.sp, color = mc)
-        }
-        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Column(Modifier.padding(top = D.S2), verticalArrangement = Arrangement.spacedBy(D.S1)) {
-                u.servers.forEach { r ->
-                    val sel = u.pick == r.id
-                    val rs = RoundedCornerShape(D.RS)
-                    Row(
-                        Modifier.fillMaxWidth().clip(rs)
-                            .background(if (sel) mc.copy(alpha = .16f) else Color(0x0CFFFFFF))
-                            .border(1.dp, if (sel) mc else Color(0x18FFFFFF), rs)
-                            .clickable(enabled = vstate != VState.CONNECTING) { act.pickDns(r.id); open = false }
-                            .height(D.RowS).padding(horizontal = D.S3),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            AutoText(dnsRowTitle(r), size = 12.5.sp, color = if (sel) mc else K.Text)
-                            T(dnsRowTag(r), size = 10.sp, color = K.Sub, weight = FontWeight.Bold)
-                        }
-                        if (sel) CheckMark(true, D.Icon, mc)
-                    }
-                }
-                if (vstate == VState.ON) T("برای عوض کردن سرور، یک بار قطع و وصل کن", size = 10.sp, color = K.Sub, weight = FontWeight.Normal)
-            }
-        }
-        u.active?.let {
-            Spacer(Modifier.height(D.S1))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T(trf("وصل به: %s", it) + (u.activeRoute?.let { r -> " · " + tr(r) } ?: ""), size = 10.sp, color = K.Green, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                u.sessionBytes?.let { b -> T(trf("مصرف: %s", formatBytes(b)), size = 10.sp, color = mc, weight = FontWeight.Bold) }
-            }
-        }
-    }
-}
-
-/** اسم سرور (برای تانل: اسم سرور خارجی که تانل به آن می‌رسد؛ بدون پرچم و اسم ایران) */
-private fun dnsRowTitle(r: DnsRowUi): String = when (r.role) {
-    "relay" -> r.exitTitle.ifBlank { r.title }
-    "auto" -> tr("خودکار")
-    else -> r.title
-}
-
-private fun dnsRowTag(r: DnsRowUi): String = tr(when (r.role) { "relay" -> "تانل"; "auto" -> "سریع‌ترین"; else -> "مستقیم" })
-
-private fun dnsRowLabel(r: DnsRowUi): String = dnsRowTitle(r) + " · " + dnsRowTag(r)
 
 // ================================================================== پنل‌های پایین (گیمینگ و ضد فیلتر)
 
@@ -610,7 +418,7 @@ private fun SideSwitch(sel: String, c: Color, counts: Map<String, Int>, onPick: 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     T(name, size = 12.sp, color = if (on) K.OnGold else K.Text, weight = FontWeight.Bold, maxLines = 1)
                     Spacer(Modifier.width(5.dp))
-                    T("$n", size = 11.sp, color = if (on) K.OnGold.copy(alpha = .75f) else K.Sub, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1)
+                    NumT("$n", 11.sp, if (on) K.OnGold.copy(alpha = .75f) else K.Sub)
                 }
             }
             // جداکننده فقط بین دو خانه‌ی خاموش
@@ -684,7 +492,7 @@ private fun StabilityLine(q: Modes.GameQ?, ping: Long?) {
 private fun PingSlot(p: Long?, size: androidx.compose.ui.unit.TextUnit, width: androidx.compose.ui.unit.Dp = 50.dp) {
     Box(Modifier.width(width), contentAlignment = Alignment.CenterEnd) {
         if (p == null) T("…", size = size, color = K.Sub, font = Poppins, ltr = true, maxLines = 1)
-        else T(if (p < 0) "✕" else "$p ms", size = size, color = pingColor(p), font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1)
+        else NumT(if (p < 0) "✕" else "$p ms", size, pingColor(p))
     }
 }
 
@@ -732,7 +540,7 @@ private fun FastestRow(
             T("پایدار", size = 10.sp, color = K.Good, weight = FontWeight.Black, maxLines = 1)
         }
         Box(Modifier.width(52.dp), contentAlignment = Alignment.CenterEnd) {
-            best?.let { T("$it ms", size = 12.sp, color = pingColor(it), font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1) }
+            best?.let { NumT("$it ms", 12.sp, pingColor(it)) }
         }
     }
 }
@@ -863,8 +671,8 @@ private fun ColumnScope.GameSettings(gameCount: Int, onPickGames: () -> Unit) {
 }
 
 /**
- * پنل ضد فیلتر (لمس اول کاشی ضد فیلتر، مثل گیمینگ): نوار پروتکل‌ها (Xray، Amnezia، WireGuard، Hysteria2)، فیلتر
- * «همه / مستقیم / تانل» و کارت هر کانفیگ؛ «اتصال خودکار» بالای فهرست کم‌پینگ‌ترین راه را پیدا و وصل می‌کند.
+ * پنل ضد فیلتر (نگه‌داشتن دکمه‌ی ضد فیلتر، یا لمسش وقتی وصل است): نوار پروتکل‌ها (Xray، Amnezia، Hysteria2)، فیلتر
+ * «همه / مستقیم / تانل» و کارت هر کانفیگ؛ «اتصال خودکار» بالای فهرست بهترین راه را پیدا و وصل می‌کند.
  * چرخ‌دنده: پروتکل‌هایی که اتصال خودکار از بینشان می‌گردد.
  */
 @Composable
@@ -896,7 +704,7 @@ fun FilterSheet(
     }
     var side by remember(visible) { mutableStateOf("all") }
     var settings by remember(visible) { mutableStateOf(startInSettings) }
-    // اتصال خودکار فقط بین پروتکل‌های تیک‌خورده (Xray، و Amnezia / WireGuard / Hysteria2 با هم)
+    // اتصال خودکار فقط بین پروتکل‌های تیک‌خورده (Xray، و Amnezia / Hysteria2 با هم)
     val pool = families.filter { if (it.key == "xray") useX else useAwg }.flatMap { it.servers }
     ModeSheet(visible, KMode.FILTER, "ضد فیلتر", onClose, inSettings = settings, onSettings = { settings = true }, onBack = { settings = false }) {
         androidx.compose.animation.Crossfade(settings, animationSpec = tween(220), label = "fset", modifier = Modifier.weight(1f)) { inSet ->
@@ -915,7 +723,7 @@ fun FilterSheet(
                 } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     SetLabel(tr("اتصال خودکار از بین این‌ها می‌گردد"))
                     SwitchRow("Xray", tr("VLESS، Trojan و Shadowsocks؛ برای سخت‌ترین محدودیت‌ها"), useX, protoColor("xray"), enabled = useAwg || !useX) { onTicks(it, useAwg) }
-                    SwitchRow("Amnezia · WireGuard · Hysteria2", tr("مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود"), useAwg, protoColor("amneziawg"), enabled = useX || !useAwg) { onTicks(useX, it) }
+                    SwitchRow("Amnezia · Hysteria2", tr("مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود"), useAwg, protoColor("amneziawg"), enabled = useX || !useAwg) { onTicks(useX, it) }
                     Spacer(Modifier.height(D.S4))
                 }
             }
@@ -926,7 +734,7 @@ fun FilterSheet(
 /** رنگ هر پروتکل (حلقه و هاله‌ی دکمه‌ی اتصال، کارت‌ها)؛ همه از تُن‌های همان تم، تا کنار هم یکدست بمانند */
 fun protoColor(p: String?): Color = when (p) {
     "amneziawg", "amneziawg-direct" -> ThemeState.current.modeAnti
-    "wireguard" -> ThemeState.current.modeDns
+    "wireguard" -> ThemeState.current.protoWg
     "hysteria2" -> ThemeState.current.connected
     "xray" -> K.Gold
     else -> K.Gold

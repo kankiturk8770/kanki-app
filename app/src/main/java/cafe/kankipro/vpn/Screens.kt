@@ -56,8 +56,10 @@ fun openUrl(ctx: Context, url: String): Boolean {
     }
 }
 
-fun openBot(ctx: Context) = openUrl(ctx, BOT_URL)
 fun openSupport(ctx: Context) = openUrl(ctx, SUPPORT_URL)
+
+/** متن «معرفی به دوستان» به زبان برنامه، با ربات BOT_URL */
+fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 امنزیا، وایرگارد و هیستریا با یک اشتراک") + "\n" + trf("تست رایگان: %s", BOT_URL)
 
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, tr(msg), Toast.LENGTH_SHORT).show()
 
@@ -151,17 +153,10 @@ fun LoginScreen(state: AppState) {
         }
 
         Spacer(Modifier.height(14.dp))
-        // ۱.۴۶: یک تست رایگان برای هر دستگاه؛ ۱.۵۳: «خرید اشتراک» فروشگاه ربات تلگرام را باز می‌کند
-        // ۱.۴۷: تست رایگان VIP فقط همین‌جا (ربات تست V2Ray و آمنزیا می‌دهد)؛ متن دکمه کوتاه («تست رایگان») و حجم و
-        // زمانش بعد از فعال شدن روی صفحه‌ی اتصال دیده می‌شود. اگر پنل تست را خاموش کرده، دکمه نمی‌آید. قفل یک تست برای
-        // هر دستگاه همان `claimTrial` است.
-        LaunchedEffect(Unit) { state.loadCatalog() }
+        // تست رایگان و خرید فقط در ربات تلگرام؛ متن زیر دکمه عمداً فقط «کد فعال‌سازی» است (یادداشت Play Protect بالا)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.catalog?.trialOn != false) {
-                GoldButton("تست رایگان", Modifier.fillMaxWidth(), loading = state.trialBusy) {
-                    scope.launch { state.claimTrial() }
-                }
-            }
+            GoldButton("دریافت تست رایگان در ربات", Modifier.fillMaxWidth()) { state.trialInBot() }
+            T("کد فعال‌سازی را از ربات بگیرید و در کادر بالا وارد کنید.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
             LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.buyInBot() }
         }
         Spacer(Modifier.height(12.dp))
@@ -178,6 +173,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val scope = rememberCoroutineScope()
     val tab = state.tab
     var showSplit by remember { mutableStateOf(false) }
+    var askLogout by remember { mutableStateOf(false) }
 
     // نقشه‌ی کشورها (یک بار از فایل خوانده می‌شود)
     var countries by remember { mutableStateOf(MapData.countries) }
@@ -225,7 +221,6 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                     copyCode = { copyCode(ctx, clip, state.code) },
                     support = { openSupport(ctx) },
                 ),
-                renewing = state.renewBusy,
             )
             KTab.SETTINGS -> SettingsContent(
                 SettingsUi(state.dns, state.autoConnect, state.sounds, LangState.lang, state.excluded.size, appVersion(ctx)),
@@ -235,7 +230,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                     setAuto = { state.autoConnect = it; state.save() },
                     setSounds = { state.sounds = it; state.save() },
                     setTheme = { state.setTheme(it) },
-                    setLang = { state.setLang(it); scope.launch { state.refresh() } },
+                    setLang = { state.setLang(it) },
                     openSplit = { showSplit = true },
                     openKill = {
                         runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -249,13 +244,13 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                             ctx.startActivity(
                                 Intent.createChooser(
                                     Intent(Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(Intent.EXTRA_TEXT, "کانکی وی‌پی‌ان 🔐 امنزیا، وایرگارد و هیستریا با یک اشتراک\nتست رایگان: $BOT_URL"),
-                                    "معرفی کانکی",
+                                        .putExtra(Intent.EXTRA_TEXT, shareText()),
+                                    tr("معرفی کانکی"),
                                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                         }
                     },
-                    logout = { scope.launch { state.logout() } },
+                    logout = { askLogout = true },
                 ),
                 onCloseTip = { state.markTip("settings") },
             )
@@ -282,8 +277,9 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     if (showSplit) SplitTunnelPanel(state) { showSplit = false }
     if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
-    // پیام کوتاه شناور (مثل «اشتراک شما DNS ندارد»): بالای نوار پایین، ۳ ثانیه بعد خودش محو می‌شود
+    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»): بالای نوار پایین، ۳ ثانیه بعد خودش محو می‌شود
     GlassToast(state.toast) { state.toast = null }
+    if (askLogout) LogoutDialog(onConfirm = { askLogout = false; scope.launch { state.logout() } }, onDismiss = { askLogout = false })
     // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
     state.purchaseDone?.let { PurchaseDoneCard(it) { state.purchaseDone = null } }
 
@@ -322,14 +318,13 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         var tick = 0
         while (state.vstate == VState.ON) {
             now = System.currentTimeMillis()
-            val s = VpnEngine.stats(ctx)
+            val s = VpnEngine.stats()
             if (s != null) {
                 last?.let { p -> rx = (s.first - p.first).coerceAtLeast(0); tx = (s.second - p.second).coerceAtLeast(0) }
                 last = s
                 session = s.first + s.second
             }
             if (tick % 3 == 0) launch { state.samplePing() }   // نمودار زنده‌ی پینگ (هر ۳ ثانیه یک نمونه‌ی سبک)
-            if (state.mode == KMode.DNS) state.syncDnsActive()
             tick++
             delay(1000)
         }
@@ -337,14 +332,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     }
     // هشدارهای زمانی (مثل روزهای باقی‌مانده) هر دقیقه دوباره بررسی شوند
     LaunchedEffect(Unit) { while (true) { delay(60_000); now = System.currentTimeMillis() } }
-    // اسم شبکه (وای‌فای / موبایل) فقط بار اول خوانده می‌شود، نه هر بار که به خانه برمی‌گردی
-    LaunchedEffect(Unit) {
-        if (state.netName.isBlank()) state.netName = withContext(Dispatchers.IO) { Modes.networkName(ctx) }
-    }
-    LaunchedEffect(Unit) { state.loadOffer() }
-    val alert = robotAlertFor(a, now, state.error, state.errorDetail, state.closedNotice, state.offer)?.takeIf { it.id !in state.dismissed }
+    val alert = robotAlertFor(a, now, state.error, state.errorDetail)?.takeIf { it.id !in state.dismissed }
 
-    val dnsInfo = a?.dns
     // سروری که روی نقشه نشان داده می‌شود: وقتی وصل است همان سرور، وگرنه انتخاب همین حالت
     val shownNode = when {
         state.vstate != VState.OFF -> state.node
@@ -354,19 +343,17 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     }
     // پروتکل سرور نشان‌داده‌شده (انتخاب دستی Xray در ضد فیلتر شناسه‌ی اینباند است)
     val shownProto = if (shownNode?.startsWith("xray") == true && state.vstate == VState.OFF) "xray" else state.proto
-    // چیپ بالای نقشه: قبل از اتصال (و در حالت DNS) کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
+    // چیپ بالای نقشه: قبل از اتصال کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
     // (که از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور)
-    val viaExit = state.vstate == VState.ON && state.mode != KMode.DNS
+    val viaExit = state.vstate == VState.ON
     val locIso = if (viaExit) state.exitIso ?: state.node?.let { state.isoOfNode(it) } else state.userIso
-
-    // نام چند برنامه‌ی مجاز برای کارت DNS
 
     val ui = HomeUi(
         vstate = state.vstate,
         hasAccount = a != null,
         loading = state.loading,
         mode = state.mode,
-        modesOff = KMode.values().filterNot { state.modeAvailable(it) }.toSet(),
+        modesOff = KMode.entries.filterNot { state.modeAvailable(it) }.toSet(),
         livePing = state.ping,
         pingHist = state.pingHist.toList(),
         rx = rx, tx = tx,
@@ -385,37 +372,9 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         locationIso = locIso,
         locationIsExit = viaExit,
         sheetOpen = state.gameSheet || state.filterSheet,
-        smart = SmartPanelUi(
-            open = state.smartOpen,
-            done = state.smartDone,
-            total = state.smartTotal,
-            status = state.smartStatus,
-            rows = state.smartRows.map { SmartRowUi(it.node + "|" + it.proto, it.flag, it.title, it.ping) },
-            current = state.smartCurrent,
-        ),
-        dns = DnsCardUi(
-            hasDns = dnsInfo != null,
-            servers = listOf(DnsRowUi("", tr("خودکار"), "auto", "✨")) + (dnsInfo?.servers ?: emptyList()).map { s ->
-                val exitIso = if (s.role == "relay" && s.exit.isNotBlank()) state.isoOfNode(s.exit) else null
-                DnsRowUi(
-                    s.id, s.name.ifBlank { s.host.ifBlank { s.ip } }, s.role,
-                    flag = flagEmoji(state.isoOfNode(s.id)) ?: "🌍",
-                    exitFlag = flagEmoji(exitIso) ?: "🌍",
-                    exitTitle = s.exitName.ifBlank { countryName(exitIso) ?: "" },
-                )
-            },
-            pick = state.dnsPick,
-            active = state.dnsActive?.let { (if (it.role == "relay") it.exitName else "").ifBlank { it.name.ifBlank { it.ip } } },
-            activeRoute = state.dnsRoute(state.dnsActive),
-            sessionBytes = if (state.vstate == VState.ON && state.mode == KMode.DNS) session else null,
-        ),
-        // رنگ اتصال: DNS فیروزه‌ای، بقیه رنگ پروتکل وصل‌شده؛ قطع: رنگ حالت انتخاب‌شده
-        accent = when {
-            state.vstate != VState.OFF && state.mode == KMode.DNS -> modeColor(KMode.DNS)
-            state.vstate != VState.OFF -> protoColor(state.proto)
-            else -> modeColor(state.mode)
-        },
-        server = if (state.vstate == VState.ON && state.mode != KMode.DNS) state.node?.let { n ->
+        // رنگ اتصال: رنگ پروتکل وصل‌شده؛ قطع: رنگ حالت انتخاب‌شده
+        accent = if (state.vstate != VState.OFF) protoColor(state.proto) else modeColor(state.mode),
+        server = if (state.vstate == VState.ON) state.node?.let { n ->
             val iso = state.isoOfNode(n)
             // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
             ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n),
@@ -425,8 +384,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
         cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.xrayKind(n, shownProto) },
         cardTunnel = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.cfgSide(n, shownProto) == "tunnel" },
-        dnsNoticeAt = state.dnsNoticeAt,
-        dnsNoticeText = state.dnsNoticeText,
     )
 
     HomeContent(
@@ -436,19 +393,16 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             tapMode = { m -> state.tapMode(m) },
             longMode = { m ->
                 if (!state.modeAvailable(m)) state.tapMode(m) else when (m) {
-                    KMode.GAME -> { state.pickMode(m); state.gameSheet = true }
-                    // نگه‌داشتن ضد فیلتر: فقط سرورهای Xray و Amnezia (نه همه‌ی سرورها)
-                    KMode.FILTER -> { state.pickMode(m); state.filterSheet = true }
-                    else -> state.tapMode(m)
+                    KMode.GAME -> { state.changeMode(m); state.gameSheet = true }
+                    KMode.FILTER -> { state.changeMode(m); state.filterSheet = true }
                 }
             },
             openSub = { state.tab = KTab.SUB },
-            dns = DnsActions(pickDns = { state.changeDnsPick(it) }),
             alertAction = { id ->
                 when (id) {
-                    "renew", "offer" -> state.renewInBot()
+                    "renew" -> state.renewInBot()
                     "support" -> openSupport(ctx)
-                    "smart" -> { state.error = null; state.errorDetail = null; state.pickMode(KMode.SMART); state.smartConnect() }
+                    "auto" -> state.autoConnectNow()
                 }
             },
             dismissAlert = {
@@ -456,7 +410,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
                     // خطای اتصال فقط پاک می‌شود (اگر همان خطا دوباره آمد، دوباره نشان داده شود)
                     if (al.id.startsWith("err:")) { state.error = null; state.errorDetail = null }
                     else state.dismissed.add(al.id)
-                    if (al.id.startsWith("msg:")) state.closeNotice(al.id.removePrefix("msg:"))
                 }
             },
             retry = { scope.launch { state.refresh() } },
@@ -516,14 +469,13 @@ private fun ModeSheets(state: AppState) {
         GameFamilyUi(
             key, state.familyTitle(key),
             when (key) {
-                "hysteria2" -> tr("روی UDP (QUIC): پرسرعت و پایدار، حتی روی اینترنت ضعیف و پرپکت‌لاس")
                 "amnezia" -> tr("پایدار روی شبکه‌ی محدود؛ مستقیم یا از تانل ایران")
                 else -> tr("سبک و سریع، روی اینترنت پایدار")
             },
             list,
         )
     }
-    val busy = state.vstate == VState.CONNECTING || state.smartBusy
+    val busy = state.vstate == VState.CONNECTING
     GameSheet(
         visible = state.gameSheet,
         families = families,
@@ -550,7 +502,6 @@ private fun ModeSheets(state: AppState) {
         onClose = { state.gameSheet = false },
     )
 
-    // ضد فیلتر: فقط Xray و Amnezia
     // هر لینک Xray درست همان‌جایی که پنل گفته: تانل در خانه‌ی تانل، مستقیم در خانه‌ی مستقیم (state.cfgSide)؛
     // ردیف = «group» پنل، یا اگر پنل نداد کشور خروج + نوع پروتکل. برنامه هیچ کپی تانلی خودش نمی‌سازد: نبود = «—»
     val xrayRows = a.configs.filter { it.protocol == "xray" && state.hasCfg(it.node, "xray") }
@@ -561,11 +512,10 @@ private fun ModeSheets(state: AppState) {
         .sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
     fun rowsOf(ps: List<String>) = nodes.flatMap { n -> ps.filter { state.hasCfg(n.node, it) }.map { p -> server(n.node, p, state.cfgTag(n.node, p)) } }
         .sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
-    // ضد فیلتر (۱.۴۱): Xray، Amnezia (مستقیم و تانل)، WireGuard و Hysteria2؛ فقط آن‌هایی که در اشتراک هست
+    // ضد فیلتر: Xray، Amnezia (مستقیم و تانل) و Hysteria2؛ فقط آن‌هایی که در اشتراک هست
     val filterFams = listOf(
         GameFamilyUi("xray", "Xray", "", xrayRows),
         GameFamilyUi("amnezia", "Amnezia", "", rowsOf(listOf("amneziawg-direct", "amneziawg"))),
-        GameFamilyUi("wireguard", "WireGuard", "", rowsOf(listOf("wireguard"))),
         GameFamilyUi("hysteria2", "Hysteria2", "", rowsOf(listOf("hysteria2"))),
     ).filter { it.servers.isNotEmpty() }
     FilterSheet(
@@ -575,7 +525,7 @@ private fun ModeSheets(state: AppState) {
         initFamily = when {
             state.filterProto.startsWith("xray-") -> "xray"
             state.filterProto.startsWith("amneziawg") -> "amnezia"
-            state.filterProto == "wireguard" || state.filterProto == "hysteria2" -> state.filterProto
+            state.filterProto == "hysteria2" -> "hysteria2"
             else -> "xray"
         }.takeIf { k -> filterFams.any { it.key == k } } ?: filterFams.firstOrNull()?.key.orEmpty(),
         useX = state.filterUseX,
@@ -591,14 +541,11 @@ private fun ModeSheets(state: AppState) {
         onShown = { state.startPingAll() },
         onAuto = {
             state.filterSheet = false
-            state.pickMode(KMode.FILTER)
-            state.setFilter(true, "", null)
-            state.error = null; state.errorDetail = null
-            state.launchConnect(reconnect = true) { state.connectFilter() }
+            state.autoConnectNow()
         },
         onConnect = { n, p ->
             state.filterSheet = false
-            state.pickMode(KMode.FILTER)
+            state.changeMode(KMode.FILTER)
             if (p == "xray") state.setFilter(false, n, null) else state.setFilter(false, p, n)
             state.error = null; state.errorDetail = null
             state.launchConnect(reconnect = true) { state.connectFilter() }

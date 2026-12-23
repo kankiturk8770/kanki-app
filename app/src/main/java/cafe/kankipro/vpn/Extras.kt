@@ -23,6 +23,10 @@ object LastConfig {
         prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).apply()
     }
     fun cfg(ctx: Context) = prefs(ctx).getString("lastcfg", null)
+
+    /** a config of the retired DNS mode (before 1.54) is dropped: the tile and Always-on would bring up a dead tunnel */
+    fun dropRetired(ctx: Context) { if (retired(cfg(ctx))) clear(ctx) }
+    fun retired(cfg: String?): Boolean = cfg != null && cfg.lineSequence().any { it.trim().equals("[KankiDNS]", ignoreCase = true) }
     fun title(ctx: Context) = prefs(ctx).getString("lasttitle", "Kanki VPN") ?: "Kanki VPN"
 
     /** با خروج از حساب پاک می‌شود (کانفیگ شامل کلید خصوصی است) */
@@ -115,7 +119,7 @@ class KankiTileService : TileService() {
 
     override fun onClick() {
         val ctx = applicationContext
-        val up = VpnEngine.isUp(ctx)
+        val up = VpnEngine.isUp()
         val cfg = LastConfig.cfg(ctx)
         // اگر هنوز اجازه‌ی VPN داده نشده یا کانفیگی نیست، خود اپ باز می‌شود
         if (!up && (cfg == null || VpnService.prepare(ctx) != null)) {
@@ -136,7 +140,7 @@ class KankiTileService : TileService() {
 
     /** main thread only (onStartListening) */
     private fun refresh() {
-        val up = VpnEngine.isUp(applicationContext)
+        val up = VpnEngine.isUp()
         qsTile?.apply {
             state = if (up) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             label = "Kanki VPN"

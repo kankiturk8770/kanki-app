@@ -4,7 +4,7 @@
 # فونت‌ها با بازتاب از R$font خوانده می‌شوند، سرویس‌ها و Workerها از مانیفست و WorkManager ساخته می‌شوند.
 -keep class cafe.kankipro.vpn.** { *; }
 
-# موتور امنزیا / وایرگارد (JNI، سرویس VPN خودش، و آمار ترافیک که با getMethod خوانده می‌شود)
+# کتابخانه‌ی امنزیا / وایرگارد (از ۱.۵۴ فقط برای خواندن کانفیگ؛ هسته libawg.so خودمان است)
 -keep class org.amnezia.** { *; }
 -keep class com.wireguard.** { *; }
 -keep class com.zaneschepke.** { *; }

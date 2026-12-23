@@ -129,7 +129,7 @@ fun shortCode(code: String): String = if (code.length <= 16) code else code.take
  * همه وسط ارتفاع صفحه، تا پایین صفحه خالی نماند. صفحه‌ی کوتاه: اسکرول.
  */
 @Composable
-fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: SubTabActions, renewing: Boolean = false) {
+fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: SubTabActions) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // صفحه‌ی بلندتر: حلقه‌ها و فاصله‌ها کمی بزرگ‌تر (۰ روی گوشی کوتاه تا ۱ روی گوشی خیلی بلند)، تا پایین صفحه خالی نماند
         val k = ((maxHeight - 540.dp) / 240.dp).coerceIn(0f, 1f)
@@ -151,7 +151,7 @@ fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: 
                         unit = if (ui != null && ui.gbLeft != "∞") "GB" else "",
                         frac = ui?.let { it.gbFrac ?: 1f } ?: 0f,
                         color = ringColor(ui?.gbFrac),
-                        foot = ui?.gbUsed?.let { trf("مصرف: %s", ltr("$it GB")) } ?: if (ui?.gbLeft == "∞") tr("حجم نامحدود") else "",
+                        foot = ui?.gbUsed?.let { trf("مصرف: %s", ltr(faDigits("$it GB"))) } ?: if (ui?.gbLeft == "∞") tr("حجم نامحدود") else "",
                         modifier = Modifier.weight(1f),
                         ring = ring,
                     )
@@ -161,7 +161,7 @@ fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: 
                         unit = ui?.timeUnit ?: "",
                         frac = ui?.let { it.timeFrac ?: 1f } ?: 0f,
                         color = ringColor(ui?.timeFrac),
-                        foot = ui?.let { u -> u.expiry?.let { trf("انقضا: %s", ltr(it)) } ?: tr("بدون تاریخ انقضا") } ?: "",
+                        foot = ui?.let { u -> u.expiry?.let { trf("انقضا: %s", ltr(faDigits(it))) } ?: tr("بدون تاریخ انقضا") } ?: "",
                         modifier = Modifier.weight(1f),
                         ring = ring,
                     )
@@ -172,7 +172,7 @@ fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: 
                 ))
                 Spacer(Modifier.height(D.S2 + 4.dp * k))
                 InfoLine({ devicesGlyph(it) }, "اتصال همزمان", 38.dp + 8.dp * k) {
-                    T(ui?.connections ?: "—", size = 14.sp, color = K.Text, font = Poppins, weight = FontWeight.SemiBold, ltr = true, maxLines = 1)
+                    NumT(ui?.connections ?: "—", 14.sp, K.Text, weight = FontWeight.SemiBold)
                 }
                 InfoLine({ keyGlyph(it) }, "کد فعال‌سازی", 38.dp + 8.dp * k) {
                     if (code.isNullOrBlank()) {
@@ -191,7 +191,7 @@ fun SubscriptionContent(ui: SubTabUi?, code: String?, refreshing: Boolean, act: 
                 }
             }
             Column {
-                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth(), loading = renewing, onClick = act.renew)
+                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth(), onClick = act.renew)
                 Spacer(Modifier.height(D.S3))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                     GlassPill("بروزرسانی", Modifier.weight(1f), busy = refreshing, onClick = act.refresh) { refreshGlyph(it) }
@@ -279,7 +279,7 @@ private fun Gauge(title: String, value: String, unit: String, frac: Float, color
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                T(value, size = if (value.length > 4) 22.sp else if (ring > 150.dp) 32.sp else 28.sp, color = K.Text, font = Poppins, weight = FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
+                T(faDigits(value), size = if (value.length > 4) 22.sp else if (ring > 150.dp) 32.sp else 28.sp, color = K.Text, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
                 if (unit.isNotEmpty()) T(unit, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, font = if (isLatin(unit)) Poppins else Vazir)
             }
         }
@@ -352,8 +352,8 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
                     size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 2,
                 )
                 val lines = listOfNotNull(
-                    d.gbLeft?.let { if (it == "∞") tr("حجم نامحدود") else trf("حجم باقی‌مانده: %s", ltr("$it GB")) },
-                    d.expiry?.let { trf("انقضا: %s", ltr(it)) },
+                    d.gbLeft?.let { if (it == "∞") tr("حجم نامحدود") else trf("حجم باقی‌مانده: %s", ltr(faDigits("$it GB"))) },
+                    d.expiry?.let { trf("انقضا: %s", ltr(faDigits(it))) },
                 )
                 if (lines.isNotEmpty()) {
                     Spacer(Modifier.height(D.S2))
@@ -361,6 +361,32 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(D.S5))
                 GoldButton("باشه", Modifier.fillMaxWidth(), onClick = onClose)
+            }
+        }
+    }
+}
+
+/** «خروج از حساب» اول می‌پرسد: اشتراک و کانفیگ‌ها از گوشی پاک می‌شوند و برای برگشتن کد لازم است */
+@Composable
+fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        KCard(
+            Modifier.padding(D.PagePad).widthIn(max = 420.dp).fillMaxWidth()
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
+            padding = D.S5, radius = D.RX, border = K.Red.copy(alpha = .45f),
+        ) {
+            T("از حساب خارج می‌شوید؟", size = 17.sp, color = K.Text, weight = FontWeight.Black)
+            Spacer(Modifier.height(D.S2))
+            T("اشتراک و کانفیگ‌ها از این گوشی پاک می‌شوند. برای ورود دوباره، کد اشتراک لازم است.", size = 13.sp, color = K.Sub, weight = FontWeight.Medium)
+            Spacer(Modifier.height(D.S5))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
+                LineButton("خروج", Modifier.weight(1f), color = K.Red, onClick = onConfirm)
+                GoldButton("انصراف", Modifier.weight(1f), onClick = onDismiss)
             }
         }
     }

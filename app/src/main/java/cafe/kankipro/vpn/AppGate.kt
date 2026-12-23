@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  *   برنامه‌ی دیگر ← بسته دور ریخته می‌شود (آن برنامه اینترنت ندارد)
  * بین این کلاس و hev یک جفت سوکت SEQPACKET است که مرز بسته‌ها را مثل کارت شبکه نگه می‌دارد.
  * سؤال‌های DNS (پورت ۵۳/۸۵۳) همیشه رد می‌شوند، چون از طرف سرویس DNS خود اندروید فرستاده می‌شوند.
- * موتور امنزیا/وایرگارد از این استفاده نمی‌کند؛ فقط Hysteria2، Xray، حالت DNS کانکی و «فقط بازی» گیمینگ
+ * فقط Hysteria2 و Xray با «فقط برنامه‌های انتخابی» و «فقط بازی» گیمینگ از این استفاده می‌کنند
  * (WireGuard/AmneziaWG گیمینگ، که هسته‌شان به‌جای کارت شبکه سر دیگر همین جفت سوکت را می‌گیرد).
  *
  * بی‌اثر روی پینگ بازی:
@@ -36,8 +36,6 @@ class AppGate(
     private val svc: VpnService,
     private val tun: ParcelFileDescriptor,
     allowedUids: Set<Int>,
-    /** حالت DNS کانکی: سؤال‌های DNS به آدرس ساختگی همین‌جا جواب داده می‌شوند */
-    private val dns: KankiDns.Forwarder? = null,
     /** به بسته‌های برنامه‌های بسته‌شده جواب «اینترنت نیست» داده شود (RST / ICMP) */
     private val reject: Boolean = false,
     /** سرورهای DNS همین VPN (IPv4)؛ فقط DNS به این‌ها بی‌پرسیدن صاحب رد می‌شود */
@@ -113,7 +111,6 @@ class AppGate(
             val n = try { inp.read(buf) } catch (e: Exception) { break }
             if (n < 0) break
             if (n == 0) continue
-            if (dns != null && dns.handle(buf, n)) continue
             if (!pass(buf, n)) {
                 // فقط برنامه‌ای که صاحبش معلوم است و مجاز نیست جواب «اینترنت نیست» می‌گیرد؛ اتصالی که صاحبش
                 // (لحظه‌ای) معلوم نشد بی‌صدا دور ریخته می‌شود، تا بازی با یک جواب اشتباه قطع نشود

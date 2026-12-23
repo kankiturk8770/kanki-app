@@ -108,7 +108,7 @@ fun ServerPickerSheet(state: AppState) {
                 val tun = state.cfgSide(n, p) == "tunnel"
                 SideTag(if (tun) "تانل" else "مستقیم", if (tun) K.Gold2 else K.Gold)
                 Spacer(Modifier.width(D.S2))
-                if (ping != null && ping > 0) T(faDigits(ping.toString()) + " ms", size = 12.sp, color = K.Sub, maxLines = 1)
+                if (ping != null && ping > 0) NumT("$ping ms", 12.sp, K.Sub)
                 else if (ping != null && ping < 0) T("—", size = 12.sp, color = K.Sub)
             }
         }

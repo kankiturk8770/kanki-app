@@ -10,7 +10,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import java.io.ByteArrayInputStream
 import java.io.IOException
 
 /** 1.51: every link, config and answer the app reads from outside, at its edges (malformed, oversized, injected) */
@@ -40,6 +39,27 @@ class ParserHardeningTest {
         refused("CRLF in a hysteria2 link") { HyUri.parse("hysteria2://k@a.example:443/?sni=a\r\nDNS = 6.6.6.6") }
         refused("not hysteria2") { HyUri.parse("vless://k@a.example:443") }
         refused("no host") { HyUri.parse("hysteria2://k@:443/") }
+        refused("a bad port") { HyUri.parse("hysteria2://k@a.example:70000/") }
+        refused("a bad address") { HyUri.parse("hysteria2://k@[2001:db8::1]443/") }
+    }
+
+    @Test
+    fun hysteria2_ports_and_certificate_pins_are_whole_or_refused() {
+        fun ports(l: String) = HyUri.parse(l).let { it.port to it.ports }
+        assertEquals(443 to null, ports("hy2://k@a.example/"))
+        assertEquals(443 to "443,5000-6000", ports("hy2://k@a.example:443,5000-6000/?sni=x"))
+        assertEquals(8443 to "5000-6000,7000", ports("hy2://k@a.example:8443/?mport=5000-6000%2C7000"))
+        assertEquals(8443 to "5000-6000", ports("hy2://k@a.example:8443/?ports=5000-6000"))
+        for (bad in listOf("5000-", "6000-5000", "0-5", "1-70000", "a", "5000-6000-7000"))
+            refused("ports «$bad»") { HyUri.parse("hy2://k@a.example:443/?mport=$bad") }
+        val hex = "ab".repeat(32)
+        assertEquals(hex, HyUri.parse("hy2://k@a.example/?pinSHA256=" + "AB:".repeat(31) + "AB").pin)
+        assertNull(HyUri.parse("hy2://k@a.example/?insecure=1").pin)
+        // a broken pin is never read as «no pin»: that would connect to any server
+        for (bad in listOf("ab", hex + "00", "zz".repeat(32))) refused("pin «$bad»") { HyUri.parse("hy2://k@a.example/?pinSHA256=$bad") }
+        // obfs without salamander, or without its password, is no obfs
+        assertNull(HyUri.parse("hy2://k@a.example/?obfs=other&obfs-password=p").obfsPassword)
+        assertNull(HyUri.parse("hy2://k@a.example/?obfs=salamander").obfsPassword)
     }
 
     @Test
@@ -78,43 +98,6 @@ class ParserHardeningTest {
             "H3 = 1-4294967296\n[Peer]\nPublicKey = $k\nEndpoint = 203.0.113.5:51820\n"
         assertNotNull(WgHello.of(cfg))
         assertNull(WgHello.of(cfg.replace(":51820", ":70000")))
-    }
-
-    @Test
-    fun plain_http_refuses_injection_and_oversized_answers() {
-        val head = String(PlainHttp.requestHead("GET", "/kdns/r/tok", "dns.example", mapOf("User-Agent" to "KankiVPN-Android"), null))
-        assertEquals("GET /kdns/r/tok HTTP/1.1\r\nHost: dns.example\r\nUser-Agent: KankiVPN-Android\r\nConnection: close\r\n\r\n", head)
-        refused("CRLF in a header value") { PlainHttp.requestHead("GET", "/", "h", mapOf("X" to "a\r\nEvil: 1"), null) }
-        refused("CRLF in the path") { PlainHttp.requestHead("GET", "/a\r\nEvil: 1", "h", emptyMap(), null) }
-        refused("a space in the path") { PlainHttp.requestHead("GET", "/a HTTP/1.0", "h", emptyMap(), null) }
-        refused("CRLF in the host") { PlainHttp.requestHead("GET", "/", "h\r\nX: y", emptyMap(), null) }
-        refused("a header name with a colon") { PlainHttp.requestHead("GET", "/", "h", mapOf("A:B" to "c"), null) }
-        refused("a lower-case method") { PlainHttp.requestHead("get", "/", "h", emptyMap(), null) }
-
-        fun read(s: String) = PlainHttp.readResponse(ByteArrayInputStream(s.toByteArray(Charsets.ISO_8859_1)))
-        assertEquals(200 to "ok", read("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").let { it.first to String(it.second) })
-        assertEquals(200 to "hello", read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n").let { it.first to String(it.second) })
-        refused("a negative chunk size") { read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nx\r\n0\r\n\r\n") }
-        refused("a signed chunk size") { read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n") }
-        refused("a huge chunk") { read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7fffffff\r\nx") }
-        refused("chunks past the body budget") {
-            val c = Integer.toHexString(PlainHttp.MAX_BODY / 2 + 1)
-            read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n$c\r\n" + "a".repeat(PlainHttp.MAX_BODY / 2 + 1) + "\r\n$c\r\n" + "b".repeat(PlainHttp.MAX_BODY / 2 + 1) + "\r\n0\r\n\r\n")
-        }
-        refused("a negative length") { read("HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\n") }
-        refused("a length past the budget") { read("HTTP/1.1 200 OK\r\nContent-Length: ${PlainHttp.MAX_BODY + 1}\r\n\r\n") }
-        refused("too many headers") { read("HTTP/1.1 200 OK\r\n" + "X: y\r\n".repeat(PlainHttp.MAX_HEADERS + 1) + "\r\n") }
-        refused("a header line past 8 KiB") { read("HTTP/1.1 200 OK\r\nX: " + "y".repeat(9000) + "\r\n\r\n") }
-        refused("a body cut short") { read("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc") }
-        refused("a body until close past the budget") { read("HTTP/1.1 200 OK\r\n\r\n" + "z".repeat(PlainHttp.MAX_BODY + 1)) }
-    }
-
-    @Test
-    fun yaml_strings_cannot_break_out_of_their_quotes() {
-        assertEquals("\"pa\\\"ss\\\\w\\nord\\r\\t\"", yamlQ("pa\"ss\\w\nord\r\t"))
-        // the whole value stays one quoted scalar on one line
-        val y = "auth: ${yamlQ("x\"\nsocks5:\n  listen: 0.0.0.0:1080")}"
-        assertEquals(1, y.lines().size)
     }
 
     @Test

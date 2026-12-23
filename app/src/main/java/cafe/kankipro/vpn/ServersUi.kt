@@ -103,33 +103,23 @@ private fun protoFamily(p: String) = when (p) {
 /** ترتیب دکمه‌های پروتکل (همان ترتیب ثابت برنامه) */
 private val FamilyOrderUi = listOf("Amnezia", "WireGuard", "Xray", "Hysteria2")
 
-/**
- * the protocol filter after the server list changed: «?» (not chosen yet) becomes the first family once there is one; a family
- * no longer in the list becomes «» (all). An empty list (not loaded yet) changes nothing.
- */
-internal fun resolveFamily(fam: String, fams: List<String>): String = when {
-    fams.isEmpty() -> fam
-    fam == "?" -> fams.first()
-    fam.isNotEmpty() && fam !in fams -> ""
-    else -> fam
-}
+/** the protocol filter after the server list changed: a family no longer in the list becomes «» (all); an empty list (not loaded yet) changes nothing */
+internal fun resolveFamily(fam: String, fams: List<String>): String = if (fams.isNotEmpty() && fam !in fams) "" else fam
 
 @Composable
 fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?, act: ServersActions) {
     // فیلتر پروتکل (۱.۳۲): «همه» یا یک خانواده؛ فقط کشورهایی که آن پروتکل را دارند و فقط همان کانفیگ‌ها
-    // پیش‌فرض اولین پروتکل (مثل طرح)؛ «همه» کارت‌های کامل بازشونده را نشان می‌دهد
-    var fam by rememberSaveable { mutableStateOf("?") }
+    // پیش‌فرض «همه» («»): کارت‌های کامل بازشونده
+    var fam by rememberSaveable { mutableStateOf("") }
     val fams = remember(cards) {
         val have = cards.flatMap { c -> c.lines.flatMap { listOfNotNull(it.tunnel, it.direct) } }.map { protoFamily(it.proto) }.toSet()
         FamilyOrderUi.filter { it in have } + (have - FamilyOrderUi.toSet()).sorted()
     }
     resolveFamily(fam, fams).let { if (it != fam) fam = it }
-    // until the list is known the choice stays «?» (shown as all), so the first family is still picked when it arrives
-    val shownFam = if (fam == "?") "" else fam
-    val shown = if (shownFam.isEmpty()) cards else cards.mapNotNull { c ->
+    val shown = if (fam.isEmpty()) cards else cards.mapNotNull { c ->
         val ls = c.lines.mapNotNull { l ->
-            val t = l.tunnel?.takeIf { protoFamily(it.proto) == shownFam }
-            val d = l.direct?.takeIf { protoFamily(it.proto) == shownFam }
+            val t = l.tunnel?.takeIf { protoFamily(it.proto) == fam }
+            val d = l.direct?.takeIf { protoFamily(it.proto) == fam }
             if (t == null && d == null) null else l.copy(tunnel = t, direct = d)
         }
         if (ls.isEmpty()) null else c.copy(lines = ls, best = ls.flatMap { listOfNotNull(it.tunnel?.ping, it.direct?.ping) }.filter { it >= 0 }.minOrNull())
@@ -141,8 +131,8 @@ fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?
         Spacer(Modifier.height(D.S2))
         ServersHero(cards.size, cards.sumOf { c -> c.lines.count { it.tunnel != null } + c.lines.count { it.direct != null } }, ping, act.pingAll)
         tip?.let { RobotBanner(it, onClose = act.closeTip) }
-        if (fams.size > 1) ProtoChips(fams, shownFam) { fam = it }
-        shownFam.takeIf { it.isNotEmpty() }?.let { f ->
+        if (fams.size > 1) ProtoChips(fams, fam) { fam = it }
+        fam.takeIf { it.isNotEmpty() }?.let { f ->
             val any = shown.firstNotNullOfOrNull { c -> c.lines.firstNotNullOfOrNull { it.tunnel ?: it.direct } }
             any?.let { r ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -160,7 +150,7 @@ fun ServersContent(cards: List<CountryCardUi>, ping: PingAllUi, tip: RobotAlert?
         shown.forEachIndexed { i, c ->
             key(c.id) {
                 val m = if (i == 0) Modifier.guideTarget("country") else Modifier
-                if (shownFam.isEmpty()) CountryCard(c, act, m) else CountryRow(c, act, m)
+                if (fam.isEmpty()) CountryCard(c, act, m) else CountryRow(c, act, m)
             }
         }
         Spacer(Modifier.height(D.S2))
@@ -379,7 +369,7 @@ private fun MiniCfg(r: CfgRowUi?, label: String, act: ServersActions) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (r.busy) Spinner(10.dp) else {
                     val col = r.ping?.let { pingColor(it) } ?: K.Sub
-                    T(when { r.ping == null -> "-"; r.ping < 0 -> "✕"; else -> "${r.ping}" }, size = 12.sp, color = K.Text, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1)
+                    NumT(when { r.ping == null -> "-"; r.ping < 0 -> "✕"; else -> "${r.ping}" }, 12.sp, K.Text)
                     Spacer(Modifier.width(3.dp))
                     SignalBars(r.ping, col)
                 }
@@ -404,10 +394,7 @@ private fun CardPing(ms: Long?, expanded: Boolean) {
                 drawPath(p, if (expanded) K.Gold else col)
             }
             Spacer(Modifier.width(D.S2))
-            T(
-                when { ms == null -> "-"; ms < 0 -> "✕"; else -> "$ms ms" },
-                size = 12.sp, color = col, font = Poppins, weight = FontWeight.SemiBold, ltr = true,
-            )
+            NumT(when { ms == null -> "-"; ms < 0 -> "✕"; else -> "$ms ms" }, 12.sp, col, weight = FontWeight.SemiBold)
         }
     }
 }
@@ -424,7 +411,7 @@ private fun CfgLine(l: CfgLineUi, act: ServersActions) {
         AnimatedVisibility(visible = details != null, enter = fadeIn(tween(200)) + expandVertically(tween(240)), exit = fadeOut(tween(150)) + shrinkVertically(tween(180))) {
             val r = details ?: return@AnimatedVisibility
             Column(Modifier.padding(start = D.S2, end = D.S2, top = D.S1, bottom = D.S1)) {
-                T(r.title + " · " + protoDesc(r.proto), size = 11.sp, color = K.Sub, weight = FontWeight.Normal)
+                T(tr(r.title) + " · " + tr(protoDesc(r.proto)), size = 11.sp, color = K.Sub, weight = FontWeight.Normal)
                 r.host?.let { h -> T(trf("سرور: %s", h), size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S2)) }
                 // فقط WireGuard و AmneziaWG: اندازه‌ی بسته‌ی بقیه را هسته‌شان یا پنل تعیین می‌کند
                 if (r.proto in setOf("wireguard", "amneziawg", "amneziawg-direct")) MtuField(act.mtu(r.proto), act.panelMtu(r.node, r.proto)) { act.setMtu(r.proto, it) }
@@ -474,10 +461,7 @@ private fun CfgCell(r: CfgRowUi?, modifier: Modifier, act: ServersActions, route
             val col = r.ping?.let { pingColor(it) } ?: K.Sub
             SignalBars(r.ping, col)
             Spacer(Modifier.width(D.S1))
-            T(
-                when { r.ping == null -> "-"; r.ping < 0 -> "✕"; else -> "${r.ping}" },
-                size = 12.sp, color = col, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1,
-            )
+            NumT(when { r.ping == null -> "-"; r.ping < 0 -> "✕"; else -> "${r.ping}" }, 12.sp, col)
         }
     }
 }

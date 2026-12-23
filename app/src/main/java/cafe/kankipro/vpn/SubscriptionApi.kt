@@ -27,12 +27,6 @@ data class Account(
     /** کل حجم و حجم مصرفی به گیگابایت (اگر پنل داده باشد) */
     val limitGb: Double? = null,
     val usedGb: Double? = null,
-    /** پیامی که ادمین در پنل (ربات فروش › پیام اپ) نوشته؛ ربات صفحه‌ی اول نشانش می‌دهد */
-    val notice: AppNotice? = null,
-    /** DNS کانکی (رفع تحریم)؛ null یعنی این کاربر DNS ندارد */
-    val dns: DnsInfo? = null,
-    /** ۱.۴۶: DNS در پلن هست ولی پنل الان سرور DNS فعالی ندارد (پنل ۳.۷۷.۳ «unavailable» می‌فرستد) */
-    val dnsUnavailable: Boolean = false,
     /** لینک‌های Xray این کاربر (vless:// vmess:// trojan:// ss://) */
     val xray: List<XrayLink> = emptyList(),
     /** خروجی واقعی هر سرور (شناسه‌ی نود ← IP، کشور، شهر) که پنل ۳.۵.۷ به بعد می‌دهد؛ خالی یعنی پنل قدیمی */
@@ -55,36 +49,12 @@ data class AwgRoute(val via: String, val direct: String)
 /** جایی که ترافیک یک سرور واقعاً از آن به اینترنت می‌رود (برای کانفیگ تانل، سرور خارج؛ نه سرور ایران) */
 data class ExitInfo(val ip: String, val iso: String, val city: String, val geo: Geo?)
 
-/** یک سرور DNS کانکی. role: relay (داخل ایران) یا exit (خارج) */
-data class DnsServer(
-    val id: String,
-    val name: String,
-    val note: String,
-    val role: String,
-    val ip: String,
-    val host: String,
-    /** آدرس Private DNS (DoT) مخصوص همین کاربر */
-    val dot: String,
-    val doh: String,
-    /** آدرس ثبت IP (HTTPS) و نسخه‌ی HTTP آن روی خود IP */
-    val register: String,
-    val registerHttp: String,
-    /** ریلی (داخل ایران): شناسه و اسم سرور خارجی که تانلش به آن می‌رسد */
-    val exit: String = "",
-    val exitName: String = "",
-)
-
-data class DnsInfo(val token: String, val servers: List<DnsServer>)
-
 /** exit: جایی که ترافیک این لینک از آن به اینترنت می‌رود (پنل ۳.۶.۳ به بعد) */
 /**
  * یک لینک Xray از داده‌ی صفحه‌ی اشتراک. پنل (طرح بعدی) می‌تواند خودش بگوید این لینک تانل است یا مستقیم (`via`) و با کدام
  * لینک دیگر یک ردیف است (`group`)؛ اگر نگفت، برنامه از روی اسم حدس می‌زند (اسم کپی تانل با «🇮🇷→» شروع می‌شود).
  */
 data class XrayLink(val name: String, val link: String, val exit: ExitInfo? = null, val via: String = "", val group: String = "")
-
-/** پیام ادمین. until: زمان پایان به میلی‌ثانیه (۰ یعنی تا وقتی ادمین پاکش کند) */
-data class AppNotice(val id: String, val text: String, val until: Long)
 
 object SubscriptionApi {
     @Volatile internal var CONFIGURED: List<String> = parseHosts(BuildConfig.PANEL_HOSTS)
@@ -250,6 +220,9 @@ object SubscriptionApi {
     private const val MAX_BODY = 8 shl 20
     private const val MAX_REDIRECTS = 3
 
+    /** the real one refuses anything but HTTPS with a trusted certificate; only tests put a local server in its place */
+    @Volatile internal var opener: (String) -> java.net.HttpURLConnection = { PanelTls.open(it) }
+
     /**
      * یک درخواست. تغییر مسیر فقط روی همان https://میزبان:پورت دنبال می‌شود (مثلاً / آخر یا مسیر اصلی)؛ میزبان دیگر یا
      * http هرگز (کد اشتراک در سرآیند است و نباید به جای دیگری برود). seal=false: جواب رمزشده خواسته نمی‌شود.
@@ -257,7 +230,7 @@ object SubscriptionApi {
     private fun fetchOnce(url: String, header: String?, code: String?, seal: Boolean = true): String {
         var at = url
         repeat(MAX_REDIRECTS + 1) {
-            val c = PanelTls.open(at)
+            val c = opener(at)
             c.connectTimeout = 15000
             c.readTimeout = 20000
             c.instanceFollowRedirects = false
@@ -323,17 +296,10 @@ object SubscriptionApi {
     /** protocols an older panel may still list that this app no longer runs */
     internal val RETIRED_PROTOS = setOf("kankimix")
 
-    /** پیام ادمین از JSON داخل صفحه‌ی اشتراک (<script id="data">)؛ پنل‌های قدیمی آن را ندارند */
     /** JSON داخل <script id="data"> صفحه‌ی اشتراک؛ null اگر نباشد */
     private fun dataJson(html: String): org.json.JSONObject? {
         val raw = Regex("""(?is)<script[^>]*id="data"[^>]*>(.*?)</script>""").find(html)?.groupValues?.get(1) ?: return null
         return runCatching { org.json.JSONObject(raw) }.getOrNull()
-    }
-
-    private fun notice(d: org.json.JSONObject?): AppNotice? {
-        val m = d?.optJSONObject("app_msg") ?: return null
-        val text = m.optString("text").trim()
-        return if (text.isEmpty()) null else AppNotice(m.optString("id"), text, m.optLong("until") * 1000)
     }
 
     fun parse(html: String, baseIn: String): Account {
@@ -408,9 +374,6 @@ object SubscriptionApi {
             createdAt = d0?.optLong("created_ts", 0L)?.takeIf { it > 946684800L }?.times(1000),
             limitGb = limitGb,
             usedGb = usedGb,
-            notice = notice(d0),
-            dns = d0?.optJSONObject("dns")?.let { parseDns(it) },
-            dnsUnavailable = d0?.optJSONObject("dns")?.optBoolean("unavailable", false) == true,
             xray = d0?.optJSONArray("xray")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }
                     .map {
@@ -467,19 +430,6 @@ object SubscriptionApi {
         val geo = if (n.has("exit_lat") && n.has("exit_lon")) Geo(n.optDouble("exit_lat"), n.optDouble("exit_lon"))
             .takeIf { !it.lat.isNaN() && !it.lon.isNaN() } else null
         return ExitInfo(n.optString("exit_ip"), cc, n.optString("exit_city"), geo)
-    }
-
-    private fun parseDns(o: org.json.JSONObject): DnsInfo? {
-        val arr = o.optJSONArray("servers") ?: return null
-        val list = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i) }.map { x ->
-            DnsServer(
-                id = x.optString("id"), name = x.optString("name"), note = x.optString("note"), role = x.optString("role"),
-                ip = x.optString("ip"), host = x.optString("host"), dot = x.optString("dot"), doh = x.optString("doh"),
-                register = x.optString("register"), registerHttp = x.optString("register_http"),
-                exit = x.optString("exit"), exitName = x.optString("exit_name"),
-            )
-        }.filter { it.ip.isNotBlank() || it.dot.isNotBlank() }
-        return if (list.isEmpty()) null else DnsInfo(o.optString("token"), list)
     }
 }
 

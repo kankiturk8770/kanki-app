@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -12,7 +11,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
 
 /*
  * پینگ واقعی هر کانفیگ، بیرون از VPN.
@@ -20,9 +18,9 @@ import java.util.concurrent.TimeUnit
  * قبلاً فقط آدرس سرور پینگ (ICMP) می‌شد: برای کانفیگ‌های تانل آن آدرس سرور ایران است و همیشه جواب
  * می‌دهد، حتی وقتی کانفیگ از سرور پاک شده یا سرور خارج خاموش است (پینگ «الکی»). حالا با خود کانفیگ:
  *   AmneziaWG / WireGuard  اولین بسته‌ی دست‌دادن با کلید همین کانفیگ (WgHello)
- *   Hysteria2               فرمان ping خود هسته‌ی hysteria (اتصال QUIC و ورود با رمز همین کاربر)
+ *   Hysteria2               بسته‌ی اول QUIC (با رمز obfs همین کانفیگ) که سرور باید جواب بدهد (QuicPing)
  *   Xray (TCP)              اتصال TCP به پورت همان اینباند
- * فقط وقتی سرور واقعاً این کاربر را بشناسد جواب می‌آید.
+ * WireGuard و AmneziaWG فقط وقتی جواب می‌دهند که سرور این کاربر را بشناسد؛ جواب Hysteria2 و Xray یعنی خود سرور و پورتش زنده است.
  *
  * وقتی VPN وصل است، این بسته‌ها از داخل تونل رد نمی‌شوند (پینگ بقیه‌ی سرورها بالا نشان داده نمی‌شود):
  * سوکت‌ها به شبکه‌ی واقعی گوشی (وای‌فای / دیتا) بسته می‌شوند. برنامه صاحب VPN است و اندروید این اجازه
@@ -188,104 +186,16 @@ object Probe {
         }.minOrNull()
     }
 
-    private val timeRe = Regex(""""time":\s*"([0-9.]+)(ns|µs|us|ms|s)"""")
-
-    /**
-     * Hysteria2: فرمان ping خود هسته. «connected to server» یعنی QUIC و رمز این کاربر قبول شد؛ بعد یک
-     * اتصال TCP به 127.0.0.1:1 همان سرور (که فوراً رد می‌شود) از داخل همان اتصال: زمانش یک رفت و برگشت
-     * تا سرور است. وقتی VPN بالاست، سوکت هسته از راه fdControlUnixSocket به برنامه داده می‌شود و به
-     * شبکه‌ی واقعی گوشی بسته می‌شود.
-     */
-    fun hysteria(ctx: Context, net: Network?, cfg: String): Long? {
-        val uriText = cfg.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
-            ?: cfg.trim()
-        val u = runCatching { HyUri.parse(uriText) }.getOrNull() ?: return null
-        val bin = File(ctx.applicationInfo.nativeLibraryDir, "libhysteria.so")
-        if (!bin.exists()) return null
+    /** Hysteria2: رفت‌وبرگشت یک بسته‌ی QUIC تا خود پورت سرور (کمترین از دو بار) */
+    fun hysteria(net: Network?, cfg: String): Long? {
+        val link = cfg.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim() ?: cfg.trim()
+        val u = runCatching { HyUri.parse(link) }.getOrNull() ?: return null
         val ip = resolve(net, u.host) ?: return null
-        val server = if (ip is Inet4Address) "${ip.hostAddress}:${u.port}" else "[${ip.hostAddress}]:${u.port}"
-        // اسم تصادفی (حدس‌نزدنی) برای سوکت یونیکس؛ FdGate هم فقط سوکت پروسه‌های خود برنامه را می‌پذیرد
-        val tag = "kanki-hyfd-" + java.util.UUID.randomUUID().toString().replace("-", "")
-        val fd = if (net != null) FdGate(tag, net).also { it.start() } else null
-        val cfgFile = File(ctx.cacheDir, "$tag.yaml")
-        var p: Process? = null
-        return try {
-            cfgFile.writeText(buildString {
-                append("server: ").append(yamlQ(server)).append('\n')
-                append("auth: ").append(yamlQ(u.auth)).append('\n')
-                append("tls:\n  sni: ").append(yamlQ(u.sni)).append("\n  insecure: ").append(u.insecure).append('\n')
-                u.obfsPassword?.let { append("obfs:\n  type: salamander\n  salamander:\n    password: ").append(yamlQ(it)).append('\n') }
-                if (fd != null) append("quic:\n  sockopts:\n    fdControlUnixSocket: ").append(yamlQ("@$tag")).append('\n')
-            })
-            val pb = ProcessBuilder(bin.path, "ping", "-c", cfgFile.path, "127.0.0.1:1").redirectErrorStream(true)
-            pb.environment()["HOME"] = ctx.filesDir.path
-            pb.environment()["HYSTERIA_DISABLE_UPDATE_CHECK"] = "1"
-            val proc = pb.start().also { p = it }
-            val out = StringBuilder()
-            val reader = Thread {
-                runCatching { proc.inputStream.bufferedReader().forEachLine { synchronized(out) { out.append(it).append('\n') } } }
-                    .onFailure { synchronized(out) { out.append("read: ").append(it.javaClass.simpleName).append('\n') } }
+        return runCatching {
+            udp(net).use { s ->
+                var sent: QuicPing? = null
+                exchange(s, InetSocketAddress(ip, u.port), { listOf(QuicPing(u.obfsPassword).also { sent = it }.packet) }) { p -> sent?.answers(p) == true }
             }
-            reader.start()
-            proc.waitFor(6, TimeUnit.SECONDS)
-            reader.join(500)
-            val text = synchronized(out) { out.toString() }
-            if (!text.contains("connected to server")) return null
-            val m = timeRe.find(text.substringAfter("connected to server")) ?: return null
-            val v = m.groupValues[1].toDoubleOrNull() ?: return null
-            val ms = when (m.groupValues[2]) { "s" -> v * 1000; "ms" -> v; "ns" -> v / 1_000_000; else -> v / 1000 }
-            ms.toLong().coerceAtLeast(1)
-        } catch (e: java.io.IOException) {
-            null
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            null
-        } finally {
-            // a core that hangs, or a read that threw, never leaves a hysteria process running
-            p?.destroyForcibly()
-            fd?.stop()
-            if (cfgFile.exists() && !cfgFile.delete()) android.util.Log.w("KankiProbe", "probe config not removed")
-        }
-    }
-
-    /**
-     * سوکت یونیکس (فضای انتزاعی) که هسته‌ی hysteria سوکت UDP خودش را با SCM_RIGHTS به آن می‌دهد؛
-     * این‌جا به شبکه‌ی واقعی گوشی بسته می‌شود و یک بایت جواب می‌رود تا هسته ادامه دهد.
-     */
-    private class FdGate(private val name: String, private val net: Network) {
-        @Volatile private var server: android.net.LocalServerSocket? = null
-
-        fun start() {
-            val srv = runCatching { android.net.LocalServerSocket(name) }.getOrNull() ?: return
-            server = srv
-            Thread({
-                while (server != null) {
-                    val c = runCatching { srv.accept() }.getOrNull() ?: break
-                    runCatching {
-                        c.use { sock ->
-                            // a peer that connects and sends nothing never holds this thread (nor stop())
-                            sock.soTimeout = 2000
-                            // برنامه‌ی دیگری که به این سوکت وصل شود نباید بتواند سوکت خودش را به شبکه‌ی واقعی (بیرون از VPN) ببندد
-                            if (sock.peerCredentials.uid != android.os.Process.myUid()) return@use
-                            sock.inputStream.read()
-                            sock.ancillaryFileDescriptors?.forEach { f ->
-                                runCatching { net.bindSocket(f) }
-                                runCatching { android.system.Os.close(f) }
-                            }
-                            sock.outputStream.write(1)
-                            sock.outputStream.flush()
-                        }
-                    }
-                }
-            }, "kanki-hyfd").apply { isDaemon = true }.start()
-        }
-
-        fun stop() {
-            val s = server ?: return
-            server = null
-            // close() روی اندروید accept در حال انتظار را بیدار نمی‌کند: یک اتصال خالی بیدارش می‌کند
-            runCatching { android.net.LocalSocket().use { it.connect(android.net.LocalSocketAddress(name)) } }
-            runCatching { s.close() }
-        }
+        }.getOrNull()
     }
 }

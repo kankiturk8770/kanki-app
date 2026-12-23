@@ -1,12 +1,11 @@
-// libawg.so: WireGuard / AmneziaWG of the Kanki app in gaming mode, a program of its own like libhysteria2.so (its Go
-// runtime never shares the app's process). Gaming mode puts every app inside the VPN and a gate in front of the
-// core (AppGate): only the chosen games get through. The amnezia library's own engine opens the VPN card itself,
-// so the gate cannot sit in front of it; this core takes whatever the app hands it (the gate's socket or the card).
+// libawg.so: WireGuard / AmneziaWG of the Kanki app, a program of its own like libxray.so (its Go runtime never shares
+// the app's process). It takes whatever packet end the app hands it: the VPN card, or in gaming mode the socket of the
+// gate in front of the card (AppGate), so that only the chosen games get through.
 //
-//	libawg.so client --uapi FILE --sock PATH --mtu N
-//	    reads the device settings (amneziawg UAPI, made by the app from the config) from FILE and removes the file,
-//	    waits for the packet end on the unix socket PATH (SCM_RIGHTS), brings the device up and prints "READY".
-//	    Every 2 s: "STAT {"rx":…,"tx":…,"hs":…}" (hs: seconds since the last handshake, -1 = none yet).
+//	libawg.so client --sock PATH --mtu N
+//	    reads the device settings (amneziawg UAPI, made by the app from the config) from stdin until its end: the
+//	    private key is never on disk. Then waits for the packet end on the unix socket PATH (SCM_RIGHTS), brings the
+//	    device up and prints "READY". Every second: "STAT {"rx":…,"tx":…,"hs":…}" (hs: seconds since the last handshake, -1 = none yet).
 package main
 
 import (
@@ -14,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -27,6 +27,9 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/device"
 	"github.com/amnezia-vpn/amneziawg-go/tun"
 )
+
+// maxSettings: a device's settings are a few KB (keys, junk packets I1-I5)
+const maxSettings = 1 << 20
 
 var out sync.Mutex
 
@@ -164,6 +167,11 @@ func recvFD(c *net.UnixConn, uid uint32) (*os.File, error) {
 			for _, extra := range fds[1:] {
 				syscall.Close(extra)
 			}
+			// non-blocking: only then does Close wake a waiting Read, so the core ends at once when it is told to
+			if err := syscall.SetNonblock(fds[0], true); err != nil {
+				syscall.Close(fds[0])
+				return nil, err
+			}
 			return os.NewFile(uintptr(fds[0]), "tun"), nil
 		}
 	}
@@ -225,15 +233,26 @@ func flags(args []string) map[string]string {
 	return m
 }
 
-func run(f map[string]string) error {
-	if f["uapi"] == "" || f["sock"] == "" {
-		return errors.New("--uapi and --sock are needed")
+// readSettings: the whole input, never empty and never more than maxSettings
+func readSettings(r io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxSettings+1))
+	if err != nil {
+		return "", fmt.Errorf("settings: %w", err)
 	}
-	uapi, err := os.ReadFile(f["uapi"])
-	// the private key does not stay on disk
-	if rerr := os.Remove(f["uapi"]); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
-		say("log: settings file not removed: " + rerr.Error())
+	if len(b) == 0 {
+		return "", errors.New("no settings from the app")
 	}
+	if len(b) > maxSettings {
+		return "", errors.New("settings are too long")
+	}
+	return string(b), nil
+}
+
+func run(f map[string]string, settings io.Reader) error {
+	if f["sock"] == "" {
+		return errors.New("--sock is needed")
+	}
+	uapi, err := readSettings(settings)
 	if err != nil {
 		return err
 	}
@@ -248,7 +267,7 @@ func run(f map[string]string) error {
 	}
 	logf := func(string, ...any) {}
 	dev := device.NewDevice(newPktDev(tf, mtu), conn.NewDefaultBind(), &device.Logger{Verbosef: logf, Errorf: func(s string, a ...any) { say("log: " + fmt.Sprintf(s, a...)) }})
-	if err := dev.IpcSet(string(uapi)); err != nil {
+	if err := dev.IpcSet(uapi); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 	if err := dev.Up(); err != nil {
@@ -258,7 +277,7 @@ func run(f map[string]string) error {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
-	tick := time.NewTicker(2 * time.Second)
+	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
 		select {
@@ -280,7 +299,7 @@ func run(f map[string]string) error {
 
 func main() {
 	if len(os.Args) < 2 || os.Args[1] != "client" {
-		fail(errors.New("usage: libawg.so client --uapi FILE --sock PATH --mtu N"))
+		fail(errors.New("usage: libawg.so client --sock PATH --mtu N < settings"))
 	}
-	fail(run(flags(os.Args[2:])))
+	fail(run(flags(os.Args[2:]), os.Stdin))
 }

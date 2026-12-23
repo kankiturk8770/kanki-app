@@ -146,11 +146,9 @@ fun WorldMap(
     countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso: String?, connected: Boolean, modifier: Modifier = Modifier,
     /** رنگ سرور انتخابی و خط پیش‌نمایش پیش از اتصال */
     accent: Color = K.Gold,
-    /** حالت DNS: آی‌پی عوض نمی‌شود و ترافیک به هیچ سروری نمی‌رود؛ وقتی وصل است، سپر DNS دور خود شما */
-    dns: Boolean = false,
 ) {
     val tm = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
-    val sel = if (dns) null else pins.firstOrNull { it.selected }
+    val sel = pins.firstOrNull { it.selected }
     val zoom by animateFloatAsState(if (connected) 1f else 0f, tween(1100, easing = FastOutSlowInEasing), label = "z")
     val draw by animateFloatAsState(if (connected) 1f else 0f, tween(if (connected) 1100 else 150, delayMillis = if (connected) 500 else 0), label = "d")
     val clock by motionTime()
@@ -169,19 +167,19 @@ fun WorldMap(
         val bottomF = maxOf(SAFE_BOTTOM, (24.dp.toPx() / h).toDouble()).coerceAtMost(.9 - topF)
         // قطع: نمای کلی دور شما و سرورها؛ وصل: زوم متعادل روی شما و سرور وصل‌شده
         val far = frameView(pins.map { it.geo } + listOfNotNull(user), aspect, 30.0, topF, sideF, bottomF)
-        val near = frameView(listOfNotNull(user, sel?.geo).ifEmpty { pins.map { it.geo } + listOfNotNull(user) }, aspect, if (dns) 20.0 else 16.0, topF, sideF, bottomF)
+        val near = frameView(listOfNotNull(user, sel?.geo).ifEmpty { pins.map { it.geo } + listOfNotNull(user) }, aspect, 16.0, topF, sideF, bottomF)
         val v = far.lerp(near, zoom)
         fun proj(g: Geo) = v.project(g, w, h)
 
         val selIso = sel?.iso
         val selColor = if (connected) K.Gold else accent
-        val youColor = if (dns && connected) accent else K.UserCountry
+        val youColor = K.UserCountry
         // لایه‌ی ثابت (خشکی‌ها) یک بار در یک عکس کشیده می‌شود؛ وسط زوم همان عکس جابه‌جا و بزرگ می‌شود
         val still = zoom == 0f || zoom == 1f
         val bv = if (still) v else far
         val bsx = (w / (bv.lon1 - bv.lon0)).toFloat()
         val bsy = (h / (bv.lat0 - bv.lat1)).toFloat()
-        val key = listOf(size, if (still) zoom else -1f, pins, user, userIso, connected, accent, dns, countries?.size, ThemeState.current.id)
+        val key = listOf(size, if (still) zoom else -1f, pins, user, userIso, connected, accent, countries?.size, ThemeState.current.id)
         val old = cache.bmp
         val redraw = cache.key != key || old == null || old.width != w.toInt() || old.height != h.toInt()
         val bmp = old?.takeIf { !redraw } ?: ImageBitmap(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1))
@@ -298,7 +296,6 @@ fun WorldMap(
         }
 
         // سنجاق‌ها: اول غیرفعال‌ها (کم‌رنگ)، بعد فعال؛ سنجاقی که کامل داخل قاب جا نمی‌شود کشیده نمی‌شود (هیچ‌وقت نصفه یا چسبیده به لبه)
-        val pinAlpha = if (dns) 1f - .5f * draw else 1f
         val taken = ArrayList<Rect>()
         if (serverPt != null) {
             taken.add(Rect(Offset(serverPt.x, serverPt.y - poleOn - rOn), rOn * 1.3f))
@@ -314,17 +311,17 @@ fun WorldMap(
             val crowded = taken.any { it.overlaps(badge) }
             if (crowded) {
                 // جای پرچم نیست: فقط نقطه‌ی زمینی، بی‌میله و بی‌پرچم
-                drawCircle(K.Gold.copy(alpha = .7f * pinAlpha), 1.8.dp.toPx(), g)
+                drawCircle(K.Gold.copy(alpha = .7f), 1.8.dp.toPx(), g)
                 continue
             }
             taken.add(badge)
-            flagPin(tm, g, p.iso, K.Gold, poleOff, rOff, false, pinAlpha * .85f, pulse)
+            flagPin(tm, g, p.iso, K.Gold, poleOff, rOff, false, .85f, pulse)
         }
         if (sel != null && serverPt != null) {
-            flagPin(tm, serverPt, sel.iso, selColor, poleOn, rOn, true, pinAlpha, pulse, connected && !dns)
+            flagPin(tm, serverPt, sel.iso, selColor, poleOn, rOn, true, 1f, pulse, connected)
             // برچسب شیشه‌ای فقط برای سرور فعال، بالای پرچم و همیشه داخل قاب
             val name = countryName(sel.iso) ?: sel.iso
-            if (name != null && !dns) {
+            if (name != null) {
                 val lay = tm.measure(name, androidx.compose.ui.text.TextStyle(fontFamily = Vazir, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text))
                 val pw = lay.size.width + 14.dp.toPx()
                 val ph = lay.size.height + 5.dp.toPx()
@@ -337,23 +334,6 @@ fun WorldMap(
             }
         }
 
-        // DNS وصل: سپر دور شما
-        if (dns && youPt != null && draw > 0f) {
-            val o = youPt
-            val r = (minOf(w, h) / 3.2f) * eased(draw)
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .22f * draw), accent.copy(alpha = .06f * draw), Color.Transparent), o, r * 1.2f), r * 1.2f, o)
-            for (k in 0 until 3) {
-                val q = (pulse + k / 3f) % 1f
-                drawCircle(accent.copy(alpha = (1 - q) * .6f * draw), r * (.22f + q * .8f), o, style = Stroke(1.dp.toPx()))
-            }
-            val orbit = r * .6f
-            val sw = 1.dp.toPx()
-            drawCircle(accent.copy(alpha = .45f * draw), orbit, o, style = Stroke(sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 5f, sw * 5f), -flow * sw * 10f)))
-            for (k in 0 until 3) {
-                val ang = (flow + k / 3f) * 2f * Math.PI.toFloat()
-                neonDot(accent.copy(alpha = draw), Offset(o.x + orbit * kotlin.math.cos(ang), o.y + orbit * kotlin.math.sin(ang)), 1.6.dp.toPx())
-            }
-        }
         // شما: نقطه‌ی راداری روی زمین با «شما» زیرش (همیشه داخل قاب)
         youPt?.let { o ->
             val ring = 4.dp.toPx()
@@ -426,6 +406,3 @@ private fun DrawScope.neonDot(c: Color, o: Offset, r: Float) {
     drawCircle(c, r, o)
     drawCircle(Color.White.copy(alpha = c.alpha), r * .45f, o)
 }
-
-/** پایان نرم (برای باز شدن سپر DNS) */
-private fun eased(x: Float) = 1f - (1f - x) * (1f - x)

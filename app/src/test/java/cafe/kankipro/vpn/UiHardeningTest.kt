@@ -2,6 +2,7 @@ package cafe.kankipro.vpn
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,13 +105,29 @@ class UiHardeningTest {
     }
 
     @Test
-    fun the_servers_filter_waits_for_the_list() {
-        // not loaded yet: the choice stays open, so the first family is picked when the list arrives
-        assertEquals("?", resolveFamily("?", emptyList()))
-        assertEquals("amnezia", resolveFamily("?", listOf("amnezia", "xray")))
-        assertEquals("", resolveFamily("hysteria2", listOf("amnezia")))
+    fun the_servers_filter_starts_on_all_and_never_hides_the_list() {
+        assertEquals("", resolveFamily("", listOf("amnezia", "xray")))
         assertEquals("xray", resolveFamily("xray", listOf("amnezia", "xray")))
-        assertEquals("", resolveFamily("", listOf("amnezia")))
+        // the chosen family is no longer in the subscription: all
+        assertEquals("", resolveFamily("hysteria2", listOf("amnezia")))
+        // the list is not loaded yet: the choice stays
         assertEquals("xray", resolveFamily("xray", emptyList()))
+    }
+
+    /** the home row on every phone and window: both mode buttons beside Connect inside the width, the map and row inside the height */
+    @Test
+    fun the_home_row_and_the_map_fit_every_screen() {
+        for (w in listOf(288, 328, 361, 379, 560)) for (h in listOf(230, 260, 300, 340, 420, 520, 640)) {
+            val s = homeSizes(w.dp, h.dp)
+            val at = "$w×$h $s"
+            assertTrue(at, s.orb.value + 2 * s.mode.value <= w)
+            assertTrue(at, s.map.value + s.orb.value + s.space.value <= h + .5f)
+            assertTrue(at, s.map.value >= 80f && s.mode.value >= 48f && s.space.value >= 0f)
+        }
+        // 5 to 10 % smaller than the four-button layout's button, by whichever of width and height limits it
+        for ((w, h) in listOf(361 to 460, 328 to 300, 379 to 380)) {
+            val before = minOf((h * .63f - 70f) / 1.06f, (w / 2f - 36f) / .698f)
+            assertTrue("$w×$h", homeSizes(w.dp, h.dp).orb.value / before in 0.895f..0.935f)
+        }
     }
 }

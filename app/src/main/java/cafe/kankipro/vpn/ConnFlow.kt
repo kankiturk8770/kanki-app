@@ -11,7 +11,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicLong
 
-// قواعد خالص جریان اتصال (بی رابط کاربری، قابل تست): فاصله‌ی لمس دکمه، مرحله‌های «هوشمند» و مسابقه‌ی داخل هر مرحله
+// قواعد خالص جریان اتصال (بی رابط کاربری، قابل تست): فاصله‌ی لمس دکمه، مرحله‌های ضد فیلتر خودکار و مسابقه‌ی داخل هر مرحله
 
 /** دکمه‌ی اصلی: دو لمس که کمتر از ۲۵۰ میلی‌ثانیه فاصله دارند یکی حساب می‌شوند (یک نویسنده، بی قفل) */
 object TapGate {
@@ -28,19 +28,18 @@ object TapGate {
 }
 
 /**
- * «هوشمند» در چهار مرحله، به این ترتیب: Xray (ضد فیلتر)، Amnezia، Hysteria2، WireGuard.
+ * ضد فیلتر خودکار در سه مرحله، به این ترتیب: Xray، Amnezia، Hysteria2 (WireGuard ساده فقط در گیمینگ است).
  */
-object SmartStages {
+object AutoStages {
     const val PROBE_MS = 1000L
 
-    val ORDER = listOf("xray", "amnezia", "hysteria2", "wireguard")
+    val ORDER = listOf("xray", "amnezia", "hysteria2")
 
-    /** مرحله‌ی یک پروتکل (amneziawg و amneziawg-direct هر دو Amnezia)؛ null = در هوشمند نیست */
+    /** مرحله‌ی یک پروتکل (amneziawg و amneziawg-direct هر دو Amnezia)؛ null = در ضد فیلتر نیست */
     fun stageOf(protocol: String): String? = when (protocol) {
         "xray" -> "xray"
         "amneziawg", "amneziawg-direct" -> "amnezia"
         "hysteria2" -> "hysteria2"
-        "wireguard" -> "wireguard"
         else -> null
     }
 
@@ -72,7 +71,7 @@ object SmartStages {
                     throw e
                 } catch (e: Exception) {
                     // a broken probe is a server with no answer; the stage goes on with the rest
-                    android.util.Log.w("KankiSmart", "probe failed: ${e.javaClass.simpleName}")
+                    android.util.Log.w("KankiAuto", "probe failed: ${e.javaClass.simpleName}")
                     null
                 }
             }
