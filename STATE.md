@@ -1,5 +1,13 @@
 # Kanki VPN app — state
 
+## 1.54.0 (versionCode 132) — panel 4.4.0, two modes, one VPN service, Hysteria2 on Xray
+- Panel: no `/api/app/*`. `AppApi`, `DeviceId`, offer/catalog/`app_msg` gone; trial/buy/renew only open `BOT_URL` (`renewInBot` saves `PendingRenew` first).
+- Modes: `KMode` FILTER (tap = automatic, `AutoStages`; hold = sheet) and GAME; Kanki DNS removed. Home: `ConnectRow` (filter left, game right in RTL and LTR), `homeSizes`.
+- Engine: only `KankiHyService` (WG/AWG `libawg.so`, Xray + Hysteria2 `libxray.so` 26.12.22 + hev); settings by stdin, never on disk. `UnderlyingNet` +
+  `heal()` restart the core on the same tun; `Cores` stops them (SIGTERM, 600 ms, kill). The amnezia AAR only parses configs. `QuicPing` = hy2 ping without the core.
+- Xray 26.12 refuses `vnext/servers`, `allowInsecure`, kcp `header/seed` (→ `finalmask` `mkcp-legacy`), ss `uot`: shapes in `XrayConfigTest`; check with a real core on each bump.
+- `AppState` split into `AppStateConnect/Account/Ping/Places` (extensions), `HomeUi` → `OrbButton`/`StatsUi`, `Ui` → `Icons`. OPEN: Windows still on `/api/app`-era store, hysteria.exe, old Go deps.
+
 ## 1.53.0 (versionCode 131) — Store moves to the bot, gaming fragments (with panel 3.89)
 - Store gone from the app: `StoreUi.kt`, `PayWatch.kt`, zxing, TON/toman/quote/status in `AppApi`, `PendingTon/PendingToman`, the `ton://` query.
   `AppApi.renew(hosts, code, deviceId)` = `POST /api/app/renew` → one-time `t.me/<bot>?start=rn_<22>` (`RENEW_LINK` only); `buyLink` = `?start=buy`.
