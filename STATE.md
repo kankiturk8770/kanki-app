@@ -1,10 +1,16 @@
 # Kanki VPN app — state
 
+## 1.54.1 (versionCode 133) — full source review: engine recovery, picks, panel links; dead code out
+- Configs: `WgConf` (parser + UAPI for awg-core, replaces the amnezia AAR), `Xray.kt` one outbound builder for every link of panel 4.4.0 (gecko, mKCP, ech, xhttp, gRPC), `via` = tunnel/direct/cdn (`xraySide`).
+- Engine: a core that dies restarts behind the same tun (`RestartBudget` 3/min); Always-On = `AppState.alwaysOnStart` (`UnderlyingNet`, `tries` + `Backoff`); `connectError` maps core messages; all durations monotonic.
+- Picks: `shownPick` (home card), `movedXray`/`adopt` (a changed inbound keeps the manual pick by `group`+`via`), `resetPicks` on logout. Tests: `PickFlowTest`, `WgConfTest`, `EngineTest`.
+- Removed: `BlockOthers`/`IncludedApplications` branch, unused palette/dims/composables, `PHRASES` partial translation (one dictionary `EN`, exact keys only).
+
 ## 1.54.0 (versionCode 132) — panel 4.4.0, two modes, one VPN service, Hysteria2 on Xray
 - Panel: no `/api/app/*`. `AppApi`, `DeviceId`, offer/catalog/`app_msg` gone; trial/buy/renew only open `BOT_URL` (`renewInBot` saves `PendingRenew` first).
 - Modes: `KMode` FILTER (tap = automatic, `AutoStages`; hold = sheet) and GAME; Kanki DNS removed. Home: `ConnectRow` (filter left, game right in RTL and LTR), `homeSizes`.
 - Engine: only `KankiHyService` (WG/AWG `libawg.so`, Xray + Hysteria2 `libxray.so` 26.12.22 + hev); settings by stdin, never on disk. `UnderlyingNet` +
-  `heal()` restart the core on the same tun; `Cores` stops them (SIGTERM, 600 ms, kill). The amnezia AAR only parses configs. `QuicPing` = hy2 ping without the core.
+  `heal()` restart the core on the same tun; `Cores` stops them (SIGTERM, 600 ms, kill). `QuicPing` = hy2 ping without the core.
 - Xray 26.12 refuses `vnext/servers`, `allowInsecure`, kcp `header/seed` (→ `finalmask` `mkcp-legacy`), ss `uot`: shapes in `XrayConfigTest`; check with a real core on each bump.
 - `AppState` split into `AppStateConnect/Account/Ping/Places` (extensions), `HomeUi` → `OrbButton`/`StatsUi`, `Ui` → `Icons`. OPEN: Windows still on `/api/app`-era store, hysteria.exe, old Go deps.
 
