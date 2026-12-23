@@ -57,7 +57,26 @@ private fun start(ctx: Context, i: Intent): Boolean = try {
     false
 }
 
-fun openSupport(ctx: Context) { if (!openUrl(ctx, SUPPORT_URL)) toast(ctx, NO_TELEGRAM) }
+private val TG_NAME = Regex("[A-Za-z][A-Za-z0-9_]{3,31}")
+private val TG_START = Regex("[A-Za-z0-9_-]{1,64}")
+
+/** t.me/<name>[?start=…] as Telegram's own link (tg://resolve); null when [url] is anything else: only such a link ever leaves http(s) */
+fun telegramDeepLink(url: String): Uri? {
+    if (!isWebUrl(url)) return null
+    val u = Uri.parse(url)
+    val name = u.pathSegments.singleOrNull()?.takeIf { TG_NAME.matches(it) }
+    if (u.scheme?.lowercase() != "https" || u.authority?.lowercase() != "t.me" || name == null || u.queryParameterNames.any { it != "start" }) return null
+    val start = u.getQueryParameter("start")
+    if (start != null && !TG_START.matches(start)) return null
+    return Uri.Builder().scheme("tg").authority("resolve").appendQueryParameter("domain", name)
+        .apply { if (start != null) appendQueryParameter("start", start) }.build()
+}
+
+/** the bot or support: straight in the Telegram app (no browser page in between); a phone without it gets the t.me page */
+fun openTelegram(ctx: Context, url: String): Boolean =
+    telegramDeepLink(url)?.let { start(ctx, Intent(Intent.ACTION_VIEW, it)) } == true || openUrl(ctx, url)
+
+fun openSupport(ctx: Context) { if (!openTelegram(ctx, SUPPORT_URL)) toast(ctx, NO_TELEGRAM) }
 
 /** صفحه‌ی VPN تنظیمات اندروید: «همیشه روشن» و بستن اینترنت بی VPN فقط آن‌جاست */
 private fun openVpnSettings(ctx: Context) = toast(
@@ -221,11 +240,12 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     fun startGuide() { state.tab = KTab.HOME; Guide.start() }
 
-    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) {
-        when (tab) {
+    MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) { t ->
+        when (t) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
             KTab.SUB -> SubscriptionContent(
-                state.account?.let { subTabUi(it, System.currentTimeMillis(), state.code) },
+                // تب زنده می‌ماند: زمان مانده با هر بار باز شدنش (و هر داده‌ی تازه) دوباره حساب می‌شود
+                state.account?.let { acc -> subTabUi(acc, remember(acc, LocalShown.current) { System.currentTimeMillis() }, state.code) },
                 refreshing = state.loading,
                 act = SubTabActions(
                     renew = { state.renewInBot() },
@@ -311,7 +331,11 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     var tx by remember { mutableLongStateOf(0L) }
     var elapsed by remember { mutableStateOf<Long?>(null) }
     val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(state.vstate, life) {
+    val shown = LocalShown.current
+    LaunchedEffect(state.vstate, life, shown) {
+        // عددها فقط با تمام شدن خود اتصال صفر می‌شوند، نه با رفتن به تب دیگر
+        if (state.vstate != VState.ON) { rx = 0; tx = 0; elapsed = null; return@LaunchedEffect }
+        if (!shown) return@LaunchedEffect
         life.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var last: Pair<Long, Long>? = null
             var tick = 0
@@ -329,7 +353,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
                 delay(1000)
             }
         }
-        rx = 0; tx = 0; elapsed = null
     }
     // هشدارهای زمانی (مثل روزهای باقی‌مانده) هر دقیقه دوباره بررسی شوند
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -366,10 +389,11 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         userIso = state.userIso,
         locationIso = locIso,
         locationIsExit = viaExit,
-        sheetOpen = state.gameSheet || state.filterSheet,
+        sheetOpen = state.gameSheet || state.filterSheet || state.pickerOpen,
         // رنگ اتصال: رنگ پروتکل وصل‌شده؛ قطع: رنگ حالت انتخاب‌شده
         accent = if (state.vstate != VState.OFF) protoColor(state.proto) else modeColor(state.mode),
-        server = if (state.vstate == VState.ON) state.node?.let { n ->
+        // تا تونل کامل بسته نشده، کارت همان سرور را با «در حال قطع» نشان می‌دهد
+        server = if (state.vstate == VState.ON || state.vstate == VState.DISCONNECTING) state.node?.let { n ->
             val iso = state.isoOfNode(n)
             // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
             ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n),
@@ -408,128 +432,11 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     )
 }
 
-/** گیگ و روز باقی‌مانده (فقط عدد) */
-private fun subUi(a: Account, now: Long): SubUi {
-    // limit_gb == 0 در پنل یعنی بی‌سقف: «∞ / نامحدود» (هرگز «۰ GB» یا نوار پر)
-    val gb = if (a.limitGb != null && a.limitGb <= 0.0) "∞" else if (a.limitGb != null && a.usedGb != null && a.limitGb > 0) {
-        val left = (a.limitGb - a.usedGb).coerceAtLeast(0.0)
-        if (left >= 10) String.format(java.util.Locale.US, "%.0f", left) else String.format(java.util.Locale.US, "%.1f", left)
-    } else {
-        parseSize(a.dataRemaining)?.let { b -> String.format(java.util.Locale.US, "%.1f", b / 1073741824.0) } ?: "∞"
-    }
+/** حجم و روز باقی‌مانده برای چیپ بالای خانه: همان عددهای تب «اشتراک من» ([subTabUi]) */
+fun subUi(a: Account, now: Long): SubUi {
+    val s = subTabUi(a, now)
     val days = a.expiresAt?.let { e -> ((e - now).coerceAtLeast(0) / 86_400_000L).toString() } ?: "∞"
-    val frac = if (a.limitGb != null && a.usedGb != null && a.limitGb > 0) (a.usedGb / a.limitGb).toFloat() else null
-    val used = a.usedGb?.let { u -> if (u >= 10) String.format(java.util.Locale.US, "%.0f", u) else String.format(java.util.Locale.US, "%.1f", u) }
-    return SubUi(gb, days, a.status, frac, used)
-}
-
-/** پنل‌های گیمینگ و ضد فیلتر */
-@Composable
-private fun ModeSheets(state: AppState) {
-    // بسته‌اند: هیچ چیز ساخته نمی‌شود (وگرنه با هر نتیجه‌ی پینگ کل صفحه‌ی خانه دوباره حساب می‌شد)
-    if (!state.gameSheet && !state.filterSheet) return
-    val a = state.account ?: return
-    val nodes = a.configs.distinctBy { it.node }
-
-    /** پرچم و اسم سرور از روی مکان واقعی خروجی‌اش (کشور · شهر) */
-    fun place(id: String): Pair<String, String> =
-        (flagEmoji(state.isoOfNode(id)) ?: "🌐") to state.placeName(id)
-    fun server(id: String, p: String, tag: String?): SheetServer {
-        val (flag, name) = place(id)
-        return SheetServer(id, p, flag, name, tag, state.protoPing(id, p), state.cfgSide(id, p), state.gameQ["$id/$p"])
-    }
-
-    // پینگ همه‌ی کانفیگ‌ها با باز شدن پنل
-    LaunchedEffect(state.gameSheet) { if (state.gameSheet) state.pingAll() }
-
-    // only the protocols this subscription really has
-    val families = Modes.GAME_FAMILIES.filter { (key, _) -> state.gameConfigs(key).isNotEmpty() }.map { (key, _) ->
-        val list = state.gameConfigs(key).map { (id, p) -> server(id, p, state.cfgTag(id, p)) }
-            .sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
-        GameFamilyUi(
-            key, state.familyTitle(key),
-            when (key) {
-                "amnezia" -> tr("پایدار روی شبکه‌ی محدود؛ مستقیم یا از تانل ایران")
-                else -> tr("سبک و سریع، روی اینترنت پایدار")
-            },
-            list,
-        )
-    }
-    GameSheet(
-        visible = state.gameSheet,
-        families = families,
-        initFamily = Modes.familyOf(state.gameProto) ?: "amnezia",
-        current = state.gameNode?.let { it + "|" + state.gameProto } ?: ("|" + state.gameProto),
-        currentAuto = state.gameAuto,
-        busy = state.busy,
-        gameCount = state.gameApps.size,
-        onPickGames = { state.seedGameApps(); state.gameAppsOpen = true },
-        // پینگ همه با باز شدن پنل یک بار (با محدودیت همزمانی) گرفته می‌شود؛ اینجا دوباره پینگ نمی‌شود
-        onFamilyShown = { state.measureFamily(it) },
-        onPick = { n, p ->
-            state.gameSheet = false
-            state.setGame(false, p, n)
-            state.pickChanged()
-        },
-        onFastest = { f ->
-            state.gameSheet = false
-            state.setGame(true, Modes.familyProtos(f).firstOrNull() ?: return@GameSheet, null)
-            state.pickChanged()
-        },
-        onClose = { state.gameSheet = false },
-        mtu = { state.mtuFor(it) }, setMtu = { p, v -> state.setMtu(p, v) },
-    )
-
-    // هر لینک Xray درست همان‌جایی که پنل گفته: تانل در خانه‌ی تانل، مستقیم در خانه‌ی مستقیم (state.cfgSide)؛
-    // ردیف = «group» پنل، یا اگر پنل نداد کشور خروج + نوع پروتکل. برنامه هیچ کپی تانلی خودش نمی‌سازد: نبود = «—»
-    val xrayRows = a.configs.filter { it.protocol == "xray" && state.hasCfg(it.node, "xray") }
-        .map { c ->
-            val pn = XrayCfg.protoName(c.url.removePrefix("xray:"))
-            server(c.node, "xray", pn).let { sv -> sv.copy(name = sv.name + " · " + pn, group = state.xrayGroup(c.node)) }
-        }
-        .sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
-    fun rowsOf(ps: List<String>) = nodes.flatMap { n -> ps.filter { state.hasCfg(n.node, it) }.map { p -> server(n.node, p, state.cfgTag(n.node, p)) } }
-        .sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
-    // ضد فیلتر: Xray، Amnezia (مستقیم و تانل) و Hysteria2؛ فقط آن‌هایی که در اشتراک هست
-    val filterFams = listOf(
-        GameFamilyUi("xray", "Xray", "", xrayRows),
-        GameFamilyUi("amnezia", "Amnezia", "", rowsOf(listOf("amneziawg-direct", "amneziawg"))),
-        GameFamilyUi("hysteria2", "Hysteria2", "", rowsOf(listOf("hysteria2"))),
-    ).filter { it.servers.isNotEmpty() }
-    FilterSheet(
-        visible = state.filterSheet,
-        families = filterFams,
-        // پلن هر کاربر (v2ray، gaming، vip) پروتکل‌های خودش را دارد: تب اول همیشه یکی از تب‌های واقعاً موجود است
-        initFamily = when {
-            state.filterProto.startsWith("xray-") -> "xray"
-            state.filterProto.startsWith("amneziawg") -> "amnezia"
-            state.filterProto == "hysteria2" -> "hysteria2"
-            else -> "xray"
-        }.takeIf { k -> filterFams.any { it.key == k } } ?: filterFams.firstOrNull()?.key.orEmpty(),
-        useX = state.filterUseX,
-        useAwg = !state.filterXray,
-        auto = state.filterAuto,
-        current = when {
-            state.filterProto.startsWith("xray-") -> state.filterProto + "|xray"
-            state.filterNode != null -> state.filterNode + "|" + state.filterProto.ifBlank { if (state.hasCfg(state.filterNode, "amneziawg-direct")) "amneziawg-direct" else "amneziawg" }
-            else -> null
-        },
-        busy = state.busy,
-        onTicks = { x, w -> state.changeFilterTicks(x, w) },
-        onShown = { state.startPingAll() },
-        onAuto = {
-            state.filterSheet = false
-            state.setFilter(true, "", null)
-            state.pickChanged()
-        },
-        onPick = { n, p ->
-            state.filterSheet = false
-            if (p == "xray") state.setFilter(false, n, null) else state.setFilter(false, p, n)
-            state.pickChanged()
-        },
-        onClose = { state.filterSheet = false },
-        mtu = { state.mtuFor(it) }, setMtu = { p, v -> state.setMtu(p, v) },
-    )
+    return SubUi(s.gbLeft, days, a.status, s.gbFrac?.let { 1f - it })
 }
 
 // ================================================================== تونل‌زنی انتخابی

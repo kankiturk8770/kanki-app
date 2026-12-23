@@ -80,11 +80,12 @@ class RenewFlowTest {
         return AppState.from(app)
     }
 
-    private fun installTelegram() {
+    /** [own]: Telegram itself (it opens tg://); without it, a browser that knows only the t.me page */
+    private fun installTelegram(own: Boolean = true) {
         val c = android.content.ComponentName("org.telegram.messenger", "org.telegram.ui.LaunchActivity")
         shadowOf(app.packageManager).addActivityIfNotPresent(c)
         shadowOf(app.packageManager).addIntentFilterForActivity(c, IntentFilter(Intent.ACTION_VIEW).apply {
-            addCategory(Intent.CATEGORY_DEFAULT); addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https")
+            addCategory(Intent.CATEGORY_DEFAULT); addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https"); if (own) addDataScheme("tg")
         })
     }
 
@@ -113,14 +114,26 @@ class RenewFlowTest {
         installTelegram()
         val s = state()
         s.trialInBot()
-        assertEquals("the bot has no start=trial: its main menu", "https://t.me/kankivpn_bot", opened())
+        assertEquals("the bot has no start=trial: its main menu", "tg://resolve?domain=kankivpn_bot", opened())
         s.buyInBot()
-        assertEquals("https://t.me/kankivpn_bot?start=buy", opened())
+        assertEquals("tg://resolve?domain=kankivpn_bot&start=buy", opened())
         s.renewInBot()
-        assertEquals("nothing to renew without an account", "https://t.me/kankivpn_bot?start=buy", opened())
+        assertEquals("nothing to renew without an account", "tg://resolve?domain=kankivpn_bot&start=buy", opened())
         assertNull(saved())
         assertNull(s.toast)
         assertTrue("no button asks the panel for anything: $asked", asked.isEmpty())
+    }
+
+    /** no Telegram on the phone, but a browser: the t.me page, and no message */
+    @Test
+    fun without_the_telegram_app_the_page_opens_in_the_browser() {
+        installTelegram(own = false)
+        val s = state()
+        s.buyInBot()
+        assertEquals("https://t.me/kankivpn_bot?start=buy", opened())
+        assertNull(s.toast)
+        openSupport(app)
+        assertEquals("https://t.me/KANKI_VPN_ADMIN", opened())
     }
 
     @Test
@@ -147,7 +160,7 @@ class RenewFlowTest {
         val s = signedIn()
         assertEquals(10.0, s.account!!.limitGb!!, 0.0001)
         s.renewInBot()
-        assertEquals("https://t.me/kankivpn_bot", opened())
+        assertEquals("tg://resolve?domain=kankivpn_bot", opened())
         assertEquals("در ربات «تمدید اشتراک» را بزنید.", s.toast)
         val p = saved()
         assertNotNull("the subscription as it was is saved before the bot opens", p)

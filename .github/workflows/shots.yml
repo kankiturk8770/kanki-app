@@ -9,6 +9,13 @@ on:
       - "app/src/test/**"
       - "app/src/main/java/**/*Ui.kt"
       - "app/src/main/java/**/OrbButton.kt"
+      - "app/src/main/java/**/NavBar.kt"
+      - "app/src/main/java/**/SubTab.kt"
+      - "app/src/main/java/**/Guide.kt"
+      - "app/src/main/java/**/WorldMap.kt"
+      - "app/src/main/java/**/Kit.kt"
+      - "app/src/main/java/**/SheetKit.kt"
+      - "app/src/main/java/**/SheetSettings.kt"
       - "app/src/main/java/**/Icons.kt"
       - ".github/workflows/shots.yml"
 

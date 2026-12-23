@@ -1,117 +1,148 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-// پاپ‌آپ پایین صفحه و انتخاب سرور با همان پروتکل فعال (۱.۵۳: فروشگاه داخل برنامه حذف شد؛ خرید و تمدید در ربات)
+// اتصال سه پنل سرور (گیمینگ، ضد فیلتر، فهرست سریع کارت «سرور انتخابی») به وضعیت برنامه؛ ظاهرشان در SheetsUi و SheetKit
 
-/**
- * پاپ‌آپ پایین صفحه با همان شیشه‌ی تیره‌ی پاپ‌آپ‌های گیمینگ و ضد فیلتر: سربرگ یک‌خطی (عنوان و ✕)، محتوای اسکرول‌شونده،
- * ارتفاع حداکثر ۷۸٪ صفحه. لمس بیرون یا ✕ می‌بندد.
- */
+/** یک کانفیگ به شکل ردیف پنل‌ها: پرچم و اسم از روی مکان واقعی خروجی‌اش، نوع، پینگ، راه و پایداری */
+fun AppState.serverRow(id: String, p: String): SheetServer =
+    SheetServer(id, p, flagEmoji(isoOfNode(id)) ?: "🌐", placeName(id), rowKind(id, p), protoPing(id, p), cfgSide(id, p), gameQ["$id/$p"], if (p == "xray") xrayGroup(id) else "")
+
+/** نوع یک ردیف: برای Xray همان که پنل نوشته («VLESS XHTTP»، «Trojan · CDN») اگر واقعاً نوع لینک است، وگرنه پروتکل خود لینک */
+private fun AppState.rowKind(id: String, p: String): String {
+    if (p != "xray") return protoLabel(p)
+    val url = account?.configs?.firstOrNull { it.node == id && it.protocol == "xray" }?.url ?: return protoLabel(p)
+    val name = XrayCfg.protoName(url.removePrefix("xray:"))
+    return xrayKind(id, p)?.takeIf { name in it } ?: name
+}
+
+/** ردیف‌های یک یا چند پروتکل، بهترین پینگ اول */
+private fun AppState.serverRows(protos: List<String>): List<SheetServer> =
+    account?.configs.orEmpty().map { it.node to it.protocol }.distinct().filter { (n, p) -> p in protos && hasCfg(n, p) }
+        .map { (n, p) -> serverRow(n, p) }.sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
+
+private fun AppState.mtuStore() = MtuStore(
+    get = { mtuFor(it) }, set = { p, v -> setMtu(p, v) },
+    panel = { p -> account?.configs.orEmpty().filter { it.protocol == p }.mapNotNull { infos["${it.node}/$p"]?.mtu?.toIntOrNull() }.maxOrNull() },
+)
+
+/** پنل‌های گیمینگ و ضد فیلتر. بسته‌اند: هیچ چیز ساخته نمی‌شود (وگرنه با هر نتیجه‌ی پینگ کل صفحه‌ی خانه دوباره حساب می‌شد) */
 @Composable
-fun KSheet(visible: Boolean, title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val mc = K.Gold
-    AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-        Box(
-            Modifier.fillMaxSize().background(Color(0x99000000))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+fun ModeSheets(state: AppState) {
+    Lingering(state.gameSheet) { shown ->
+        if (state.account == null) return@Lingering
+        DisposableEffect(Unit) { onDispose { state.sheetSettings = false } }
+        // پینگ همه‌ی کانفیگ‌ها با باز شدن پنل
+        LaunchedEffect(Unit) { state.startPingAll() }
+        // only the protocols this subscription really has
+        val families = Modes.GAME_FAMILIES.map { (key, protos) -> GameFamilyUi(key, state.familyTitle(key), state.serverRows(protos)) }.filter { it.servers.isNotEmpty() }
+        GameSheet(
+            shown,
+            families = families,
+            initFamily = Modes.familyOf(state.gameProto) ?: "amnezia",
+            current = state.gameNode?.let { it + "|" + state.gameProto } ?: ("|" + state.gameProto),
+            currentAuto = state.gameAuto,
+            busy = state.busy,
+            gameCount = state.gameApps.size,
+            onPickGames = { state.seedGameApps(); state.gameAppsOpen = true },
+            // پینگ همه با باز شدن پنل یک بار (با محدودیت همزمانی) گرفته می‌شود؛ اینجا دوباره پینگ نمی‌شود
+            onFamilyShown = { state.measureFamily(it) },
+            onPick = { n, p ->
+                state.gameSheet = false
+                state.setGame(false, p, n)
+                state.pickChanged()
+            },
+            onFastest = { f ->
+                state.gameSheet = false
+                state.setGame(true, Modes.familyProtos(f).firstOrNull() ?: return@GameSheet, null)
+                state.pickChanged()
+            },
+            onClose = { state.gameSheet = false },
+            pinging = state.pingingAll,
+            onRefresh = { f -> state.startPingAll(); state.measureFamily(f) },
+            startInSettings = state.sheetSettings,
+            mtu = state.mtuStore(),
         )
     }
-    val maxH = (LocalConfiguration.current.screenHeightDp * .78f).dp
-    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(tween(280)) { it / 3 } + fadeIn(tween(240)),
-            exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(180)),
-        ) {
-            val shape = RoundedCornerShape(24.dp)
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = maxH)
-                    .clip(shape)
-                    .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .25f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
-                    .border(1.dp, Brush.verticalGradient(listOf(mc.copy(alpha = .55f), mc.copy(alpha = .18f), Color.White.copy(alpha = .06f))), shape)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
-                    .padding(start = D.S4, end = D.S4, top = D.S3, bottom = D.S3),
-            ) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(title, size = 17.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(D.S2))
-                    RoundIcon(D.IconBox, K.Sub, onClick = onClose) {
-                        Canvas(Modifier.size(13.dp)) {
-                            val w = size.width
-                            drawLine(K.Text, Offset(0f, 0f), Offset(w, w), w * .17f, StrokeCap.Round)
-                            drawLine(K.Text, Offset(w, 0f), Offset(0f, w), w * .17f, StrokeCap.Round)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(D.S2))
-                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-            }
-        }
+    Lingering(state.filterSheet) { shown ->
+        if (state.account == null) return@Lingering
+        DisposableEffect(Unit) { onDispose { state.sheetSettings = false } }
+        // هر لینک Xray درست همان‌جایی که پنل گفته: تانل در خانه‌ی تانل، مستقیم در خانه‌ی مستقیم (state.cfgSide). برنامه هیچ کپی
+        // تانلی خودش نمی‌سازد
+        val families = listOf(
+            GameFamilyUi("xray", "Xray", state.serverRows(listOf("xray"))),
+            GameFamilyUi("amnezia", "Amnezia", state.serverRows(listOf("amneziawg-direct", "amneziawg"))),
+            GameFamilyUi("hysteria2", "Hysteria2", state.serverRows(listOf("hysteria2"))),
+        ).filter { it.servers.isNotEmpty() }
+        FilterSheet(
+            shown,
+            families = families,
+            initFamily = when {
+                state.filterProto.startsWith("amneziawg") -> "amnezia"
+                state.filterProto == "hysteria2" -> "hysteria2"
+                else -> "xray"
+            },
+            useX = state.filterUseX,
+            useAwg = !state.filterXray,
+            auto = state.filterAuto,
+            current = when {
+                state.filterProto.startsWith("xray-") -> state.filterProto + "|xray"
+                state.filterNode != null -> state.filterNode + "|" + state.filterProto.ifBlank { if (state.hasCfg(state.filterNode, "amneziawg-direct")) "amneziawg-direct" else "amneziawg" }
+                else -> null
+            },
+            busy = state.busy,
+            onTicks = { x, w -> state.changeFilterTicks(x, w) },
+            onShown = { state.startPingAll() },
+            onAuto = {
+                state.filterSheet = false
+                state.setFilter(true, "", null)
+                state.pickChanged()
+            },
+            onPick = { n, p ->
+                state.filterSheet = false
+                if (p == "xray") state.setFilter(false, n, null) else state.setFilter(false, p, n)
+                state.pickChanged()
+            },
+            onClose = { state.filterSheet = false },
+            pinging = state.pingingAll,
+            onRefresh = { state.startPingAll() },
+            startInSettings = state.sheetSettings,
+            mtu = state.mtuStore(),
+        )
     }
 }
 
-/** کارت «سرور انتخابی» ← کشورهایی که پروتکل فعال را دارند؛ لمس یکی = همان پروتکل روی آن سرور */
+/**
+ * کارت «سرور انتخابی» ← سرورهای همان پروتکل، با همان سربرگ، فیلتر و کارت‌های دو پنل دیگر. لمس یکی = همان پروتکل روی آن سرور؛
+ * چرخ‌دنده تنظیمات پنل همین حالت را باز می‌کند.
+ */
 @Composable
-fun ServerPickerSheet(state: AppState) {
-    if (!state.pickerOpen && state.account == null) return
-    val rows = if (state.pickerOpen) state.pickerRows() else emptyList()
+fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
+    if (state.account == null) return@Lingering
+    val proto = state.pickerProto.ifEmpty { state.proto }
+    val rows = state.pickerRows(proto).map { (n, p) -> state.serverRow(n, p) }
     val now = state.shownPick()
-    KSheet(state.pickerOpen, trf("سرورهای %s", protoTitle(state.pickerProto.ifEmpty { state.proto })), onClose = { state.pickerOpen = false }) {
-        if (rows.isEmpty()) T("سرور دیگری با این پروتکل نیست.", size = 13.sp, color = K.Sub)
-        rows.forEach { (n, p) ->
-            val iso = state.isoOfNode(n)
-            val cur = n == now.first && p == now.second
-            val ping = state.protoPing(n, p)
-            val shape = RoundedCornerShape(D.RM)
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = D.S2).heightIn(min = 54.dp).clip(shape)
-                    .background(if (cur) K.Gold.copy(alpha = .10f) else Color.Black.copy(alpha = .25f))
-                    .border(1.dp, if (cur) K.Gold else K.Gold.copy(alpha = .2f), shape)
-                    .clickable(enabled = !state.busy) { state.pickServer(n, p) }
-                    .padding(horizontal = D.S3),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlagBadge(flagEmoji(iso) ?: "🌐", 30.dp)
-                Spacer(Modifier.width(D.S3))
-                Column(Modifier.weight(1f)) {
-                    T(state.placeName(n), size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-                    T(listOfNotNull(protoLabel(p), state.xrayKind(n, p)).joinToString(" · "), size = 11.sp, color = K.Sub, maxLines = 1, fit = true)
-                }
-                // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر
-                val tun = state.cfgSide(n, p) == "tunnel"
-                SideTag(if (tun) "تانل" else "مستقیم", if (tun) K.Gold2 else K.Gold)
-                Spacer(Modifier.width(D.S2))
-                if (ping != null && ping > 0) NumT("$ping ms", 12.sp, K.Sub)
-                else if (ping != null && ping < 0) T("—", size = 12.sp, color = K.Sub)
+    val gaming = state.mode == KMode.GAME
+    val c = familyColor(state.protoFamily(proto))
+    var side by remember { mutableStateOf("all") }
+    LaunchedEffect(Unit) { state.startPingAll() }
+    GlassSheet(
+        shown, c, trf("سرورهای %s", protoLabel(proto)), listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
+        icon = { MiniIcon("dns", c, 16.dp) },
+        actions = {
+            RefreshPings(state.pingingAll) { state.startPingAll() }
+            SettingsButton {
+                state.pickerOpen = false
+                state.sheetSettings = true
+                if (gaming) state.gameSheet = true else state.filterSheet = true
             }
-        }
+        },
+    ) {
+        ServerList(rows, c, side, { side = it }, now.first?.let { it + "|" + now.second }, state.busy, gaming) { n, p -> state.pickServer(n, p) }
+        Spacer(Modifier.height(4.dp))
     }
 }

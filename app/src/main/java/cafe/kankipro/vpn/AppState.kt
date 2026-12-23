@@ -387,7 +387,7 @@ class AppState private constructor(context: Context) {
     internal val syncLock = kotlinx.coroutines.sync.Mutex()
 
     /** همین حالا همه‌ی کانفیگ‌ها پینگ گرفته می‌شوند ([pingAll]) */
-    @Volatile internal var pingingAll = false
+    internal var pingingAll by mutableStateOf(false)
 
     /** چند پینگ آخر از داخل تونل (برای نمودار کوچک صفحه‌ی اول) */
     val pingHist = androidx.compose.runtime.mutableStateListOf<Long>()
@@ -403,6 +403,8 @@ class AppState private constructor(context: Context) {
     // ---------------- کارت «سرور انتخابی»: انتخاب کشور با همان پروتکل فعال
 
     var pickerOpen by mutableStateOf(false)
+    /** پنل حالت که بعدی باز می‌شود، مستقیم روی تنظیماتش (چرخ‌دنده‌ی فهرست سریع سرورها) */
+    var sheetSettings by mutableStateOf(false)
     /** پروتکلی که فهرست کشورها با آن باز شده (همان پروتکل کارت) */
     var pickerProto by mutableStateOf("")
 

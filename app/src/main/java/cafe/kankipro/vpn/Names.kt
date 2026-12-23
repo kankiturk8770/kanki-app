@@ -16,7 +16,7 @@ fun isActive(s: String) = s.equals("Active", true)
 val flagTable = listOf(
     listOf("DE", "GER", "GERMANY", "DEUTSCHLAND", "FRANKFURT", "BERLIN", "آلمان") to "🇩🇪",
     listOf("TR", "TUR", "TURKEY", "TURKIYE", "ISTANBUL", "ترکیه") to "🇹🇷",
-    listOf("IR", "IRAN", "TEHRAN", "ایران", "تهران") to "🇮🇷",
+    listOf("IR", "IRAN", "TEHRAN", "تهران", "ایران") to "🇮🇷",
     listOf("NL", "NETHERLANDS", "HOLLAND", "AMSTERDAM", "هلند") to "🇳🇱",
     listOf("FI", "FINLAND", "HELSINKI", "فنلاند") to "🇫🇮",
     listOf("FR", "FRANCE", "PARIS", "فرانسه") to "🇫🇷",
@@ -120,19 +120,22 @@ fun protoTitle(p: String) = when (p) {
  * اسم کوتاه پروتکل کنار کشور وقتی برچسب راه («مستقیم» / «تانل») جداگانه دیده می‌شود: بی پسوند Direct / Tunnel / مستقیم / تانل
  * («Amnezia»، «WireGuard»، «Xray»، «Hysteria2»)
  */
-fun protoLabel(p: String): String = when (p) {
+fun protoLabel(p: String): String = when (p.lowercase()) {
     "amneziawg", "amneziawg-direct" -> "Amnezia"
     else -> protoTitle(p).replace(ROUTE_SUFFIX, "").trim()
 }
 
 private val ROUTE_SUFFIX = Regex("""\s*[·(\-]?\s*(Direct|Tunnel|مستقیم|تانل)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
 
-fun pingColor(ms: Long) = when {
-    ms < 0 -> K.Red
-    ms < 90 -> K.Good
-    ms < 200 -> K.Warn
-    else -> K.Red
+/** سه رده‌ی پینگ: ۳ خوب، ۲ متوسط، ۱ زیاد؛ ۰ یعنی هنوز سنجیده نشده یا جواب نداد */
+fun signalLevel(ms: Long?): Int = when {
+    ms == null || ms < 0 -> 0
+    ms < 90 -> 3
+    ms < 200 -> 2
+    else -> 1
 }
+
+fun pingColor(ms: Long) = when (signalLevel(ms)) { 3 -> K.Good; 2 -> K.Warn; else -> K.Red }
 
 fun dnsTitle(dns: String) = DnsOptions.list.firstOrNull { it.first == dns }?.second ?: trf("دلخواه · %s", dns)
 

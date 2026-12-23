@@ -415,24 +415,9 @@ class KankiHyService : VpnService() {
         error("xray: the core did not start. " + lastLog())
     }
 
-    /**
-     * آی‌پی سرور، همین‌جا و پیش از بالا آمدن VPN (هسته‌ها DNS نمی‌پرسند)؛ IPv4 اول. سه بار، چون DNS شبکه‌ی تازه‌وصل‌شده گاهی بار اول
-     * جواب نمی‌دهد.
-     */
-    private fun resolve(host: String, my: Int): InetAddress {
-        var last: java.net.UnknownHostException? = null
-        repeat(3) { n ->
-            if (cancelled(my)) error("cancelled")
-            try {
-                val all = InetAddress.getAllByName(host)
-                return all.firstOrNull { it is Inet4Address } ?: all.first()
-            } catch (e: java.net.UnknownHostException) {
-                last = e
-                if (n < 2) Thread.sleep(600L * (n + 1))
-            }
-        }
-        throw IllegalStateException("the server address was not found", last)
-    }
+    /** آی‌پی سرور، همین‌جا و پیش از بالا آمدن VPN؛ هر پرسش با مهلت ([Lookup.server])، پس DNS گیرکرده اتصال را نگه نمی‌دارد */
+    private fun resolve(host: String, my: Int): InetAddress =
+        Lookup.server(host, cancelled = { cancelled(my) }) ?: error(if (cancelled(my)) "cancelled" else "the server address was not found")
 
     /** Hysteria2 و Xray: هر دو با هسته‌ی Xray (libxray.so)، یک پراکسی SOCKS محلی و tun2socks */
     private fun startProxy(link: String, lines: List<String>, my: Int) {

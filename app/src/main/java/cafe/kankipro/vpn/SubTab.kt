@@ -14,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -68,8 +70,8 @@ class SubTabActions(
 
 private const val DAY_MS = 86_400_000L
 
-private fun num(v: Double): String =
-    if (v >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v).removeSuffix(".0")
+/** حجم به گیگابایت با رقم لاتین: عدد کسری با یک رقم اعشار در هر اندازه‌ای («1959.2»)، عدد کامل بدون اعشار («60») */
+fun gbText(v: Double): String = String.format(Locale.US, "%.1f", v).removeSuffix(".0")
 
 /**
  * داده‌ی تب «اشتراک من» از حساب. حجم صفر در پنل یعنی بی‌سقف (∞)، هرگز «۰ گیگابایت». code: کد اشتراک، فقط برای اینکه اگر پنل
@@ -80,8 +82,8 @@ fun subTabUi(a: Account, now: Long, code: String? = null): SubTabUi {
     val left = if (limit != null && a.usedGb != null) (limit - a.usedGb).coerceAtLeast(0.0) else null
     val gbLeft = when {
         a.limitGb != null && limit == null -> "∞"
-        left != null -> num(left)
-        else -> parseSize(a.dataRemaining)?.let { num(it / 1073741824.0) } ?: "∞"
+        left != null -> gbText(left)
+        else -> parseSize(a.dataRemaining)?.let { gbText(it / 1073741824.0) } ?: "∞"
     }
     val rest = a.expiresAt?.let { (it - now).coerceAtLeast(0L) }
     val (timeLeft, timeUnit) = when (rest) {
@@ -94,8 +96,8 @@ fun subTabUi(a: Account, now: Long, code: String? = null): SubTabUi {
         active = isActive(a.status),
         status = a.status,
         gbLeft = gbLeft,
-        gbLimit = limit?.takeIf { left != null }?.let { num(it) },
-        gbUsed = a.usedGb?.let { num(it) },
+        gbLimit = limit?.takeIf { left != null }?.let { gbText(it) },
+        gbUsed = a.usedGb?.let { gbText(it) },
         gbFrac = if (left != null && limit != null) (left / limit).toFloat().coerceIn(0f, 1f) else null,
         timeLeft = timeLeft,
         timeUnit = timeUnit,
@@ -106,18 +108,19 @@ fun subTabUi(a: Account, now: Long, code: String? = null): SubTabUi {
 }
 
 /**
- * تب «اشتراک من» (۱.۵۵): کارت پلن (عنوان، وضعیت، حجم مانده از کل و نوار باریک)، دو کارت کوچک کنار هم (زمان و دستگاه)، یک دکمه‌ی
- * «کپی کد اشتراک» و پایین «تمدید اشتراک» با دو دکمه‌ی کوچک. همه وسط ارتفاع صفحه؛ صفحه‌ی کوتاه: اسکرول.
+ * تب «اشتراک من» (۱.۵۵): کارت پلن (عنوان، وضعیت، حجم مانده از کل و نوار باریک)، دو کارت کوچک کنار هم (زمان و دستگاه)،
+ * بعد تنها دکمه‌ی پررنگ صفحه «تمدید اشتراک» و زیرش سه کار دیگر در یک ردیف هم‌اندازه. همه وسط ارتفاع صفحه؛ صفحه‌ی کوتاه: اسکرول.
  */
 @Composable
 fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // صفحه‌ی بلندتر: فاصله‌ها کمی بازتر (۰ روی گوشی ۳۶۰×۶۴۰، که همه‌چیز بی اسکرول جا می‌شود، تا ۱ روی گوشی خیلی بلند)
-        val k = ((maxHeight - 510.dp) / 230.dp).coerceIn(0f, 1f)
+        val k = ((maxHeight - 440.dp) / 250.dp).coerceIn(0f, 1f)
         val gap = D.S2 + 10.dp * k
+        val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-                .padding(horizontal = D.PagePad).padding(top = D.S1, bottom = NAV_RISE + D.S1),
+            Modifier.fillMaxWidth().bottomFade(scroll).verticalScroll(scroll).heightIn(min = maxHeight)
+                .padding(horizontal = D.PagePad).padding(top = D.S1, bottom = D.S2),
             verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
         ) {
             KCard(Modifier.fillMaxWidth(), padding = 14.dp + 6.dp * k, radius = D.RX, border = K.Gold.copy(alpha = .28f)) {
@@ -140,13 +143,19 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                     foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("دستگاه مجاز"),
                 )
             }
-            GlassPill("کپی کد اشتراک", Modifier.fillMaxWidth(), height = 44.dp + 4.dp * k, onClick = act.copyCode) { copyGlyph(it) }
-            Column {
-                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth(), onClick = act.renew)
-                Spacer(Modifier.height(gap))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S3)) {
-                    GlassPill("بروزرسانی اطلاعات", Modifier.weight(1f), busy = refreshing, onClick = act.refresh) { refreshGlyph(it) }
-                    GlassPill("پشتیبانی", Modifier.weight(1f), onClick = act.support) { supportGlyph(it) }
+            Column(Modifier.padding(top = D.S1)) {
+                // هاله‌ی آرام پشت تنها دکمه‌ی اصلی صفحه
+                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth().drawBehind {
+                    for ((m, a) in listOf(9f to .035f, 6f to .05f, 3f to .07f)) {
+                        val g = m.dp.toPx()
+                        drawRoundRect(K.Gold.copy(alpha = a), Offset(-g, -g), Size(size.width + g * 2, size.height + g * 2), CornerRadius(size.height / 2 + g))
+                    }
+                }, onClick = act.renew)
+                Spacer(Modifier.height(gap + D.S2))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
+                    ActionTile("کپی کد اشتراک", act.copyCode) { copyGlyph(it) }
+                    ActionTile("بروزرسانی اطلاعات", act.refresh, busy = refreshing) { refreshGlyph(it) }
+                    ActionTile("پشتیبانی", act.support) { supportGlyph(it) }
                 }
             }
         }
@@ -242,20 +251,16 @@ private fun StatusPill(on: Boolean, text: String) {
     }
 }
 
-/** قرص شیشه‌ای کم‌ارتفاع (لبه‌ی ۱dp نیمه‌شفاف، بی برق بالا): آیکون کنار برچسب */
+/** یک کار فرعی: کاشی شیشه‌ای کم‌رنگ، آیکون بالا و اسم زیرش؛ هر سه هم‌اندازه. busy: در حال انجام، تا تمام شدنش دوباره زده نمی‌شود */
 @Composable
-private fun GlassPill(label: String, modifier: Modifier, busy: Boolean = false, height: Dp = 44.dp, onClick: () -> Unit, icon: DrawScope.(Color) -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier.height(height).clip(shape).background(Color.White.copy(alpha = .05f))
-            .border(1.dp, K.Gold.copy(alpha = .30f), shape)
-            .pressable(enabled = !busy, onClick = onClick).padding(horizontal = D.S2),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolean = false, icon: DrawScope.(Color) -> Unit) {
+    Column(
+        Modifier.weight(1f).height(62.dp).softGlass(RoundedCornerShape(D.RM)).pressable(enabled = !busy, onClick = onClick).padding(horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(17.dp)) { icon(if (busy) K.Sub else K.Gold) }
-        Spacer(Modifier.width(7.dp))
-        T(label, size = 13.sp, color = if (busy) K.Sub else K.Text, weight = FontWeight.SemiBold, maxLines = 1, fit = true)
+        if (busy) Spinner(20.dp) else Canvas(Modifier.size(20.dp)) { icon(K.Gold) }
+        Spacer(Modifier.height(5.dp))
+        T(label, size = 11.5.sp, color = if (busy) K.Sub else K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
     }
 }
 

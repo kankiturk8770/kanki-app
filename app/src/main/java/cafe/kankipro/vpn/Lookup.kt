@@ -17,7 +17,8 @@ import java.util.concurrent.TimeoutException
  * [THREADS] رشته گیر کرده‌اند، جواب همان لحظه «نشد» است: رشته‌ها هیچ‌وقت روی هم جمع نمی‌شوند.
  */
 internal object Lookup {
-    private const val THREADS = 8
+    /** چهار سرور مرده پشت هم در اتصال خودکار ۸ پرسش گیرکرده جا می‌گذارند؛ سرور سالم بعدی باید هنوز رشته‌ی آزاد داشته باشد */
+    const val THREADS = 24
     private val pool = ThreadPoolExecutor(0, THREADS, 5L, TimeUnit.SECONDS, SynchronousQueue()) { r ->
         Thread(r, "kanki-dns").apply { isDaemon = true }
     }
@@ -41,6 +42,21 @@ internal object Lookup {
             null
         }
     }
+
+    /**
+     * آدرس سرور پیش از بالا آمدن VPN (هسته‌ها DNS نمی‌پرسند). سه بار، چون DNS شبکه‌ی تازه‌وصل‌شده گاهی بار اول جواب نمی‌دهد؛ هر بار
+     * حداکثر [timeoutMs] و بین دو بار [cancelled] دیده می‌شود. null: پیدا نشد یا لغو شد.
+     */
+    fun server(host: String, timeoutMs: Long = 5_000, cancelled: () -> Boolean, ask: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) }): InetAddress? {
+        repeat(SERVER_TRIES) { n ->
+            if (cancelled()) return null
+            all(host, timeoutMs, ask)?.let { return best(it) }
+            if (n < SERVER_TRIES - 1) Thread.sleep(600L * (n + 1))
+        }
+        return null
+    }
+
+    private const val SERVER_TRIES = 3
 
     /** یک آدرس برای وصل شدن، IPv4 اول */
     fun one(host: String, timeoutMs: Long): InetAddress? = all(host, timeoutMs)?.let { best(it) }

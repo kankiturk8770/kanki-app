@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.55.1 (versionCode 135) — interface pass over 1.55.0, probes through the core's proxy
+- State: `LinkView.of(VState)` (HomeUi) is the one source for the card's pill, the map's `RouteMode` and the live numbers. `RealPing.live()` picks proxy or L3 by `HyEngine.socks`, tries both 204 pages; `quick()/alive()` go through the proxy (one request, no `Lookup` thread) when it exists. `Lookup.server` = bounded address of the server (3 × 5 s, cancellable), `THREADS` 24.
+- Tabs: `MainFrame` keeps all three composed (`TabPage`, `LocalShown` stops hidden animations and telemetry); one `TabMotion` drives the content and `BottomBar`. All pages end above the Home button (`NAV_RISE`), `bottomFade` on the scrolling ones.
+- Sheets: `SheetKit.kt` (`GlassSheet`: fixed height, drag to dismiss, `imePadding`; `Lingering`) under both mode sheets and the home card's picker; `SheetSettings.kt` (`MtuFields`, `mtuError`, explicit save).
+- Theme: `Palette.fill/fillEnd/onFill` (≥ 4.5:1, test-guarded) for every filled button; `softGlass` for selected cards and tags. `openTelegram` = `tg://resolve` first, then the t.me page. Tests: `PolishTest` (real composables, 360×640).
+
 ## 1.55.0 (versionCode 134) — reliability pass, 3-tab wave bar, sheets instead of the Servers tab
 - Engine: `heal()` re-resolves the server on the new network (`Lookup`, bounded DNS): same IP → `swapCore`, new IP → tun rebuilt (`movedAddress`). `RealPing` through SOCKS sends the name (no local DNS). `Cores` tracks processes and refuses to start over a live one; `HevConfig` = one `hev-*.yaml` per run. The service is exported (guarded by BIND_VPN_SERVICE) and `leave()` drops the foreground notice.
 - Xray: fragment and mKCP masks merge into `finalmask` (last entry = outermost, `udphop` last); hy2 `hop-interval`, `vcn`; certificate faults → `CERT_FAILED`. DNS is IPv4 only (`DnsOptions.saved` cleans old values).

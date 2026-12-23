@@ -2,6 +2,7 @@ package cafe.kankipro.vpn
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalTextStyle
@@ -10,15 +11,21 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -51,7 +58,10 @@ abstract class ShotsBase {
 
     protected fun shot(name: String, theme: String = "kanki", content: @Composable () -> Unit) = shot(name, theme, content, "fa")
 
-    private fun shot(name: String, theme: String, content: @Composable () -> Unit, lang: String) {
+    /** [act] پیش از عکس (مثل لمس یک فیلتر) */
+    protected fun shot(name: String, theme: String, content: @Composable () -> Unit, act: () -> Unit) = shot(name, theme, content, "fa", act)
+
+    private fun shot(name: String, theme: String, content: @Composable () -> Unit, lang: String, act: () -> Unit = {}) {
         ThemeState.set(theme)
         LangState.lang = lang
         rule.mainClock.autoAdvance = false
@@ -68,6 +78,8 @@ abstract class ShotsBase {
         }
         // انیمیشن‌ها (ستاره‌ها، حلقه‌ی دکمه) چند لحظه جلو می‌روند تا عکس حالت معمول را نشان دهد
         rule.mainClock.advanceTimeBy(2400)
+        act()
+        rule.mainClock.advanceTimeBy(900)
         rule.waitForIdle()
         File(out, "$name.png").outputStream().use { capture().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -101,7 +113,7 @@ abstract class ShotsBase {
         rx = if (on) 1_350_000 else 0,
         tx = if (on) 124_000 else 0,
         elapsedSec = if (on) 754 else null,
-        sub = SubUi("1959", "23", "Active", .02f),
+        sub = SubUi("1959.2", "23", "Active", .02f),
         alert = alert,
         countries = countries(),
         pins = pins.map { if (it.iso == "DE") it.copy(selected = true) else it },
@@ -122,7 +134,7 @@ abstract class ShotsBase {
     protected fun Frame(tab: KTab, accent: androidx.compose.ui.graphics.Color = K.Gold, body: @Composable () -> Unit) {
         KankiBackground(accent = accent) {
             Box(Modifier) {
-                MainFrame(tab, onTab = {}, onRobot = {}) { body() }
+                MainFrame(tab, onTab = {}, onRobot = {}) { if (it == tab) body() }
             }
         }
     }
@@ -131,9 +143,9 @@ abstract class ShotsBase {
     protected fun place(iso: String) = "${countryName(iso)} · ${cityName(iso)}"
 
     protected val account = Account(
-        username = "mahtab87", status = "Active", dataRemaining = "1959.00 GB", connections = "1 / 1",
+        username = "mahtab87", status = "Active", dataRemaining = "1959.20 GB", connections = "1 / 1",
         expiry = "24 آبان 1405، 18:20", configs = emptyList(),
-        expiresAt = System.currentTimeMillis() + 23L * 86_400_000 + 600_000, limitGb = 2000.0, usedGb = 41.0,
+        expiresAt = System.currentTimeMillis() + 23L * 86_400_000 + 600_000, limitGb = 1960.0, usedGb = 0.8,
     )
 
     // ------------------------------------------------------------------ تعریف همه‌ی صفحه‌ها (یک بار، برای همه‌ی تم‌ها)
@@ -160,23 +172,27 @@ abstract class ShotsBase {
     /** رو به پایان: حجم کم و دو روز مانده */
     protected val low get() = account.copy(limitGb = 60.0, usedGb = 57.4, expiresAt = System.currentTimeMillis() + 2L * 86_400_000 + 5_000, connections = "0 / 1")
     protected fun pgSettings(): @Composable () -> Unit = {
-        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.55.0"), null, SettingsActions(), {}) }
+        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.55.1"), null, SettingsActions(), {}) }
     }
+    /** پنلی که از قبل باز است (بی انیمیشن باز شدن) */
+    @Composable
+    private fun open() = remember { MutableTransitionState(true) }
+
     protected fun pgGame(init: String = "amnezia", settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME), HomeActions()) }
         // ترکیه: مستقیم ۶۱ و تانلش ۹۰ روبه‌رویش، حتی اگر تانل آلمان (۸۱) بهتر باشد؛ هلند فقط مستقیم
         val servers = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "مستقیم", 61, "direct"),
-            SheetServer("tr@tunnel", "amneziawg", "🇹🇷", place("TR"), "تانل", 90, "tunnel"),
-            SheetServer("de", "amneziawg-direct", "🇩🇪", place("DE"), "مستقیم", 68, "direct"),
-            SheetServer("de@tunnel", "amneziawg", "🇩🇪", place("DE"), "تانل", 81, "tunnel"),
-            SheetServer("nl", "amneziawg-direct", "🇳🇱", place("NL"), null, 95, "direct"),
+            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
+            SheetServer("tr@tunnel", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 90, "tunnel"),
+            SheetServer("de", "amneziawg-direct", "🇩🇪", place("DE"), "Amnezia", 68, "direct"),
+            SheetServer("de@tunnel", "amneziawg", "🇩🇪", place("DE"), "Amnezia", 81, "tunnel"),
+            SheetServer("nl", "amneziawg-direct", "🇳🇱", place("NL"), "Amnezia", 95, "direct"),
         )
         GameSheet(
-            visible = true,
+            shown = open(),
             families = listOf(
-                GameFamilyUi("amnezia", "Amnezia", "ضد فیلتر", servers),
-                GameFamilyUi("wireguard", "WireGuard", "ساده", servers.filter { it.side == "tunnel" }.map { it.copy(proto = "wireguard") }),
+                GameFamilyUi("amnezia", "Amnezia", servers),
+                GameFamilyUi("wireguard", "WireGuard", servers.filter { it.side == "tunnel" }.map { it.copy(proto = "wireguard", kind = "WireGuard") }),
             ),
             initFamily = init, current = "tr|amneziawg-direct", currentAuto = false, busy = false, gameCount = 2, onPickGames = {}, onFamilyShown = {},
             onPick = { _, _ -> }, onFastest = {}, onClose = {}, startInSettings = settings,
@@ -185,21 +201,21 @@ abstract class ShotsBase {
     protected fun pgFilter(settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.FILTER), HomeActions()) }
         val x = listOf(
-            SheetServer("x1", "xray", "🇩🇪", place("DE") + " · Trojan", "Trojan", 84, "direct"),
-            SheetServer("x2", "xray", "🇩🇪", place("DE") + " · Trojan", "Trojan", 131, "tunnel"),
-            SheetServer("x3", "xray", "🇹🇷", place("TR") + " · VLESS", "VLESS", 66, "direct"),
-            SheetServer("x4", "xray", "🇹🇷", place("TR") + " · VLESS", "VLESS", 118, "tunnel"),
+            SheetServer("x1", "xray", "🇩🇪", place("DE"), "Trojan", 84, "direct"),
+            SheetServer("x2", "xray", "🇩🇪", place("DE"), "Trojan", 131, "tunnel"),
+            SheetServer("x3", "xray", "🇹🇷", place("TR"), "VLESS", 66, "direct"),
+            SheetServer("x4", "xray", "🇹🇷", place("TR"), "VLESS", 118, "tunnel"),
         )
         val awg = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "مستقیم", 61, "direct"),
-            SheetServer("tr", "amneziawg", "🇹🇷", place("TR"), "تانل", 92, "tunnel"),
+            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
+            SheetServer("tr", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 92, "tunnel"),
         )
         val fams = listOf(
-            GameFamilyUi("xray", "Xray", "", x),
-            GameFamilyUi("amnezia", "Amnezia", "", awg),
-            GameFamilyUi("hysteria2", "Hysteria2", "", awg.map { it.copy(proto = "hysteria2") }),
+            GameFamilyUi("xray", "Xray", x),
+            GameFamilyUi("amnezia", "Amnezia", awg),
+            GameFamilyUi("hysteria2", "Hysteria2", awg.map { it.copy(proto = "hysteria2", kind = "Hysteria2") }),
         )
-        FilterSheet(true, fams, "xray", true, true, false, "x3|xray", false, { _, _ -> }, {}, {}, { _, _ -> }, {}, startInSettings = settings)
+        FilterSheet(open(), fams, "xray", true, true, false, "x3|xray", false, { _, _ -> }, {}, {}, { _, _ -> }, {}, startInSettings = settings)
     }
     /** یک قدم آموزش ربات روی صفحه‌ی خانه (قدم با guideShot تنظیم می‌شود) */
     protected fun pgGuide(page: @Composable () -> Unit): @Composable () -> Unit = {
@@ -380,12 +396,19 @@ class Shots : ShotsBase() {
     @Test fun m05b() = shot("kanki-05c-sub-unlimited", "kanki", pgSub(endless))
     @Test fun m05c() = shot("kanki-05d-sub-low", "kanki", pgSub(low))
     @Test fun m06() = shot("kanki-06-settings", "kanki", pgSettings())
+    @Test fun m06d() = shot("kanki-06c-settings-end", "kanki", pgSettings()) { rule.onNode(hasScrollAction()).performTouchInput { swipeUp(durationMillis = 90) } }
+    @Test fun v06b() = shot("vulcan-06c-settings-end", "vulcan", pgSettings()) { rule.onNode(hasScrollAction()).performTouchInput { swipeUp(durationMillis = 90) } }
     @Test fun m06b() = shot("kanki-05b-purchase-done", "kanki") {
         pgSub()()
         PurchaseDoneCard(PurchaseDone(PurchaseChange.RENEWED, "142", "1405/11/04")) {}
     }
     @Test fun m06c() = shot("kanki-06b-logout", "kanki") { pgSettings()(); LogoutDialog({}, {}) }
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
+    @Test fun m08b() {
+        // WireGuard در این نمونه کانفیگ مستقیم ندارد: پیام خالی، بدون کارت «بهترین سرور»
+        shot("kanki-08d-gaming-empty", "kanki", pgGame("wireguard")) { rule.onNodeWithText(tr("مستقیم")).performClick() }
+    }
+    @Test fun m08c() = shot("kanki-08c-gaming-settings", "kanki", pgGame(settings = true))
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
     @Test fun m10() = shot("kanki-10-filter", "kanki", pgFilter())
     @Test fun m11() = shot("kanki-11-game-on", "kanki", pgHomeGameOn())

@@ -1,0 +1,295 @@
+package cafe.kankipro.vpn
+
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.width
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 1.55.1: the interface faults reported on 1.55.0, each on the real composables at the smallest phone's size */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-xhdpi")
+class PolishTest {
+    init { useSoftKeys() }
+
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun up() { LangState.lang = "fa"; ThemeState.set("kanki"); rule.mainClock.autoAdvance = false }
+
+    @After fun down() { LangState.lang = "fa"; Guide.stop(); Guide.targets.clear() }
+
+    private fun show(en: Boolean = false, content: @Composable () -> Unit) {
+        LangState.lang = if (en) "en" else "fa"
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides if (en) LayoutDirection.Ltr else LayoutDirection.Rtl, content = content)
+        }
+        settle()
+    }
+
+    private fun settle(ms: Long = 1_000) { rule.mainClock.advanceTimeBy(ms); rule.waitForIdle() }
+
+    /** a state change from the test, then the frames that show it */
+    private fun change(ms: Long = 400, block: () -> Unit) { rule.runOnUiThread(block); rule.waitForIdle(); settle(ms) }
+
+    private fun count(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().size
+
+    /** 3 seconds in Persian is ۰۰:۰۰:۰۳ from left to right, and no second makes it wider or narrower */
+    @Test
+    fun the_timer_reads_left_to_right_and_never_moves() {
+        var sec by mutableStateOf(3L)
+        show { Box(Modifier.fillMaxSize()) { Box(Modifier.testTag("clock")) { ClockT(sec, 15.sp, K.Text) } } }
+        val zeros = rule.onAllNodesWithText("۰۰", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        val seconds = rule.onNodeWithText("۰۳", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertEquals("hours and minutes", 2, zeros.size)
+        assertTrue("the seconds are on the right: $zeros $seconds", zeros.all { it < seconds })
+        val width = rule.onNodeWithTag("clock").getBoundsInRoot().width
+        for (s in listOf(11L, 48L, 71L, 4_000L, 40_088L)) {
+            change(50) { sec = s }
+            assertEquals("$s", width.value, rule.onNodeWithTag("clock").getBoundsInRoot().width.value, .01f)
+        }
+        assertEquals(listOf("11", "08", "08"), clockParts(40_088L))
+    }
+
+    private fun server(node: String, side: String, ping: Long, name: String = "آلمان · فرانکفورت", proto: String = "wireguard") =
+        SheetServer(node, proto, "🇩🇪", name, protoLabel(proto), ping, side)
+
+    @Composable
+    private fun GameOf(families: List<GameFamilyUi>, init: String, settings: Boolean = false, mtu: MtuStore = MtuStore(), onClose: () -> Unit = {}) = GameSheet(
+        remember { MutableTransitionState(true) }, families, init, null, currentAuto = true, busy = false, gameCount = 1, onPickGames = {}, onFamilyShown = {},
+        onPick = { _, _ -> }, onFastest = {}, onClose = onClose, startInSettings = settings, mtu = mtu,
+    )
+
+    /** WireGuard has no direct config: no «best server» card over the empty message, one tap shows them all, and the sheet never changes its height */
+    @Test
+    fun an_empty_filter_offers_no_best_server_and_keeps_the_sheet_still() {
+        show { GameOf(listOf(GameFamilyUi("amnezia", "Amnezia", List(6) { server("a$it", "direct", 60L + it, proto = "amneziawg-direct") }), GameFamilyUi("wireguard", "WireGuard", listOf(server("w", "tunnel", 81)))), "wireguard") }
+        val top = rule.onNodeWithText("گیمینگ").getBoundsInRoot().top
+        assertEquals(1, count("بهترین سرور برای بازی"))
+        rule.onAllNodesWithText("مستقیم")[0].performClick()
+        settle()
+        assertEquals(1, count("این پروتکل کانفیگ مستقیم ندارد."))
+        assertEquals("nothing to pick the best of", 0, count("بهترین سرور برای بازی"))
+        assertEquals(top.value, rule.onNodeWithText("گیمینگ").getBoundsInRoot().top.value, .01f)
+        rule.onNodeWithText("نمایش همه سرورها").performClick()
+        settle()
+        assertEquals(1, count("بهترین سرور برای بازی"))
+        rule.onNodeWithText("Amnezia").performClick()
+        settle()
+        assertEquals("six servers or one: the same height", top.value, rule.onNodeWithText("گیمینگ").getBoundsInRoot().top.value, .01f)
+    }
+
+    /** a long English name stays on one line in its card */
+    @Test
+    fun a_server_name_is_one_line_in_english() {
+        val long = "United Arab Emirates · Frankfurt am Main · VLESS"
+        show(en = true) { GameOf(listOf(GameFamilyUi("amnezia", "Amnezia", listOf(server("a", "tunnel", 61, long, "amneziawg"), server("b", "tunnel", 70, "Turkey", "amneziawg")))), "amnezia") }
+        val one = rule.onNodeWithText("Turkey").getBoundsInRoot().height
+        assertTrue(rule.onNodeWithText(long).getBoundsInRoot().height <= one + 1.dp)
+    }
+
+    /** MTU: the keyboard neither closes nor covers the sheet, a wrong number is never saved, and the right one only by «save» */
+    @Test
+    fun the_mtu_fields_live_with_the_keyboard() {
+        val set = mutableListOf<Pair<String, String>>()
+        var closed = 0
+        lateinit var view: android.view.View
+        val fams = listOf(GameFamilyUi("amnezia", "Amnezia", listOf(server("a", "direct", 60, proto = "amneziawg-direct"))), GameFamilyUi("wireguard", "WireGuard", listOf(server("w", "tunnel", 81))))
+        show {
+            view = LocalView.current
+            GameOf(fams, "amnezia", settings = true, MtuStore(get = { "" }, set = { p, v -> set.add(p to v) }, panel = { 1420 })) { closed++ }
+        }
+        val save = "ذخیره تغییرات"
+        assertEquals("empty means the panel's own", 2, count("پیش‌فرض پنل"))
+        rule.onNodeWithTag("mtu_wireguard").performClick()
+        settle()
+        // the keyboard: the lower 280 dp of the 640
+        val kb = 280
+        val px = (kb * view.resources.displayMetrics.density).toInt()
+        fun keyboard(h: Int) = rule.runOnUiThread {
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(view, androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, h)).build())
+        }
+        keyboard(px)
+        settle()
+        assertEquals("the sheet is still open", 0, closed)
+        val field = rule.onNodeWithTag("mtu_wireguard").getBoundsInRoot()
+        assertTrue("the field is above the keyboard: $field", field.bottom.value <= 640 - kb && field.top.value >= 0f)
+
+        rule.onNodeWithTag("mtu_wireguard").performTextInput("۹۹۹۹")
+        settle()
+        assertEquals(1, count("عددی بین ۵۷۶ تا ۱۵۰۰ بنویسید، یا خالی بگذارید."))
+        rule.onNodeWithText(save).assertIsNotEnabled().performClick()
+        settle()
+        assertTrue("a wrong number is not saved", set.isEmpty())
+        // a tap outside while typing only puts the keyboard away; without it, the sheet closes as always
+        fun outside() { rule.onRoot().performTouchInput { click(Offset(20f, 20f)) }; settle() }
+        outside()
+        assertEquals(0, closed)
+        keyboard(0)
+        settle()
+        outside()
+        assertEquals(1, closed)
+        assertEquals("۵۷۶ is the least, the panel's value the most", listOf(null, null, true, true, true),
+            listOf(mtuError("", 1420), mtuError("1280", 1420), mtuError("1420", 1420) != null, mtuError("575", null) != null, mtuError("1501", null) != null))
+        assertEquals("1280", mtuDigits("۱۲۸۰ x"))
+    }
+
+    @Test
+    fun a_right_mtu_is_saved_for_the_whole_family_only_on_save() {
+        val set = mutableListOf<Pair<String, String>>()
+        show {
+            GameOf(listOf(GameFamilyUi("amnezia", "Amnezia", listOf(server("a", "direct", 60, proto = "amneziawg-direct")))), "amnezia", settings = true,
+                mtu = MtuStore(get = { "" }, set = { p, v -> set.add(p to v) }, panel = { 1420 }))
+        }
+        val save = rule.onNodeWithText("ذخیره تغییرات")
+        save.assertIsNotEnabled()
+        rule.onNodeWithTag("mtu_amnezia").performTextInput("1280")
+        settle()
+        assertTrue("typing alone saves nothing", set.isEmpty())
+        save.assertIsEnabled()
+        save.performClick()
+        settle()
+        assertEquals(setOf("amneziawg" to "1280", "amneziawg-direct" to "1280"), set.toSet())
+        assertEquals(1, count("ذخیره شد؛ از اتصال بعدی اعمال می‌شود."))
+        save.assertIsNotEnabled()
+    }
+
+    /** Settings and back: the home screen is the same one, at the same place, and neither hidden tab takes a touch */
+    @Test
+    fun tabs_stay_alive_and_come_back_in_place() {
+        var tab by mutableStateOf(KTab.HOME)
+        val made = mutableMapOf<KTab, Int>()
+        val taps = mutableListOf<KTab>()
+        val live = mutableMapOf<KTab, Boolean>()
+        show {
+            MainFrame(tab, onTab = { tab = it }, onRobot = {}) { t ->
+                remember { made[t] = (made[t] ?: 0) + 1; t }
+                live[t] = LocalShown.current
+                Column(Modifier.fillMaxSize().guideTarget("page_$t")) { Box(Modifier.size(200.dp).pressable { taps.add(t) }.testTag("$t")) }
+            }
+        }
+        assertEquals("all three are ready before the first switch", KTab.entries.associateWith { 1 }, made)
+        val at: Rect = Guide.targets.getValue("page_HOME")
+        fun press() { rule.onNodeWithTag("$tab").performClick(); settle(400) }
+        press()
+        for (to in listOf(KTab.SETTINGS, KTab.HOME, KTab.SUB, KTab.HOME)) {
+            rule.onNodeWithText(to.title).performClick()
+            settle(400)
+            assertEquals(to, tab)
+            assertEquals("only the page in front runs its animations", KTab.entries.associateWith { it == to }, live)
+            press()
+        }
+        assertEquals(listOf(KTab.HOME, KTab.SETTINGS, KTab.HOME, KTab.SUB, KTab.HOME), taps)
+        assertEquals("nothing was built again", KTab.entries.associateWith { 1 }, made)
+        assertEquals("the guide's light still finds it", at, Guide.targets.getValue("page_HOME"))
+    }
+
+    /** the content of every tab ends above the raised Home button */
+    @Test
+    fun no_page_reaches_behind_the_home_button() {
+        var tab by mutableStateOf(KTab.SETTINGS)
+        show { MainFrame(tab, onTab = { tab = it }, onRobot = {}) { t -> Box(Modifier.fillMaxSize().testTag("$t")) } }
+        for (t in KTab.entries) {
+            change { tab = t }
+            val orb = Guide.targets.getValue(KTab.HOME.guide).top / rule.density.density
+            assertTrue("$t", rule.onNodeWithTag("$t").getBoundsInRoot().bottom.value <= orb + .5f)
+        }
+    }
+
+    @Test
+    fun the_guides_first_step_has_no_way_back() {
+        Guide.start()
+        show { Box(Modifier.fillMaxSize()) { GuideOverlay {} } }
+        assertEquals(0, count("قبلی"))
+        rule.onNodeWithText("بعدی").performClick()
+        settle()
+        assertEquals(1, Guide.step)
+        assertEquals(1, count("قبلی"))
+        rule.onNodeWithText("قبلی").performClick()
+        settle()
+        assertEquals(0, count("قبلی"))
+    }
+
+    /** the app's real state behind the real screen: the button, the card and the quick sheet say one thing, and the sheet's gear opens the mode's settings */
+    @Test
+    fun the_whole_home_screen_follows_the_connection() {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val html = javaClass.classLoader!!.getResource("sub-panel-3.32.html")!!.readText()
+        fun link(name: String, host: String, via: String, group: String) =
+            """{"name":"$name","link":"vless://11111111-2222-3333-4444-555555555555@$host:443?security=tls&type=tcp#x","via":"$via","group":"$group"}"""
+        val s = AppState.from(rule.activity.application)
+        s.guideDone = true
+        s.account = augment(SubscriptionApi.parse(html.replace("\"xray\":null",
+            "\"xray\":[${link("🇩🇪 Germany · VLESS", "de.example.com", "direct", "de:1")},${link("🇹🇷 Turkey · VLESS", "tr.example.com", "direct", "tr:1")}]"), "https://panel.example.com"))
+        val de = s.account!!.xrayById.entries.single { "de.example.com" in it.value.link }.key
+        s.node = de
+        s.proto = "xray"
+        s.setFilter(false, de, null)
+        show { MainScreen(s) {} }
+        assertEquals("ready, and only there", 1, count("آماده"))
+        val words = listOf("آماده", "در حال اتصال", "اتصال پایدار", "در حال قطع")
+        for ((state, word) in listOf(VState.CONNECTING to "در حال اتصال", VState.ON to "اتصال پایدار", VState.DISCONNECTING to "در حال قطع", VState.OFF to "آماده")) {
+            change { s.vstate = state }
+            assertTrue("$state", count(word) >= 1)
+            for (other in words - word) assertEquals("$state never shows «$other»", 0, count(other))
+        }
+        // the card's own sheet: the same shell as the mode's, and its gear opens the mode's settings
+        change(800) { s.pickerProto = "xray"; s.pickerOpen = true }
+        assertEquals(1, count("سرورهای Xray"))
+        assertEquals(1, rule.onAllNodesWithContentDescription("پینگ دوباره").fetchSemanticsNodes().size)
+        rule.onNodeWithContentDescription("تنظیمات").performClick()
+        settle()
+        assertEquals(0, count("سرورهای Xray"))
+        assertEquals(1, count("اتصال خودکار از بین این‌ها می‌گردد"))
+        rule.onNodeWithContentDescription("بستن").performClick()
+        settle()
+        assertTrue(!s.filterSheet && !s.sheetSettings)
+        // the subscription page's numbers are the panel's own
+        change { s.tab = KTab.SUB }
+        assertEquals(1, count("۷٫۵"))
+        HyEngine.down(rule.activity)
+    }
+}

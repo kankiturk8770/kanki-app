@@ -352,7 +352,7 @@ fun AppState.trialInBot() { openBotLink(BOT_URL) }
 /** «خرید اشتراک»: فروشگاه ربات */
 fun AppState.buyInBot() { openBotLink(BOT_BUY_URL) }
 
-private fun AppState.openBotLink(url: String): Boolean = openUrl(ctx, url).also { if (!it) toast = tr(NO_TELEGRAM) }
+private fun AppState.openBotLink(url: String): Boolean = openTelegram(ctx, url).also { if (!it) toast = tr(NO_TELEGRAM) }
 
 /**
  * «تمدید اشتراک»: ربات باز می‌شود و گفته می‌شود «تمدید اشتراک» را بزنید؛ درخواستی به پنل نمی‌رود. پیش از رفتن، عکس اشتراک

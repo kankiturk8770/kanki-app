@@ -124,7 +124,7 @@ suspend fun AppState.pingAll() {
 
 /** یک نمونه‌ی سبک پینگ (یک درخواست HTTP کوچک از داخل تونل) برای نمودار زنده */
 suspend fun AppState.samplePing() {
-    val v = withContext(Dispatchers.IO) { livePing() } ?: return
+    val v = withContext(Dispatchers.IO) { RealPing.live() } ?: return
     if (vstate != VState.ON) return
     pingHist.add(v)
     while (pingHist.size > 24) pingHist.removeAt(0)
@@ -132,24 +132,10 @@ suspend fun AppState.samplePing() {
     ping = pingHist.takeLast(3).minOrNull()
 }
 
-/**
- * پینگ واقعی اتصال فعلی، با روش درست همان پروتکل (قبلاً یک روش برای همه بود و Xray و Hysteria2
- * گاهی ۳ و گاهی ۴۰۰ نشان می‌دادند، چون خود گوشی اتصال TCP را جواب می‌دهد):
- *   Xray، Hysteria2     دومین درخواست روی یک اتصال زنده (یک رفت‌وبرگشت)
- *   WireGuard، AWG          زمان وصل شدن TCP (بسته واقعاً تا سرور می‌رود)
- */
-private fun AppState.livePing(): Long? {
-    val p = activeKey?.substringAfter("|") ?: proto
-    return when {
-        p == "xray" || p == "hysteria2" -> RealPing.proxied()
-        else -> RealPing.l3()
-    }
-}
-
-/** پینگ واقعی اتصال فعلی، چند بار و کمترین (برای ستون پینگ همان کانفیگ در پنل‌ها) */
-private fun AppState.livePingBest(tries: Int = 3): Long? {
-    livePing()
-    return (1..tries).mapNotNull { livePing() }.minOrNull()
+/** پینگ واقعی اتصال فعلی ([RealPing.live])، چند بار و کمترین (برای ستون پینگ همان کانفیگ در پنل‌ها) */
+private fun livePingBest(tries: Int = 3): Long? {
+    RealPing.live()
+    return (1..tries).mapNotNull { RealPing.live() }.minOrNull()
 }
 
 /** خانواده‌ی کانفیگ برای «همان کلید»: تانل و مستقیم یک سرور یک کاربرند */
@@ -197,5 +183,7 @@ suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Lo
 
 /** پینگ واقعی از داخل تونل (HTTP روی اتصال زنده؛ نه HTTPS که چند رفت‌وبرگشت اضافه دارد) */
 suspend fun AppState.measurePing() {
-    ping = withContext(Dispatchers.IO) { livePingBest() }
+    val v = withContext(Dispatchers.IO) { livePingBest() } ?: return
+    // سنجش ناموفق عددی را که نمودار زنده همین حالا گرفته پاک نمی‌کند، و بعد از قطع هم عددی جا نمی‌ماند
+    if (vstate == VState.ON) ping = v
 }

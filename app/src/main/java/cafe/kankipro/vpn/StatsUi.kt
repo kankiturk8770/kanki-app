@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -32,77 +33,54 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-// کارت مصرف زیر صفحه‌ی اتصال: حجم، پینگ زنده و سرعت
+// ردیف زنده‌ی پایین صفحه‌ی خانه: پینگ و سرعت
 
-/**
- * کارت پایین صفحه‌ی خانه (۱.۳۲): بالا یک خط نازک اشتراک (گیگ و روز مانده، وضعیت) با نوار نئونی ۶dp حجم مانده،
- * زیرش سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. زدن خط اشتراک پنل حساب را باز می‌کند.
- */
+/** سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عدد یا نموداری ندارد */
 @Composable
-internal fun StatsCard(ui: HomeUi, onSub: () -> Unit) {
-    val on = ui.vstate == VState.ON
+internal fun StatsCard(ui: HomeUi) {
+    val on = ui.link.live
+    val lit by animateFloatAsState(if (on) 1f else .5f, tween(400), label = "stats")
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
     val txHist = remember { mutableStateListOf<Long>() }
     val rxNow by rememberUpdatedState(ui.rx)
     val txNow by rememberUpdatedState(ui.tx)
-    LaunchedEffect(on) {
-        rxHist.clear(); txHist.clear()
-        while (on) {
+    val shown = LocalShown.current
+    LaunchedEffect(on, shown) {
+        if (!on) { rxHist.clear(); txHist.clear() }
+        while (on && shown) {
             rxHist.add(rxNow.coerceAtLeast(0)); txHist.add(txNow.coerceAtLeast(0))
             if (rxHist.size > 24) rxHist.removeAt(0)
             if (txHist.size > 24) txHist.removeAt(0)
             kotlinx.coroutines.delay(1000)
         }
     }
-    val shape = RoundedCornerShape(D.RL)
-    val compact = LocalCompact.current
-    Column(Modifier.fillMaxWidth().goldGlass(shape)) {
-        ui.sub?.let { s ->
-            val active = isActive(s.status)
-            Column(
-                Modifier.fillMaxWidth().clickable(onClick = onSub).guideTarget("sub").padding(start = D.S3, end = D.S3, top = if (compact) 6.dp else D.S2, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+    Row(
+        Modifier.fillMaxWidth().height(if (LocalCompact.current) 46.dp else 52.dp).softGlass(RoundedCornerShape(D.RL)).graphicsLayer { alpha = lit }
+            .guideTarget("stats").padding(horizontal = D.S1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1.25f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MiniIcon("pulse", K.Gold, 11.dp)
+                Spacer(Modifier.width(D.S1))
+                T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+            }
+            val p = if (on) ui.livePing else null
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(s.quotaLine(), size = 13.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1)
-                    Spacer(Modifier.weight(1f))
-                    val c = if (active) K.Good else K.Red
-                    Dot(c, 7.dp)
+                    PingPulse(if (on) ui.pingHist else emptyList(), p, Modifier.width(44.dp).height(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    T(faStatus(s.status), size = 12.sp, color = c, weight = FontWeight.Black, maxLines = 1)
-                }
-                // نوار نئونی حجم مانده (فقط اگر حجم نامحدود نیست)
-                s.usedFrac?.let { f -> NeonBar(1f - f.coerceIn(0f, 1f), warn = f > .85f) }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = D.S3).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .10f), Color.Transparent))))
-        }
-        if (ui.hasAccount) Row(
-            Modifier.fillMaxWidth().height(if (compact) 36.dp else 40.dp).guideTarget("stats").padding(horizontal = D.S1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1.25f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MiniIcon("pulse", K.Gold, 11.dp)
-                    Spacer(Modifier.width(D.S1))
-                    T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
-                }
-                val p = if (on) ui.livePing else null
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PingPulse(if (on) ui.pingHist else emptyList(), p, Modifier.width(44.dp).height(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        NumT(p?.toString() ?: "--", 14.sp, if (p != null) pingColor(p) else K.Sub)
-                        Spacer(Modifier.width(3.dp))
-                        T("ms", size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
-                    }
+                    NumT(p?.toString() ?: "--", 14.sp, if (p != null) pingColor(p) else K.Sub)
+                    Spacer(Modifier.width(3.dp))
+                    T("ms", size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
                 }
             }
-            StatDivider()
-            SpeedCell("down", "دانلود", K.Gold, if (on) ui.rx else null, Modifier.weight(1f), rxHist)
-            StatDivider()
-            SpeedCell("up", "آپلود", K.Gold, if (on) ui.tx else null, Modifier.weight(1f), txHist)
         }
+        StatDivider()
+        SpeedCell("down", "دانلود", K.Gold, if (on) ui.rx else null, Modifier.weight(1f), rxHist)
+        StatDivider()
+        SpeedCell("up", "آپلود", K.Gold, if (on) ui.tx else null, Modifier.weight(1f), txHist)
     }
 }
 
@@ -235,8 +213,9 @@ private fun PingPulse(values: List<Long>, ping: Long?, modifier: Modifier) {
         morph.snapTo(0f)
         morph.animateTo(1f, tween(700))
     }
-    LaunchedEffect(live) {
-        if (!live) return@LaunchedEffect
+    val shown = LocalShown.current
+    LaunchedEffect(live, shown) {
+        if (!live || !shown) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameNanos { now ->

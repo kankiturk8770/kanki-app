@@ -2,6 +2,9 @@ package cafe.kankipro.vpn
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -96,6 +99,67 @@ class UiHardeningTest {
         assertTrue(isWebUrl("HTTP://example.com/a"))
         openUrl(app, "https://t.me/kanki")
         assertEquals("https://t.me/kanki", sh.nextStartedActivity?.data?.toString())
+    }
+
+    /** only a plain t.me name (and its start word) becomes a tg:// link; everything else stays a web page or nothing */
+    @Test
+    fun only_a_telegram_name_becomes_a_deep_link() {
+        assertEquals("tg://resolve?domain=kankivpn_bot", telegramDeepLink("https://t.me/kankivpn_bot").toString())
+        assertEquals("tg://resolve?domain=kankivpn_bot&start=rn_9-A", telegramDeepLink("https://T.me/kankivpn_bot?start=rn_9-A").toString())
+        for (bad in listOf("https://t.me.evil.example/bot_a", "https://evil.example/kankivpn_bot", "http://t.me/kankivpn_bot", "https://t.me/", "https://t.me/a/b",
+            "https://t.me/+AbCdEf", "https://t.me/ab", "https://t.me/kankivpn_bot?start=a%26domain%3Dx", "https://t.me/kankivpn_bot?x=1", "https://u@t.me/kankivpn_bot",
+            "https://t.me:81/kankivpn_bot", "tg://resolve?domain=x", "javascript:alert(1)", "")) assertNull(bad, telegramDeepLink(bad))
+    }
+
+    /** the card's pill, the map's line and the live numbers come from the button's own state, all four of it */
+    @Test
+    fun one_state_drives_the_whole_home_screen() {
+        assertEquals(listOf("آماده", "در حال اتصال", "اتصال پایدار", "در حال قطع"), VState.entries.sortedBy { listOf(VState.OFF, VState.CONNECTING, VState.ON, VState.DISCONNECTING).indexOf(it) }.map { LinkView.of(it).pill })
+        for (s in VState.entries) {
+            val v = LinkView.of(s)
+            assertEquals("$s", s == VState.ON, v.live)
+            assertEquals("$s", s == VState.ON, v.route == RouteMode.LIVE)
+            assertEquals("$s", s == VState.CONNECTING, v.route == RouteMode.PENDING)
+        }
+    }
+
+    /** 0.8 of 1960 GB used is 1959.2 left, not 1959; the home chip and the subscription tab say the same */
+    @Test
+    fun a_fraction_of_a_gigabyte_is_never_dropped() {
+        val a = Account("u", "Active", "", "", "", emptyList(), expiresAt = 1_900_000_000_000L + 86_400_000L * 648, limitGb = 1960.0, usedGb = 0.8)
+        val tab = subTabUi(a, 1_900_000_000_000L)
+        assertEquals(listOf("1959.2", "1960", "0.8"), listOf(tab.gbLeft, tab.gbLimit, tab.gbUsed))
+        val home = subUi(a, 1_900_000_000_000L)
+        assertEquals("1959.2", home.gbLeft)
+        assertEquals("۱۹۵۹٫۲ گیگ · ۶۴۸ روز", home.quotaLine(en = false))
+        assertEquals("1959.2 GB · 648 days", home.quotaLine(en = true))
+        assertEquals("نامحدود", subUi(a.copy(limitGb = 0.0, expiresAt = null), 0L).quotaLine(en = false))
+        assertEquals("60", gbText(60.0))
+        assertEquals("12.5", gbText(12.46))
+    }
+
+    /** the contrast of two colours (WCAG): 1 is the same colour, 21 is black on white */
+    private fun contrast(a: Color, b: Color): Float {
+        val (hi, lo) = listOf(a.luminance(), b.luminance()).sortedDescending()
+        return (hi + .05f) / (lo + .05f)
+    }
+
+    /** every filled button of every theme is readable at both ends of its gradient (WCAG 4.5); the two light themes carry dark text */
+    @Test
+    fun filled_buttons_are_readable_in_every_theme() {
+        for (p in Themes) for (face in listOf(p.fill, p.fillEnd, lerp(p.fill, p.fillEnd, .5f)))
+            assertTrue("${p.id}: ${contrast(face, p.onFill)}", contrast(face, p.onFill) >= 4.5f)
+        val dark = Color(0xFF0A0D10)
+        assertEquals(setOf("malt", "tiffany"), Themes.filter { it.onFill == dark }.map { it.id }.toSet())
+        assertEquals(setOf("kanki", "vulcan"), Themes.filter { it.onFill == Color.White }.map { it.id }.toSet())
+    }
+
+    @Test
+    fun protocol_names_do_not_depend_on_the_panels_spelling() {
+        for (p in listOf("amneziawg", "AmneziaWG", "AMNEZIAWG-DIRECT")) assertEquals(p, "Amnezia", protoLabel(p))
+        assertEquals(protoLabel("wireguard"), protoLabel("WireGuard"))
+        assertEquals("Iran, not its capital", "ایران", countryName("IR"))
+        assertEquals(listOf(0, 3, 2, 1), listOf(null, 60L, 150L, 400L).map { signalLevel(it) })
     }
 
     @Test

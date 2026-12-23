@@ -1,7 +1,6 @@
 package cafe.kankipro.vpn
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -9,37 +8,48 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // صفحه‌ی اتصال (خانه) با طراحی طلایی. فقط ظاهر است؛ داده‌ها از AppState در Screens.kt می‌آیند.
 
-/** اطلاعات خلاصه‌ی اشتراک برای نوار پایین صفحه‌ی اتصال (فقط عدد)؛ usedFrac: سهم مصرف‌شده از حجم (null = نامحدود) */
-data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, val usedFrac: Float? = null, val usedGb: String? = null) {
+/** اطلاعات خلاصه‌ی اشتراک برای چیپ بالای صفحه‌ی خانه (فقط عدد)؛ usedFrac: سهم مصرف‌شده از حجم (null = نامحدود) */
+data class SubUi(val gbLeft: String, val daysLeft: String, val status: String, val usedFrac: Float? = null) {
     /** حجم نامحدود (نه حجمی که پنل نگفته) */
     val unlimited: Boolean get() = gbLeft == "∞"
 
-    /** ۱.۴۵: یک خط خلاصه‌ی حجم: «نامحدود · ۱۲ گیگ مصرف‌شده» یا «۸ گیگ مانده · ۲۳ روز» (اعداد فارسی) */
-    fun quotaLine(en: Boolean = LangState.lang == "en"): String = when {
-        en && unlimited -> "Unlimited" + (usedGb?.let { " · $it GB used" } ?: "")
-        en -> "$gbLeft GB left" + (if (daysLeft == "∞") "" else " · $daysLeft days")
-        unlimited -> "نامحدود" + (usedGb?.let { " · " + faDigits(it) + " گیگ مصرف‌شده" } ?: "")
-        else -> faDigits(gbLeft) + " گیگ مانده" + (if (daysLeft == "∞") "" else " · " + faDigits(daysLeft) + " روز")
+    /** یک خط کوتاه: «۱۹۵۹٫۲ گیگ · ۲۳ روز»، «نامحدود · ۲۳ روز» (اعداد فارسی)؛ جزئیات در «اشتراک من» */
+    fun quotaLine(en: Boolean = LangState.lang == "en"): String {
+        val gb = if (unlimited) (if (en) "Unlimited" else "نامحدود") else if (en) "$gbLeft GB" else faDigits(gbLeft) + " گیگ"
+        val days = if (daysLeft == "∞") null else if (en) "$daysLeft days" else faDigits(daysLeft) + " روز"
+        return listOfNotNull(gb, days).joinToString(" · ")
+    }
+}
+
+/** خط بین شما و سرور روی نقشه: نیست، در حال وصل شدن (خط‌چین محو)، زنده (نور در حال حرکت) */
+enum class RouteMode { NONE, PENDING, LIVE }
+
+/** هر چیز صفحه‌ی خانه که از وضعیت اتصال می‌آید، یک‌جا از خود [VState]: برچسب کارت سرور، خط نقشه و زنده بودن پینگ و سرعت */
+enum class LinkView(val pill: String, val route: RouteMode, val live: Boolean) {
+    READY("آماده", RouteMode.NONE, false),
+    CONNECTING("در حال اتصال", RouteMode.PENDING, false),
+    CONNECTED("اتصال پایدار", RouteMode.LIVE, true),
+    CLOSING("در حال قطع", RouteMode.NONE, false);
+
+    companion object {
+        fun of(s: VState): LinkView = when (s) {
+            VState.OFF -> READY
+            VState.CONNECTING -> CONNECTING
+            VState.ON -> CONNECTED
+            VState.DISCONNECTING -> CLOSING
+        }
     }
 }
 
@@ -74,7 +84,7 @@ data class HomeUi(
     val modesOff: Set<KMode> = emptySet(),
     /** رنگ اتصال: پروتکل وصل‌شده، وقتی قطع است رنگ حالت */
     val accent: Color = K.Gold,
-    /** سرور وصل‌شده (null وقتی قطع است) */
+    /** سرور تونل زنده، تا پایان قطع شدنش (null وقتی قطع است یا هنوز وصل نشده) */
     val server: ServerChipUi? = null,
     /** پروتکل فعال برای کارت «سرور انتخابی» (Sweden · Xray) */
     val cardProto: String? = null,
@@ -85,6 +95,8 @@ data class HomeUi(
 ) {
     /** وسط وصل یا قطع: حالت و سرور عوض نمی‌شوند */
     val busy: Boolean get() = vstate == VState.CONNECTING || vstate == VState.DISCONNECTING
+
+    val link: LinkView get() = LinkView.of(vstate)
 }
 
 /** کارهایی که از صفحه‌ی اتصال انجام می‌شود */
@@ -92,7 +104,7 @@ class HomeActions(
     val toggle: () -> Unit = {},
     val tapMode: (KMode) -> Unit = {},
     val longMode: (KMode) -> Unit = {},
-    /** کارت مصرف: تب «اشتراک من» */
+    /** چیپ حجم و روز: تب «اشتراک من» */
     val openSub: () -> Unit = {},
     val alertAction: (String) -> Unit = {},
     val dismissAlert: () -> Unit = {},
@@ -136,19 +148,23 @@ private val MAP_MAX = 280.dp
 @Composable
 fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
     val mc = ui.accent
-    val on = ui.vstate == VState.ON
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxHeight < 560.dp
-        val gap = if (compact) D.S1 else D.S2
+        val gap = if (compact) D.S2 else D.S3
         CompositionLocalProvider(LocalCompact provides compact) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, bottom = gap)) {
-                    LocationChip(ui.locationIso, ui.locationIsExit)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, bottom = D.S1),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LocationChip(ui.locationIso, ui.locationIsExit, Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(D.S2))
+                    ui.sub?.let { QuotaChip(it, act.openSub) }
                 }
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = D.PagePad)) {
-                    val sz = homeSizes(maxWidth, maxHeight)
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                    val sz = homeSizes(maxWidth - D.PagePad * 2, maxHeight)
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        HomeMap(ui, act, sz.map, gap, mc, on)
+                        HomeMap(ui, act, sz.map, mc)
                         Spacer(Modifier.height(sz.space))
                         ConnectRow(ui, act, sz, mc)
                     }
@@ -158,55 +174,30 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
-                    // کارت سرور: وصل = سرور واقعی با «اتصال پایدار»؛ قطع = سرور انتخابی روی نقشه با «آماده»
-                    val pick = ui.pins.firstOrNull { it.selected }
-                    // کارت «سرور انتخابی»: کشور · پروتکل فعال؛ لمس = فهرست کشورهایی که همین پروتکل را دارند
-                    if (on && ui.server != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) { ConnectedCard(ui.server, mc, act.openPicker) }
-                    else if (ui.hasAccount && pick != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) { StripCard(
-                        flagEmoji(pick.iso) ?: "🌐",
-                        listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { if (ui.cardTunnel != null) protoLabel(it) else protoTitle(it) }).joinToString(" · "),
-                        listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
-                        if (ui.vstate == VState.CONNECTING) "در حال اتصال" else "آماده", K.Gold, selected = false,
-                        onClick = act.openPicker.takeIf { ui.cardProto != null && !ui.busy },
-                        tunnel = ui.cardTunnel,
-                    ) }
+                    ServerStrip(ui, mc, act.openPicker)
                     if (!ui.hasAccount) {
                         if (ui.loading) Spinner(28.dp) else GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
                     }
-                    if (ui.hasAccount || ui.sub != null) StatsCard(ui, act.openSub)
+                    if (ui.hasAccount) StatsCard(ui)
                 }
             }
         }
     }
 }
 
-/** نقشه داخل یک قاب گرد تیره با لبه‌ی شیشه‌ای؛ هشدار ربات روی آن */
+/** نقشه از لبه تا لبه‌ی صفحه، بی قاب: لبه‌های خشکی در زمینه محو می‌شوند؛ هشدار ربات روی آن */
 @Composable
-private fun HomeMap(ui: HomeUi, act: HomeActions, height: Dp, gap: Dp, mc: Color, on: Boolean) {
+private fun HomeMap(ui: HomeUi, act: HomeActions, height: Dp, mc: Color) {
     // بلندی هشدار (بازشده، حتی وسط ظاهر شدنش): پرچم و برچسب‌ها زیر آن قاب می‌شوند، نه پشتش
     var banner by remember { mutableIntStateOf(0) }
-    val covered = if (ui.alert == null) 0.dp else with(androidx.compose.ui.platform.LocalDensity.current) { banner.toDp() } + gap
+    val covered = if (ui.alert == null) 0.dp else with(androidx.compose.ui.platform.LocalDensity.current) { banner.toDp() } + D.S2
     Box(Modifier.fillMaxWidth().height(height)) {
         WorldMap(
-            ui.countries, ui.pins, ui.userGeo, ui.userIso, on,
-            Modifier.fillMaxSize()
-                .drawBehind { liftShadow(RoundedCornerShape(D.RX).createOutline(size, layoutDirection, this), 6.dp.toPx(), .5f) }
-                .clip(RoundedCornerShape(D.RX))
-                .background(Brush.radialGradient(listOf(K.Gold.copy(alpha = .07f), Color.Transparent), radius = 900f))
-                .background(lerp(K.BgMid, Color.Black, .45f).copy(alpha = .85f))
-                .drawWithContent {
-                    drawContent()
-                    // شیشه‌ی روی نقشه: نور مورب کم‌رنگ و کلاهک براق بالا
-                    drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent, Color.Black.copy(alpha = .12f)), Offset.Zero, Offset(size.width * .5f, size.height)))
-                    drawOval(Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.Transparent), startY = 0f, endY = 34.dp.toPx()),
-                        Offset(size.width * .05f, -30.dp.toPx()), Size(size.width * .9f, 64.dp.toPx()))
-                }
-                .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .5f), Color.White.copy(alpha = .07f), Color.Black.copy(alpha = .3f), K.Gold.copy(alpha = .45f))), RoundedCornerShape(D.RX))
-                .guideTarget("map"),
+            ui.countries, ui.pins, ui.userGeo, ui.userIso, ui.link.route, Modifier.fillMaxSize().guideTarget("map"),
             accent = if (ui.vstate == VState.OFF) K.Gold else mc,
             topInset = covered,
         )
-        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(vertical = gap)) {
+        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = D.PagePad, vertical = D.S1)) {
             AnimatedVisibility(visible = ui.alert != null) {
                 ui.alert?.let { al -> RobotBanner(al, Modifier.onSizeChanged { banner = it.height }, onAction = act.alertAction, onClose = act.dismissAlert) }
             }
@@ -220,7 +211,7 @@ private fun HomeMap(ui: HomeUi, act: HomeActions, height: Dp, gap: Dp, mc: Color
  */
 @Composable
 private fun ConnectRow(ui: HomeUi, act: HomeActions, sz: HomeSizes, mc: Color) {
-    Row(Modifier.fillMaxWidth().height(sz.orb), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = D.PagePad).height(sz.orb), verticalAlignment = Alignment.CenterVertically) {
         ModeSide(ui, act, KMode.FILTER, "mode_filter", sz.mode)
         Box(Modifier.guideTarget("connect")) {
             OrbButton(ui, mc, enabled = ui.hasAccount && !ui.sheetOpen, diameter = sz.orb, onClick = act.toggle)
@@ -237,74 +228,90 @@ private fun RowScope.ModeSide(ui: HomeUi, act: HomeActions, m: KMode, target: St
     }
 }
 
+/** بلندی دو چیپ بالای صفحه */
+private val CHIP_H = 28.dp
+
 /** «موقعیت شما : ایران» بالای نقشه؛ وقتی وصل است «IP شما : آلمان» (کشور IP خروجی) */
 @Composable
-private fun LocationChip(iso: String?, on: Boolean) {
-    val c = if (on) K.Green else K.Gold
-    val shape = RoundedCornerShape(50)
-    Row(
-        Modifier.goldGlass(shape, tint = c)
-            .padding(horizontal = D.S3, vertical = D.S1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Dot(c, 6.dp)
+private fun LocationChip(iso: String?, exit: Boolean, modifier: Modifier) {
+    Row(modifier.height(CHIP_H).softGlass(RoundedCornerShape(50)).padding(horizontal = D.S3), verticalAlignment = Alignment.CenterVertically) {
+        Dot(if (exit) K.Good else K.Sub, 6.dp)
         Spacer(Modifier.width(7.dp))
-        T(tr(if (on) "IP شما" else "موقعیت شما") + " : " + (countryName(iso) ?: iso ?: "—"), size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1)
-        Spacer(Modifier.width(7.dp))
-        Dot(c.copy(alpha = .5f), 4.dp)
+        T(tr(if (exit) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
+        Spacer(Modifier.width(5.dp))
+        T(countryName(iso) ?: iso ?: "—", size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
     }
 }
 
-/** کارت سرور وصل‌شده: پرچم، کشور و شهر، پروتکل و «اتصال پایدار» */
+/** حجم و روز مانده، یک چیپ باریک؛ اشتراک غیرفعال: وضعیتش با نقطه‌ی قرمز. لمس = «اشتراک من» */
 @Composable
-private fun ConnectedCard(s: ServerChipUi, c: Color, onClick: () -> Unit) {
-    StripCard(s.flag, s.country + " · " + if (s.tunnel != null) protoLabel(s.proto) else protoTitle(s.proto), s.city ?: tr("سرور انتخابی"), "اتصال پایدار", c, selected = true, onClick = onClick, tunnel = s.tunnel)
+private fun QuotaChip(s: SubUi, onClick: () -> Unit) {
+    val active = isActive(s.status)
+    val low = (s.usedFrac ?: 0f) > .85f
+    Row(
+        Modifier.height(CHIP_H).guideTarget("sub").softGlass(RoundedCornerShape(50))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = tr("اشتراک من"), onClick = onClick).padding(horizontal = D.S3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Dot(if (!active) K.Red else if (low) K.Warn else K.Good, 6.dp)
+        Spacer(Modifier.width(7.dp))
+        T(if (active) s.quotaLine() else faStatus(s.status), size = 11.sp, color = if (active) K.Text else K.Red, weight = FontWeight.Bold, maxLines = 1, tnum = true)
+    }
 }
 
-/** کارت باریک سرور زیر دکمه‌ی اتصال: پرچم گرد، کشور، یک خط توضیح و یک برچسب وضعیت با نقطه‌ی نورانی */
+/** کارت سرور زیر دکمه‌ی اتصال: سرور تونل زنده، وگرنه سرور انتخابی؛ برچسب وضعیتش همیشه همان وضعیت دکمه است ([LinkView]) */
 @Composable
-private fun StripCard(flag: String, country: String, sub: String, pill: String, c: Color, selected: Boolean, onClick: (() -> Unit)? = null, tunnel: Boolean? = null) {
+private fun ServerStrip(ui: HomeUi, c: Color, onPick: () -> Unit) {
+    val pick = ui.pins.firstOrNull { it.selected }
+    val live = ui.server
+    val open = onPick.takeIf { ui.cardProto != null && !ui.busy }
+    if (live != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) {
+        StripCard(
+            live.flag, live.country + " · " + if (live.tunnel != null) protoLabel(live.proto) else protoTitle(live.proto),
+            live.city ?: tr("سرور انتخابی"), ui.link, c, open, live.tunnel,
+        )
+    } else if (ui.hasAccount && pick != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) {
+        StripCard(
+            flagEmoji(pick.iso) ?: "🌐",
+            listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { if (ui.cardTunnel != null) protoLabel(it) else protoTitle(it) }).joinToString(" · "),
+            listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
+            ui.link, c, open, ui.cardTunnel,
+        )
+    }
+}
+
+/** کارت باریک: پرچم گرد، کشور، یک خط توضیح و برچسب وضعیت با نقطه‌ی نورانی */
+@Composable
+private fun StripCard(flag: String, country: String, sub: String, link: LinkView, c: Color, onClick: (() -> Unit)?, tunnel: Boolean?) {
     val shape = RoundedCornerShape(D.RL)
+    // «وصل» در هر چهار تم سبز است: نقطه‌ی قرمز تم Vulcanico خطا به نظر می‌آمد
+    val state = when (link) { LinkView.CONNECTED -> K.Good; LinkView.READY -> K.Sub; else -> K.Warn }
     Row(
-        Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow + 4.dp).goldGlass(shape, selected = selected, tint = c)
-            .clip(shape)
+        Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow).softGlass(shape, selected = link.live, tint = c)
             .then(if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = tr("انتخاب سرور"), onClick = onClick) else Modifier)
             .padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = .4f)).border(1.5.dp, Color.White.copy(alpha = .45f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { T(flag, size = 19.sp, weight = FontWeight.Normal) }
+        FlagBadge(flag, 30.dp, Color.White.copy(alpha = .22f))
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
-            T(country, size = 14.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
-            // راه کانفیگ با همان برچسب رنگی فهرست ضد فیلتر («مستقیم» / «تانل»)، کنار شهر یا نوع لینک
+            T(country, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            // راه کانفیگ با همان برچسب رنگی فهرست‌ها («مستقیم» / «تانل»)، کنار شهر یا نوع لینک
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (tunnel != null) { SideTag(if (tunnel) "تانل" else "مستقیم", if (tunnel) K.Gold2 else K.Gold); Spacer(Modifier.width(6.dp)) }
-                AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+                AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, fit = true)
             }
         }
-        val sh = RoundedCornerShape(50)
+        Spacer(Modifier.width(D.S2))
         Row(
-            Modifier.clip(sh).background(Color.Black.copy(alpha = .35f)).border(1.dp, c.copy(alpha = .6f), sh).padding(horizontal = D.S3, vertical = 4.dp),
+            Modifier.clip(RoundedCornerShape(50)).background(state.copy(alpha = .10f)).padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Dot(c, 6.dp)
+            Dot(state, 6.dp)
             Spacer(Modifier.width(6.dp))
-            T(pill, size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1)
+            T(link.pill, size = 11.sp, color = if (link == LinkView.READY) K.Sub else K.Text, weight = FontWeight.Bold, maxLines = 1)
         }
-        if (onClick != null) {
-            Spacer(Modifier.width(D.S2))
-            Canvas(Modifier.size(10.dp)) {
-                val w = size.width
-                val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-                val x0 = if (rtl) w * .7f else w * .3f
-                val x1 = if (rtl) w * .3f else w * .7f
-                drawLine(K.Sub, Offset(x0, w * .1f), Offset(x1, w * .5f), w * .16f, StrokeCap.Round)
-                drawLine(K.Sub, Offset(x1, w * .5f), Offset(x0, w * .9f), w * .16f, StrokeCap.Round)
-            }
-        }
+        if (onClick != null) { Spacer(Modifier.width(D.S2)); Chevron(size = 10.dp) }
     }
 }
 

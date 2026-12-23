@@ -1,6 +1,5 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -14,13 +13,21 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -69,11 +76,17 @@ object Motion {
     }
 }
 
+/** false در تبی که زنده نگه داشته شده ولی دیده نمی‌شود: انیمیشن‌ها و سنجش‌هایش می‌ایستند و با برگشتن از همان‌جا ادامه می‌دهند */
+val LocalShown = compositionLocalOf { true }
+
 /** ساعت مشترک انیمیشن‌های تزئینی (ثانیه)، فقط سر فاصله‌ی Motion.frameNs جلو می‌رود */
 @Composable
 fun motionTime(): State<Float> {
     val s = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val shown = LocalShown.current
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        val base = s.floatValue
         var start = 0L
         var last = 0L
         var prev = 0L
@@ -84,7 +97,7 @@ fun motionTime(): State<Float> {
                 if (start == 0L) { start = now; last = now }
                 if (now - last >= Motion.frameNs) {
                     // هر ساعت از صفر؛ دقت عدد اعشاری بعد از ساعت‌ها باز بودن برنامه کم نمی‌شود
-                    s.floatValue = ((now - start) % 3_600_000_000_000L) / 1e9f
+                    s.floatValue = (base + (now - start) / 1e9f) % 3600f
                     last = now
                 }
             }
@@ -99,11 +112,34 @@ fun isLatin(s: String) = s.any { it.isLetterOrDigit() } && s.none { it in '؀'..
 /** متن لاتین (عدد و واحد) را وسط جمله‌ی فارسی جدا نگه می‌دارد تا جابه‌جا نشود */
 fun ltr(s: String) = "\u2066" + s.replace(' ', '\u00A0') + "\u2069"
 
+/** ساعت، دقیقه و ثانیه‌ی [seconds]، هر کدام دو رقم لاتین */
+fun clockParts(seconds: Long): List<String> =
+    listOf(seconds / 3600, seconds / 60 % 60, seconds % 60).map { String.format(java.util.Locale.US, "%02d", it) }
+
+/**
+ * زمان سپری‌شده «۰۰:۰۰:۰۳». هر بخش نوشته‌ی جدای خودش است در یک ردیف همیشه چپ‌به‌راست؛ پس جای ساعت، دقیقه و ثانیه را چیدمان تعیین
+ * می‌کند، نه جهت متن، و در فارسی روی هیچ گوشی‌ای برعکس نمی‌شود. رقم‌ها هم‌عرض‌اند ([NumT]).
+ */
+@Composable
+fun ClockT(seconds: Long, size: TextUnit, color: Color) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.semantics(mergeDescendants = true) { }) {
+            clockParts(seconds).forEachIndexed { i, part ->
+                if (i > 0) NumT(":", size, color)
+                NumT(part, size, color)
+            }
+        }
+    }
+}
+
 /** متنی که خودش فونت مناسب (فارسی یا لاتین) را انتخاب می‌کند */
 @Composable
-fun AutoText(text: String, size: TextUnit = 14.sp, color: Color = K.Text, weight: FontWeight = FontWeight.Bold, modifier: Modifier = Modifier) {
+fun AutoText(
+    text: String, size: TextUnit = 14.sp, color: Color = K.Text, weight: FontWeight = FontWeight.Bold, modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE, fit: Boolean = false,
+) {
     val latin = isLatin(tr(text))
-    T(text, size = size, color = color, weight = weight, font = if (latin) Poppins else Vazir, ltr = latin, modifier = modifier)
+    T(text, size = size, color = color, weight = weight, font = if (latin) Poppins else Vazir, ltr = latin, modifier = modifier, maxLines = maxLines, fit = fit)
 }
 
 /** کارت اصلی طراحی جدید: شیشه‌ی تیره با لبه‌ی طلایی ملایم */
@@ -124,6 +160,21 @@ fun KCard(
     )
 }
 
+/** لبه‌ی پایین یک صفحه‌ی اسکرولی: تا چیزی پایین‌تر مانده نرم محو می‌شود (نه بریده)، و به آخر که رسید همه‌چیز کامل پیداست */
+fun Modifier.bottomFade(scroll: ScrollState, h: Dp = 28.dp): Modifier = drawWithContent {
+    val edge = h.toPx()
+    val k = ((scroll.maxValue - scroll.value) / edge).coerceIn(0f, 1f)
+    if (k <= 0f) { drawContent(); return@drawWithContent }
+    // لایه‌ی جدا، تا فقط خود محتوا محو شود نه زمینه‌ی پشتش
+    drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), Paint()) }
+    drawContent()
+    drawRect(
+        Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1f - k)), startY = size.height - edge, endY = size.height),
+        Offset(0f, size.height - edge), Size(size.width, edge), blendMode = BlendMode.DstIn,
+    )
+    drawIntoCanvas { it.restore() }
+}
+
 /** یک گزینه‌ی دکمه‌ی چندگزینه‌ای */
 data class SegItem(val key: String, val label: String, val icon: String? = null, val enabled: Boolean = true)
 
@@ -140,15 +191,14 @@ fun Segmented(items: List<SegItem>, selected: String, modifier: Modifier = Modif
         items.forEach { item ->
             val sel = item.key == selected
             val on = enabled && item.enabled
-            val bg by animateColorAsState(if (sel) K.Gold else Color.Transparent, tween(220), label = "seg")
             val tc = when {
-                sel -> K.OnGold
+                sel -> K.OnFill
                 on -> K.Text
                 else -> K.Sub.copy(alpha = .45f)
             }
             Row(
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(D.RS))
-                    .then(if (sel) Modifier.goldFill(RoundedCornerShape(D.RS)) else Modifier.background(Brush.verticalGradient(listOf(bg, bg))))
+                    .then(if (sel) Modifier.goldFill(RoundedCornerShape(D.RS)) else Modifier)
                     .clickable(enabled = on && !sel) { onSelect(item.key) },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
@@ -237,12 +287,12 @@ fun Modifier.raisedCircle(tint: Color, lit: Float = 0f): Modifier = this
         CircleShape,
     )
 
-/** دکمه‌ی گرد آیکون‌دار (برجسته) */
+/** دکمه‌ی گرد آیکون‌دار: شیشه‌ی مات با لبه‌ی نازک؛ [label] برای صفحه‌خوان */
 @Composable
-fun RoundIcon(size: Dp = D.IconBox, tint: Color = K.Gold, filled: Boolean = false, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+fun RoundIcon(label: String, size: Dp = D.IconBox, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Box(
-        Modifier.size(size).raisedCircle(tint, if (filled) .6f else 0f)
-            .pressable(scale = .93f, onClick = onClick),
+        Modifier.size(size).softGlass(CircleShape).semantics { contentDescription = tr(label); role = Role.Button }
+            .pressable(scale = .92f, onClick = onClick),
         contentAlignment = Alignment.Center,
         content = content,
     )
@@ -262,7 +312,7 @@ fun SmallGold(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) 
         modifier.height(D.BtnS).goldFill(shape)
             .pressable(onClick = onClick).padding(horizontal = D.S4),
         contentAlignment = Alignment.Center,
-    ) { T(text, size = 13.sp, color = K.OnGold, weight = FontWeight.Black) }
+    ) { T(text, size = 13.sp, color = K.OnFill, weight = FontWeight.Black) }
 }
 
 /** دکمه‌ی کوچک شیشه‌ای (۱.۳۲) با نوشته‌ی رنگی */

@@ -1,11 +1,11 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,12 +29,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +48,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 
 // قاب همه‌ی صفحه‌ها: سربرگ بالا و نوار سه تب پایین
 
@@ -49,30 +58,65 @@ enum class KTab(val title: String, val guide: String) {
     SETTINGS("تنظیمات", "nav_settings"), HOME("خانه", "nav_home"), SUB("اشتراک من", "nav_sub")
 }
 
-/** قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین */
+/** مدت گذر بین تب‌ها و جابه‌جایی کوتاه محتوا هنگام آن */
+private const val TAB_MS = 210
+private val TAB_SLIDE = 24.dp
+
+/** یک ساعت برای همه‌ی گذر تب‌ها: جای نشانگر ([pos]، از ۰ تا ۲) و سهم هر تب ([share]، صفر تا یک). محتوا و نوار پایین هر دو همین را می‌خوانند */
+@Stable
+class TabMotion(val pos: State<Float>, val share: List<State<Float>>)
+
+/**
+ * قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین. هر سه تب ساخته و زنده می‌مانند (نقشه، جای اسکرول، عددها)، پس عوض کردن تب
+ * چیزی را از نو نمی‌سازد: یکی محو می‌شود و دیگری با لغزش کوتاه جایش می‌آید، هم‌زمان با نشانگر نوار.
+ */
 @Composable
-fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable (KTab) -> Unit) {
     ThemeState.animate() // گذر نرم بین تم‌ها
-    // ورود محو + لغزش ملایم محتوا هنگام تعویض تب (سبک و ۶۰فریمی)
-    val enter = remember { Animatable(1f) }
-    LaunchedEffect(tab) {
-        enter.snapTo(0f)
-        enter.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
-    }
+    val move = updateTransition(tab, label = "tab")
+    val spec = tween<Float>(TAB_MS, easing = FastOutSlowInEasing)
+    val pos = move.animateFloat({ spec }, label = "pos") { it.ordinal.toFloat() }
+    val share = KTab.entries.map { t -> move.animateFloat({ spec }, label = t.name) { if (it == t) 1f else 0f } }
+    // اول تب جلوی چشم؛ دو تب دیگر بعد از کشیده شدن آن ساخته می‌شوند تا باز شدن برنامه کند نشود
+    var all by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(2) { withFrameNanos { } }; all = true }
     Box(Modifier.fillMaxSize()) {
-        // خانه بی‌اسکرول است و بالای موج تمام می‌شود؛ دو تب دیگر تا لبه‌ی خود نوار می‌آیند و زیر موج و دکمه‌ی خانه اسکرول می‌خورند
-        Column(Modifier.fillMaxSize().padding(bottom = BAR_BODY + D.S2 + if (tab == KTab.HOME) NAV_RISE else 0.dp)) {
+        Column(Modifier.fillMaxSize()) {
             AppHeader(onRobot, onStore)
-            Box(
-                Modifier.weight(1f).graphicsLayer {
-                    alpha = enter.value
-                    translationY = (1f - enter.value) * 14.dp.toPx()
-                },
-                content = content,
-            )
+            Box(Modifier.weight(1f)) {
+                KTab.entries.forEach { t ->
+                    key(t) { if (all || t == tab) TabPage(t, t == tab, pos, share[t.ordinal]) { content(t) } }
+                }
+            }
         }
-        Box(Modifier.align(Alignment.BottomCenter)) { BottomBar(tab, onTab) }
+        Box(Modifier.align(Alignment.BottomCenter)) { BottomBar(tab, remember(pos, share) { TabMotion(pos, share) }, onTab) }
     }
+}
+
+/** یک تب زنده: تا سهمی از صفحه دارد چیده و کشیده می‌شود؛ پنهان: نه دیده می‌شود، نه لمس، نه خوانده (صفحه‌خوان) و انیمیشن‌هایش می‌ایستند */
+@Composable
+private fun TabPage(t: KTab, current: Boolean, pos: State<Float>, share: State<Float>, content: @Composable () -> Unit) {
+    val now by rememberUpdatedState(current)
+    val shown by remember(share) { derivedStateOf { now || share.value > .01f } }
+    val mirror = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    Box(
+        Modifier.fillMaxSize().zIndex(if (current) 1f else 0f)
+            .layout { m, c ->
+                val p = m.measure(c)
+                layout(p.width, p.height) {
+                    if (shown) p.placeWithLayer(0, 0) {
+                        alpha = share.value
+                        translationX = (t.ordinal - pos.value).coerceIn(-1f, 1f) * mirror * TAB_SLIDE.toPx()
+                    }
+                }
+            }
+            .then(if (current) Modifier else Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
+                // تبی که دارد می‌رود دیگر لمس نمی‌شود
+                awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+            })
+            // هر سه تب بالای موج و دکمه‌ی خانه تمام می‌شوند؛ هیچ کارتی پشت آن‌ها نمی‌رود
+            .padding(bottom = BAR_BODY + D.S2 + NAV_RISE),
+    ) { CompositionLocalProvider(LocalShown provides shown, content = content) }
 }
 
 /** سربرگ: لوگوی گرد K و KANKI VPN در یک طرف، دو دکمه‌ی گرد هم‌اندازه (تمدید و خرید در ربات تلگرام، ربات راهنما) در طرف دیگر */
@@ -89,62 +133,36 @@ fun AppHeader(onRobot: () -> Unit, onStore: () -> Unit = {}) {
     }
 }
 
-/**
- * دکمه‌ی گرد شیشه‌ای سربرگ، همه یک اندازه: شیشه‌ی تیره با ته‌رنگ تم، لبه‌ی روشن و پیوسته‌ی رنگ تم (نه محو) و آیکون روشن‌تر از خود
- * رنگ تم، تا روی هر زمینه‌ای واضح باشد
- */
+/** دکمه‌ی گرد سربرگ: شیشه‌ی مات کم‌رنگ با لبه‌ی نازک و آیکون خطی بی‌رنگ، تا با دکمه‌ی اصلی اتصال رقابت نکند */
 @Composable
 private fun HeaderIcon(label: String, guide: String, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
-    val c = K.Gold
     Box(
         Modifier.size(HEADER_BTN).guideTarget(guide)
-            .drawBehind {
-                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .30f), Color.Transparent), center, size.minDimension * .68f), size.minDimension * .68f)
-            }
             .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(lerp(lerp(K.BgMid, Color.White, .10f), c, .20f), lerp(lerp(K.BgMid, Color.Black, .45f), c, .08f))))
-            .drawBehind {
-                drawOval(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = .20f), Color.Transparent), endY = size.height * .42f),
-                    Offset(size.width * .18f, size.height * .04f), Size(size.width * .64f, size.height * .40f),
-                )
-            }
-            .border(1.4.dp, Brush.verticalGradient(listOf(lerp(c, Color.White, .55f), c.copy(alpha = .85f), c.copy(alpha = .60f))), CircleShape)
+            .background(Color.White.copy(alpha = .06f))
+            .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
             .semantics { contentDescription = tr(label) }
             .pressable(scale = .9f, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Canvas(Modifier.size(24.dp)) { draw(lerp(c, Color.White, .22f)) } }
+    ) { Canvas(Modifier.size(20.dp)) { draw(K.Text.copy(alpha = .88f)) } }
 }
 
-private val HEADER_BTN = 42.dp
+private val HEADER_BTN = 38.dp
 
-/** کیف خرید (فروشگاه و تمدید): بدنه‌ی پر با گرادیان، دسته‌ی روشن؛ هم‌وزن سر ربات کنارش */
+/** کیف خرید (فروشگاه و تمدید)، خطی */
 private fun DrawScope.storeIcon(c: Color) {
-    iconPath("M8.2 10.4V7a3.8 3.8 0 0 1 7.6 0v3.4", lerp(c, Color.White, .45f), 2.1f)
-    iconPath(
-        "M4.4 8.6h15.2l-1.2 11a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z", c, 1.6f,
-        Brush.verticalGradient(listOf(lerp(c, Color.White, .30f), c, lerp(c, Color.Black, .35f)), startY = 8f, endY = 21.5f),
-    )
-    iconPath("M9 12.6a3 3 0 0 0 6 0", Color.Black.copy(alpha = .75f), 1.9f)
+    iconPath("M8.4 9.6V7a3.6 3.6 0 0 1 7.2 0v2.6", c, 1.8f)
+    iconPath("M4.8 8.4h14.4l-1.1 10.6a2 2 0 0 1-2 1.8H7.9a2 2 0 0 1-2-1.8z", c, 1.8f)
+    iconPath("M9.2 13a2.8 2.8 0 0 0 5.6 0", c, 1.8f)
 }
 
-/** سر ربات راهنما برای دکمه‌ی سربرگ: سر گرد به رنگ تم، صفحه‌ی صورت تیره، دو چشم روشن و آنتن */
+/** سر ربات راهنما، خطی: سر گرد، دو چشم، آنتن و گوش‌ها؛ فقط چشم‌ها به رنگ تم */
 private fun DrawScope.robotHeadIcon(c: Color) {
     val u = size.width / 24f
-    val eye = K.Accent
-    drawLine(c, Offset(12f * u, 5.6f * u), Offset(12f * u, 2.8f * u), 1.6f * u, StrokeCap.Round)
-    drawCircle(eye, 1.6f * u, Offset(12f * u, 2.4f * u))
-    drawRoundRect(c, Offset(1.6f * u, 10f * u), Size(2.6f * u, 5.4f * u), CornerRadius(1.2f * u))
-    drawRoundRect(c, Offset(19.8f * u, 10f * u), Size(2.6f * u, 5.4f * u), CornerRadius(1.2f * u))
-    drawRoundRect(Brush.verticalGradient(listOf(lerp(c, Color.White, .35f), c, lerp(c, Color.Black, .35f)), startY = 5.5f * u, endY = 21f * u),
-        Offset(3.6f * u, 5.6f * u), Size(16.8f * u, 15f * u), CornerRadius(5.2f * u))
-    drawRoundRect(Color.Black.copy(alpha = .82f), Offset(5.6f * u, 9f * u), Size(12.8f * u, 8.2f * u), CornerRadius(3.6f * u))
-    for (x in listOf(9.3f, 14.7f)) {
-        drawCircle(eye.copy(alpha = .30f), 2.4f * u, Offset(x * u, 13.1f * u))
-        drawCircle(eye, 1.5f * u, Offset(x * u, 13.1f * u))
-        drawCircle(Color.White.copy(alpha = .9f), .55f * u, Offset((x - .5f) * u, 12.6f * u))
-    }
-    drawRoundRect(Color.White.copy(alpha = .35f), Offset(6.5f * u, 6.6f * u), Size(11f * u, 1.3f * u), CornerRadius(.7f * u))
+    iconPath("M12 6.6V4M3.2 12.4v3.4M20.8 12.4v3.4", c, 1.8f)
+    iconPath("M9 6.8h6a3.4 3.4 0 0 1 3.4 3.4v6.6a3.4 3.4 0 0 1-3.4 3.4H9a3.4 3.4 0 0 1-3.4-3.4v-6.6A3.4 3.4 0 0 1 9 6.8z", c, 1.8f)
+    drawCircle(c, 1.4f * u, Offset(12f * u, 3f * u))
+    for (x in listOf(9.4f, 14.6f)) drawCircle(K.Accent, 1.55f * u, Offset(x * u, 13f * u))
 }
 
 // ================================================================== نوار پایین
@@ -155,8 +173,8 @@ private val BAR_WAVE = 20.dp
 private val BAR_FLOAT = 6.dp
 private val HOME_BTN = 54.dp
 
-/** موج و دکمه‌ی خانه تا این ارتفاع بالاتر از خود نوارند؛ تب‌های اسکرولی همین‌قدر آخرشان جای خالی می‌گذارند */
-val NAV_RISE = BAR_WAVE + BAR_FLOAT
+/** موج و دکمه‌ی خانه تا این ارتفاع بالاتر از خود نوارند؛ محتوای هر سه تب بالای آن تمام می‌شود */
+private val NAV_RISE = BAR_WAVE + BAR_FLOAT
 
 /** لبه‌ی بالای نوار: خط صاف با یک موج نرم رو به بالا درست وسط؛ گوشه‌ها گرد */
 private object WaveShape : Shape {
@@ -182,100 +200,126 @@ private object WaveShape : Shape {
 }
 
 /**
- * نوار سه تبی (۱.۵۵): شیشه‌ی مات تیره با لبه‌ی بالای باریک و روشن که وسطش یک موج نرم رو به بالا دارد؛ «خانه» یک دکمه‌ی گرد
- * شناور روی قله‌ی موج است و وقتی فعال است با رنگ تم می‌درخشد. دو تب کناری: آیکون و اسم؛ تب فعال به رنگ تم با یک خط نئونی
- * کوتاه زیرش. ترتیب با جهت زبان برمی‌گردد ([KTab]).
+ * نوار سه تبی: شیشه‌ی مات تیره با یک موج نرم رو به بالا در وسط و دکمه‌ی گرد «خانه» روی قله‌ی آن. نشانگر تب فعال (قرص شیشه‌ای کم‌رنگ و خط
+ * نئونی زیرش) با همان ساعت محتوا ([TabMotion]) می‌لغزد و در خانه جایش را به روشن شدن خود دکمه می‌دهد؛ تب دیگری که فعال است دکمه‌ی خانه
+ * تخت و بی‌نور است. ترتیب با جهت زبان برمی‌گردد ([KTab]).
  */
 @Composable
-fun BottomBar(current: KTab, onSelect: (KTab) -> Unit) {
+fun BottomBar(current: KTab, motion: TabMotion, onSelect: (KTab) -> Unit) {
     val ac = K.Gold
+    val home = motion.share[KTab.HOME.ordinal]
+    val haptic = LocalHapticFeedback.current
+    val tap: (KTab) -> Unit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(it) }
     Box(Modifier.fillMaxWidth().padding(start = D.S3, end = D.S3, bottom = D.S2).height(BAR_BODY + BAR_WAVE + BAR_FLOAT)) {
         Box(
             Modifier.fillMaxWidth().height(BAR_BODY + BAR_WAVE).align(Alignment.BottomCenter)
                 .drawBehind { liftShadow(WaveShape.createOutline(size, layoutDirection, this), 8.dp.toPx(), .55f) }
                 .clip(WaveShape)
                 .drawBehind {
-                    // شیشه‌ی مات: تیره و نیمه‌شفاف، بالا کمی روشن‌تر؛ نور رنگ تم زیر دکمه‌ی خانه و رگه‌ی خیلی کمش پایین
+                    // شیشه‌ی مات: تیره و نیمه‌شفاف، بالا کمی روشن‌تر؛ نور رنگ تم زیر دکمه‌ی خانه فقط وقتی خانه فعال است
                     drawRect(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .10f).copy(alpha = .93f), lerp(K.BgMid, Color.Black, .5f).copy(alpha = .95f))))
-                    drawRect(Brush.radialGradient(listOf(ac.copy(alpha = .16f), Color.Transparent), Offset(size.width / 2, BAR_WAVE.toPx()), 92.dp.toPx()))
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, ac.copy(alpha = .05f)), startY = size.height * .5f))
+                    drawRect(Brush.radialGradient(listOf(ac.copy(alpha = .16f), Color.Transparent), Offset(size.width / 2, BAR_WAVE.toPx()), 92.dp.toPx()), alpha = home.value.coerceIn(0f, 1f))
+                    indicator(motion.pos.value, 1f - home.value.coerceIn(0f, 1f), ac)
                 }
-                .border(1.dp, Brush.verticalGradient(listOf(lerp(ac, Color.White, .55f).copy(alpha = .60f), Color.White.copy(alpha = .14f), ac.copy(alpha = .24f))), WaveShape),
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .26f), Color.White.copy(alpha = .10f))), WaveShape),
         )
         Row(Modifier.fillMaxSize().selectableGroup()) {
             KTab.entries.forEach { t ->
-                if (t == KTab.HOME) HomeTabButton(current == t, Modifier.weight(1f)) { onSelect(t) }
-                else SideTab(t, current == t, Modifier.weight(1f)) { onSelect(t) }
+                if (t == KTab.HOME) HomeTabButton(current == t, home, Modifier.weight(1f)) { tap(t) }
+                else SideTab(t, current == t, motion.share[t.ordinal], Modifier.weight(1f)) { tap(t) }
             }
         }
     }
 }
 
-/** یک تب کناری: آیکون خطی، اسم و (وقتی فعال است) خط نئونی کوتاه */
+/** نشانگر تب فعال در جای [pos]: خط نئونی زیر هر سه تب؛ قرص شیشه‌ای با پیدایی [pill] (زیر دکمه‌ی گرد خانه محو است) */
+private fun DrawScope.indicator(pos: Float, pill: Float, ac: Color) {
+    val slot = size.width / KTab.entries.size
+    val x = slot * (pos + .5f).let { if (layoutDirection == LayoutDirection.Rtl) KTab.entries.size - it else it }
+    val top = BAR_WAVE.toPx() + 6.dp.toPx()
+    val w = slot - 14.dp.toPx()
+    val h = size.height - top - 6.dp.toPx()
+    val round = CornerRadius(18.dp.toPx())
+    if (pill > .01f) {
+        drawRoundRect(ac.copy(alpha = .12f * pill), Offset(x - w / 2, top), Size(w, h), round)
+        drawRoundRect(ac.copy(alpha = .28f * pill), Offset(x - w / 2, top), Size(w, h), round, style = Stroke(1.dp.toPx()))
+    }
+    val line = 24.dp.toPx()
+    drawRoundRect(
+        Brush.horizontalGradient(listOf(K.Gold2, ac, K.Gold2), startX = x - line / 2, endX = x + line / 2),
+        Offset(x - line / 2, size.height - 4.dp.toPx()), Size(line, 2.5.dp.toPx()), CornerRadius(1.25.dp.toPx()),
+    )
+}
+
+/** جهش کوچک آیکون با هر لمس: کمی کوچک، بعد با فنر سر جای خودش */
 @Composable
-private fun SideTab(t: KTab, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val ac = K.Gold
-    val ac2 = K.Gold2
-    val c by animateColorAsState(if (sel) lerp(ac, Color.White, .12f) else NavIdle, tween(260), label = "navC")
-    val lit by animateFloatAsState(if (sel) 1f else 0f, spring(dampingRatio = .6f, stiffness = 380f), label = "navL")
+private fun rememberBounce(): Pair<State<Float>, () -> Unit> {
+    val s = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    return s.asState() to { scope.launch { s.snapTo(.80f); s.animateTo(1f, spring(dampingRatio = .45f, stiffness = 520f)) } }
+}
+
+/** رنگ آیکون و اسم یک تب با سهم [lit] از فعال بودن */
+private fun tabColor(lit: Float): Color = lerp(NavIdle, lerp(K.Gold, Color.White, .22f), lit.coerceIn(0f, 1f))
+
+/** یک تب کناری: آیکون خطی و اسم؛ نشانگر فعال را خود نوار می‌کشد */
+@Composable
+private fun SideTab(t: KTab, sel: Boolean, lit: State<Float>, modifier: Modifier, onClick: () -> Unit) {
+    val (bounce, hop) = rememberBounce()
     Box(modifier.fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().height(BAR_BODY).padding(horizontal = D.S1).clip(androidx.compose.foundation.shape.RoundedCornerShape(D.RL))
-                .tab(sel, onClick).guideTarget(t.guide)
-                .drawBehind {
-                    if (lit < .01f) return@drawBehind
-                    val w = 26.dp.toPx() * lit
-                    drawRoundRect(
-                        Brush.horizontalGradient(listOf(ac, ac2), startX = (size.width - w) / 2, endX = (size.width + w) / 2),
-                        Offset((size.width - w) / 2, size.height - 5.dp.toPx()), Size(w, 2.5.dp.toPx()), CornerRadius(1.25.dp.toPx()),
-                    )
-                }.padding(bottom = 3.dp),
+            Modifier.fillMaxWidth().height(BAR_BODY).padding(horizontal = D.S1).clip(RoundedCornerShape(D.RL))
+                .tab(sel) { hop(); onClick() }.guideTarget(t.guide).padding(bottom = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Canvas(Modifier.size(22.dp)) {
-                if (lit > .01f) drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .30f * lit), Color.Transparent)), size.minDimension * 1.05f)
-                navIcon(t, c)
-            }
+            Canvas(Modifier.size(22.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }) { navIcon(t, tabColor(lit.value)) }
             Spacer(Modifier.height(3.dp))
-            NavLabel(t, sel, c)
+            NavLabel(t, sel, lit)
         }
     }
 }
 
-/** «خانه»: دکمه‌ی گرد شناور روی قله‌ی موج؛ فعال: پر از رنگ تم با هاله‌ی نئونی، غیرفعال: شیشه‌ی تیره با لبه‌ی رنگ تم */
+/** «خانه»: دکمه‌ی گرد روی قله‌ی موج. فعال: رویه‌ی پر تم با هاله‌ی نئونی؛ غیرفعال: شیشه‌ی تیره‌ی تخت، کمی کوچک‌تر و پایین‌تر، بی رنگ تم */
 @Composable
-private fun HomeTabButton(sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun HomeTabButton(sel: Boolean, lit: State<Float>, modifier: Modifier, onClick: () -> Unit) {
     val ac = K.Gold
-    val lit by animateFloatAsState(if (sel) 1f else 0f, tween(280), label = "homeL")
-    val c by animateColorAsState(if (sel) lerp(ac, Color.White, .12f) else NavIdle, tween(260), label = "homeC")
-    Column(modifier.fillMaxHeight().tab(sel, onClick).guideTarget(KTab.HOME.guide), horizontalAlignment = Alignment.CenterHorizontally) {
+    val (bounce, hop) = rememberBounce()
+    Column(modifier.fillMaxHeight().tab(sel) { hop(); onClick() }.guideTarget(KTab.HOME.guide), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(HOME_BTN)
+                .graphicsLayer {
+                    val s = .90f + .10f * lit.value
+                    scaleX = s; scaleY = s
+                    translationY = (1f - lit.value) * 4.dp.toPx()
+                }
                 .drawBehind {
                     val r = size.minDimension / 2
                     drawCircle(Color.Black.copy(alpha = .45f), r + 3.dp.toPx(), center + Offset(0f, 2.dp.toPx()))
-                    for ((m, a) in listOf(9f to .10f, 6f to .16f, 3f to .30f)) drawCircle(ac.copy(alpha = a * lit), r + m.dp.toPx())
+                    val l = lit.value.coerceIn(0f, 1f)
+                    for ((m, a) in listOf(9f to .08f, 6f to .13f, 3f to .24f)) drawCircle(ac.copy(alpha = a * l), r + m.dp.toPx())
                 }
                 .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .14f), lerp(K.BgMid, Color.Black, .45f))))
                 .drawBehind {
-                    drawCircle(Brush.linearGradient(listOf(K.GoldLight, ac, lerp(K.Gold2, K.GoldDeep, .35f))), alpha = lit)
-                    drawOval(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = .30f), Color.Transparent), endY = size.height * .46f),
-                        Offset(size.width * .16f, size.height * .04f), Size(size.width * .68f, size.height * .44f),
-                    )
-                }
-                .border(1.4.dp, Brush.verticalGradient(listOf(lerp(ac, Color.White, .7f), ac.copy(alpha = .75f), ac.copy(alpha = .55f))), CircleShape),
+                    val l = lit.value.coerceIn(0f, 1f)
+                    drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .12f), lerp(K.BgMid, Color.Black, .35f))))
+                    drawCircle(Brush.linearGradient(listOf(K.Fill, K.FillEnd)), alpha = l)
+                    val rim = lerp(Color.White.copy(alpha = .10f), lerp(ac, Color.White, .35f).copy(alpha = .85f), l)
+                    drawCircle(rim, size.minDimension / 2 - .6.dp.toPx(), style = Stroke(1.2.dp.toPx()))
+                },
             contentAlignment = Alignment.Center,
-        ) { Canvas(Modifier.size(25.dp)) { navIcon(KTab.HOME, lerp(lerp(ac, Color.White, .25f), K.OnGold, lit)) } }
+        ) {
+            Canvas(Modifier.size(25.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }) {
+                navIcon(KTab.HOME, lerp(NavIdle, K.OnFill, lit.value.coerceIn(0f, 1f)))
+            }
+        }
         Spacer(Modifier.height(4.dp))
-        NavLabel(KTab.HOME, sel, c)
+        NavLabel(KTab.HOME, sel, lit)
     }
 }
 
 @Composable
-private fun NavLabel(t: KTab, sel: Boolean, c: Color) =
-    T(t.title, size = 11.sp, color = if (sel) lerp(c, Color.White, .35f) else c, weight = if (sel) FontWeight.Black else FontWeight.SemiBold, maxLines = 1, fit = true)
+private fun NavLabel(t: KTab, sel: Boolean, lit: State<Float>) =
+    T(t.title, size = 11.sp, color = tabColor(lit.value), weight = if (sel) FontWeight.Black else FontWeight.SemiBold, maxLines = 1, fit = true)
 
 /** لمس یک تب، بی موج لمس مستطیلی (انتخاب خودش دیده می‌شود) */
 @Composable

@@ -7,19 +7,23 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -57,7 +61,8 @@ class SettingsActions(
 @Composable
 fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCloseTip: () -> Unit) {
     var dnsOpen by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = D.PagePad)) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().bottomFade(scroll).verticalScroll(scroll).padding(horizontal = D.PagePad)) {
         Spacer(Modifier.height(D.S1))
         Heading("تنظیمات")
         tip?.let { Spacer(Modifier.height(D.S3)); RobotBanner(it, onClose = onCloseTip) }
@@ -104,7 +109,7 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
                     T("راهنمای برنامه", size = D.TxtTitle, maxLines = 1)
                     T("ربات کانکی همه‌جای برنامه را نشانت می‌دهد", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
                 }
-                Chevron(K.Gold)
+                Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) { Chevron(K.Gold) }
             }
             HDivider()
             MenuRow("cart", "خرید و تمدید اشتراک", "از طریق ربات تلگرام", false, arrow = true, onClick = act.buy)
@@ -112,15 +117,42 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
             MenuRow("support", "پشتیبانی", "@KANKI_VPN_ADMIN", false, arrow = true, onClick = act.support)
             HDivider()
             MenuRow("share", "معرفی به دوستان", "ارسال لینک ربات کانکی", false, arrow = true, onClick = act.share)
-            HDivider()
-            MenuRow("logout", "خروج از حساب", "حذف اشتراک از این گوشی", false, danger = true, onClick = act.logout)
         }
 
-        Spacer(Modifier.height(D.S4))
+        Spacer(Modifier.height(D.S6))
+        LogoutCard(act.logout)
+
+        Spacer(Modifier.height(D.S6))
         T("Kanki VPN · v${ui.version}", size = 12.sp, color = K.Sub, font = Poppins, ltr = true, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(D.S4 + NAV_RISE))
+        Spacer(Modifier.height(32.dp))
     }
 }
+
+/** «خروج از حساب»: کارت جدا از بقیه‌ی ردیف‌ها، توخالی با لبه و نشان قرمز هشدار؛ در تم قرمز هم با دکمه‌های پر تم یکی نمی‌شود */
+@Composable
+private fun LogoutCard(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(D.RL)
+    Row(
+        Modifier.fillMaxWidth().height(D.RowH + D.S2).clip(shape).background(K.Red.copy(alpha = .12f)).border(1.dp, K.Red.copy(alpha = .45f), shape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = D.S3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(D.IconBox).background(K.Red, CircleShape), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(20.dp)) {
+                iconPath("M13.5 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h6.5", LOGOUT_INK, 2.2f)
+                iconPath("M10.5 12h9.2M16.4 8.4 20 12l-3.6 3.6", LOGOUT_INK, 2.2f)
+            }
+        }
+        Spacer(Modifier.width(D.S3))
+        Column(Modifier.weight(1f)) {
+            T("خروج از حساب", size = D.TxtTitle, color = lerp(K.Red, Color.White, .35f), weight = FontWeight.Black, maxLines = 1)
+            T("حذف اشتراک از این گوشی", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+        }
+    }
+}
+
+/** نشان تیره روی دایره‌ی قرمز هشدار، در هر چهار تم */
+private val LOGOUT_INK = Color(0xFF0A0D10)
 
 @Composable
 private fun Group(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -148,24 +180,20 @@ fun SwitchRow(icon: String, title: String, sub: String, checked: Boolean, onChan
 @Composable
 fun MenuRow(
     icon: String, title: String, sub: String, expanded: Boolean,
-    arrow: Boolean = false, danger: Boolean = false, tint: Color = K.Gold, onClick: () -> Unit,
+    arrow: Boolean = false, tint: Color = K.Gold, onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(D.RowH).clip(RoundedCornerShape(D.RS)).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingIcon(icon, if (danger) K.Red else tint)
+        SettingIcon(icon, tint)
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
-            T(title, size = D.TxtTitle, color = if (danger) K.Red else K.Text, maxLines = 1)
+            T(title, size = D.TxtTitle, maxLines = 1)
             T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
         }
         Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) {
-            when {
-                danger -> {}
-                arrow -> Chevron(K.Gold)
-                else -> T(if (expanded) "▲" else "▼", size = 12.sp, color = K.Gold)
-            }
+            if (arrow) Chevron(K.Gold) else T(if (expanded) "▲" else "▼", size = 12.sp, color = K.Gold)
         }
     }
 }
@@ -221,7 +249,7 @@ private fun DnsRow(title: String, sub: String, selected: Boolean, onClick: () ->
     }
 }
 
-/** انتخاب تم (۱.۵۵): چهار دایره‌ی رنگ در یک ردیف، هر کدام با نام تم زیرش */
+/** انتخاب تم: چهار پیش‌نمایش کوچک صفحه‌ی خانه در یک ردیف، هر کدام با رنگ‌های خود همان تم و نامش زیر آن */
 @Composable
 fun ThemePicker(onSet: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = D.S2)) {
@@ -230,43 +258,53 @@ fun ThemePicker(onSet: (String) -> Unit) {
             Spacer(Modifier.width(D.S3))
             T("تم برنامه", size = D.TxtTitle)
         }
-        Spacer(Modifier.height(D.S2))
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            Themes.forEach { p -> ThemeSwatch(p, ThemeState.targetId == p.id, Modifier.weight(1f)) { onSet(p.id) } }
+        Spacer(Modifier.height(D.S3))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
+            Themes.forEach { p -> ThemeCard(p, ThemeState.targetId == p.id, Modifier.weight(1f)) { onSet(p.id) } }
         }
     }
 }
 
 /**
- * یک تم: دایره‌ی گرادیان دو رنگ همان تم با حلقه‌ی نئونی باریک دورش (نه رنگ تم فعلی). انتخاب‌شده: حلقه‌ی پررنگ با هاله و تیک واضح
- * وسط. دایره و نام با هم یک گزینه‌ی رادیویی‌اند.
+ * یک تم به شکل یک گوشی کوچک: زمینه‌ی آن تم، حلقه‌ی دکمه‌ی اتصال، دو خط متن و دکمه‌ی پر با رنگ نوشته‌ی خودش. انتخاب‌شده: لبه‌ی نئونی همان
+ * تم و تیک گوشه. کارت و نام با هم یک گزینه‌ی رادیویی‌اند.
  */
 @Composable
-private fun ThemeSwatch(p: Palette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val on by animateFloatAsState(if (sel) 1f else 0f, tween(240), label = "swatch")
+private fun ThemeCard(p: Palette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val on by animateFloatAsState(if (sel) 1f else 0f, tween(240), label = "theme")
+    val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier.clip(RoundedCornerShape(D.RM)).selectable(selected = sel, role = Role.RadioButton, onClick = onClick).padding(vertical = D.S1),
+        modifier.clip(shape).selectable(selected = sel, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Canvas(Modifier.size(52.dp)) {
-            val ring = 20.dp.toPx()
-            if (on > 0f) drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .55f * on), Color.Transparent), radius = 26.dp.toPx()), 26.dp.toPx())
-            drawCircle(p.bgBottom, ring)
-            drawCircle(p.gold.copy(alpha = .16f + .14f * on), ring, style = Stroke(4.dp.toPx()))
-            drawCircle(p.gold.copy(alpha = .55f + .45f * on), ring, style = Stroke((1.2f + .8f * on).dp.toPx()))
-            val dot = 15.dp.toPx()
-            drawCircle(Brush.linearGradient(listOf(p.goldLight, p.gold, p.gold2), Offset(center.x - dot, center.y - dot), Offset(center.x + dot, center.y + dot)), dot)
+        Canvas(
+            Modifier.fillMaxWidth().height(88.dp).clip(shape)
+                .background(Brush.verticalGradient(listOf(p.bgTop, p.bgMid, p.bgBottom)))
+                .border((1f + .6f * on).dp, lerp(Color.White.copy(alpha = .14f), p.gold, on), shape),
+        ) {
+            val u = 1.dp.toPx()
+            val c = Offset(center.x, 32f * u)
+            val r = 14f * u
+            drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .22f + .22f * on), Color.Transparent), c, r * 2.3f), r * 2.3f, c)
+            drawCircle(lerp(p.bgMid, Color.Black, .35f), r, c)
+            drawCircle(p.gold.copy(alpha = .25f), r, c, style = Stroke(1.2f * u))
+            drawArc(Brush.sweepGradient(listOf(p.gold2, p.gold, p.gold2), c), -90f, 270f, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = Stroke(2.6f * u, cap = StrokeCap.Round))
+            drawCircle(p.gold, 3f * u, c)
+            val pad = 10f * u
+            val w = size.width - pad * 2
+            drawRoundRect(p.text.copy(alpha = .55f), Offset(center.x - w * .32f, 54f * u), Size(w * .64f, 3f * u), CornerRadius(1.5f * u))
+            val btn = Offset(pad, 64f * u)
+            drawRoundRect(Brush.horizontalGradient(listOf(p.fill, p.fillEnd), pad, pad + w), btn, Size(w, 14f * u), CornerRadius(7f * u))
+            drawRoundRect(p.onFill, Offset(center.x - w * .18f, btn.y + 5.5f * u), Size(w * .36f, 3f * u), CornerRadius(1.5f * u))
             if (on > 0f) {
-                val u = 1.dp.toPx()
-                val tick = Path().apply {
-                    moveTo(center.x - 6.2f * u, center.y + .4f * u)
-                    lineTo(center.x - 1.8f * u, center.y + 4.8f * u)
-                    lineTo(center.x + 6.6f * u, center.y - 4.6f * u)
-                }
-                drawPath(tick, p.onGold.copy(alpha = on), style = Stroke(2.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val k = Offset(size.width - 13f * u, 13f * u)
+                drawCircle(p.gold.copy(alpha = on), 7.5f * u, k)
+                val tick = Path().apply { moveTo(k.x - 3.2f * u, k.y + .2f * u); lineTo(k.x - .8f * u, k.y + 2.6f * u); lineTo(k.x + 3.4f * u, k.y - 2.4f * u) }
+                drawPath(tick, p.onGold.copy(alpha = on), style = Stroke(1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(6.dp))
         T(ThemeNames[p.id] ?: p.id, size = 10.5.sp, color = if (sel) K.Text else K.Sub, font = Poppins, weight = if (sel) FontWeight.Bold else FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
+        Spacer(Modifier.height(2.dp))
     }
 }

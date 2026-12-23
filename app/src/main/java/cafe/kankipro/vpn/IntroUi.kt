@@ -58,6 +58,7 @@ fun SplashVisual(v: Float) {
     val tag = SoftOut.transform(seg(2.45f, 3.05f))
     val exit = FastOutSlowInEasing.transform(seg(3.4f, 4f))
     val title = "KANKI VPN"
+    val silver = title.indexOf(' ')
 
     KankiBackground {
         Box(
@@ -135,7 +136,7 @@ fun SplashVisual(v: Float) {
                         title.forEachIndexed { i, ch ->
                             val k = SoftOut.transform(seg(1.7f + i * .07f, 2.15f + i * .07f))
                             Box(Modifier.graphicsLayer { alpha = k; translationY = (1f - k) * 14.dp.toPx() }) {
-                                T(ch.toString(), size = 33.sp, color = K.Gold, weight = FontWeight.Black, font = Orbitron, shadow = glow(K.Gold, 22f * k), ltr = true)
+                                T(ch.toString(), size = 33.sp, color = if (i < silver) Silver else K.Gold, weight = FontWeight.Black, font = Orbitron, shadow = if (i < silver) null else glow(K.Gold, 22f * k), ltr = true)
                             }
                         }
                     }

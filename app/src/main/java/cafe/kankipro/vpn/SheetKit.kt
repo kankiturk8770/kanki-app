@@ -1,0 +1,257 @@
+package cafe.kankipro.vpn
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+// بدنه‌ی مشترک همه‌ی پنل‌های پایین صفحه: گیمینگ، ضد فیلتر و فهرست سریع سرورها
+
+private val SHEET_GAP = 12.dp
+private val SHEET_R = 26.dp
+
+/** سهم پنل از بلندی صفحه: هیچ‌وقت کوتاه‌تر یا بلندتر از این نمی‌شود */
+const val SHEET_MIN = .56f
+const val SHEET_MAX = .76f
+
+/** کشیدن پنل به پایین: با رد شدن از این سهم بلندی‌اش یا با این سرعت (dp بر ثانیه) بسته می‌شود، وگرنه با فنر برمی‌گردد */
+private const val DISMISS_AT = .28f
+private val DISMISS_SPEED = 900.dp
+
+/** بلندی پنل برای محتوایی به بلندی [want] در صفحه‌ی [full] */
+fun sheetHeight(full: Dp, want: Dp): Dp = want.coerceIn(full * SHEET_MIN, full * SHEET_MAX)
+
+/** پنل باز یا در حال بسته شدن: تا پایان انیمیشن بسته شدن ساخته می‌ماند و بعد از آن هیچ چیزش محاسبه نمی‌شود */
+@Composable
+fun Lingering(visible: Boolean, content: @Composable (MutableTransitionState<Boolean>) -> Unit) {
+    val shown = remember { MutableTransitionState(false) }
+    shown.targetState = visible
+    if (shown.currentState || shown.targetState) content(shown)
+}
+
+/** جابه‌جایی پنل زیر انگشت (پیکسل، فقط رو به پایین) */
+@Stable
+private class SheetDrag(private val scope: CoroutineScope, private val fling: Float) {
+    var y by mutableFloatStateOf(0f)
+        private set
+    var height = 0f
+    private var back: Job? = null
+
+    /** چقدر از [d] واقعاً به کار رفت */
+    fun by(d: Float): Float {
+        back?.cancel()
+        val next = (y + d).coerceAtLeast(0f)
+        return (next - y).also { y = next }
+    }
+
+    fun release(speed: Float, dismiss: () -> Unit) {
+        if (y > 0f && (speed > fling || y > height * DISMISS_AT && speed > -fling)) dismiss() else home(speed)
+    }
+
+    fun home(speed: Float = 0f) {
+        back?.cancel()
+        if (y > 0f) back = scope.launch { animate(y, 0f, speed, spring(dampingRatio = .86f, stiffness = 420f)) { v, _ -> y = v.coerceAtLeast(0f) } }
+    }
+}
+
+/**
+ * پنل پایین صفحه: شیشه‌ی تیره‌ی شناور با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا.
+ * - بلندی‌اش از روی [want] (بلندترین فهرست پنل) یک بار معلوم می‌شود، پس با عوض کردن پروتکل یا فیلتر نمی‌پرد.
+ * - با کشیدن دستگیره یا فهرستی که سر جای اولش است، لمس بیرون یا ✕ بسته می‌شود.
+ * - با کیبورد بالا می‌آید و کوتاه می‌شود (محتوا خودش اسکرول دارد)؛ تا کیبورد باز است لمس بیرون فقط آن را می‌بندد و کشیدن خاموش است.
+ */
+@OptIn(ExperimentalAnimationApi::class)
+@Composable
+fun GlassSheet(
+    shown: MutableTransitionState<Boolean>, accent: Color, title: String, want: Dp, onClose: () -> Unit,
+    icon: @Composable () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val ime = WindowInsets.ime
+    val typing by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val drag = remember { SheetDrag(scope, with(density) { DISMISS_SPEED.toPx() }) }
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(shown.targetState) { if (shown.targetState) drag.home() }
+    // فهرست که به بالایش رسید، ادامه‌ی همان کشیدن خود پنل را پایین می‌برد
+    val nested = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (drag.y > 0f && available.y < 0f && source == NestedScrollSource.UserInput) Offset(0f, drag.by(available.y)) else Offset.Zero
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                if (available.y > 0f && source == NestedScrollSource.UserInput && !typing) Offset(0f, drag.by(available.y)) else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag.y <= 0f) return Velocity.Zero
+                drag.release(available.y) { close() }
+                return available
+            }
+        }
+    }
+    val move = rememberTransition(shown, label = "sheet")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val full = maxHeight
+        move.AnimatedVisibility({ it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(220))) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = 1f - .75f * (drag.y / drag.height.coerceAtLeast(1f)).coerceIn(0f, 1f) }
+                    .background(Color.Black.copy(alpha = .60f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (typing) focus.clearFocus() else onClose() },
+            )
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(start = SHEET_GAP, end = SHEET_GAP, top = SHEET_GAP, bottom = D.S2), contentAlignment = Alignment.BottomCenter) {
+            val room = maxHeight
+            val h by animateDpAsState(sheetHeight(full, want), tween(260, easing = FastOutSlowInEasing), label = "sheetH")
+            move.AnimatedVisibility(
+                { it },
+                enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
+                exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(220)),
+            ) {
+                val shape = RoundedCornerShape(SHEET_R)
+                Column(
+                    Modifier.fillMaxWidth().height(minOf(h, room))
+                        .onSizeChanged { drag.height = it.height.toFloat() }
+                        .graphicsLayer { translationY = drag.y }
+                        .drawBehind { liftShadow(shape.createOutline(size, layoutDirection, this), 14.dp.toPx(), .7f) }
+                        .clip(shape)
+                        .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
+                        .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .20f), Color.White.copy(alpha = .06f))), shape)
+                        // لمس جای خالی پنل به زیرش نمی‌رسد و کیبورد باز را می‌بندد (نه clickable: همه‌ی پنل را برای صفحه‌خوان یک تکه می‌کرد)
+                        .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
+                        .nestedScroll(nested)
+                        .padding(horizontal = D.S4),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().draggable(
+                            rememberDraggableState { drag.by(it) }, Orientation.Vertical, enabled = !typing,
+                            onDragStopped = { drag.release(it) { close() } },
+                        ),
+                    ) {
+                        Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)))
+                        }
+                        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(34.dp).softGlass(CircleShape, selected = true, tint = accent), contentAlignment = Alignment.Center) { icon() }
+                            Spacer(Modifier.width(D.S2))
+                            T(title, size = 16.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                actions()
+                                RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
+                            }
+                        }
+                        Spacer(Modifier.height(D.S2))
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth()) { content() }
+                }
+            }
+        }
+    }
+}
+
+/** دکمه‌های سربرگ پنل */
+val SHEET_BTN = 34.dp
+
+/** بلندی بخش ثابت پنل: دستگیره، سربرگ و فاصله‌ها */
+val SHEET_HEAD = 18.dp + 44.dp + D.S2
+
+/** پینگ گرفتن دوباره‌ی همه‌ی سرورها؛ تا تمام شود آیکونش می‌چرخد */
+@Composable
+fun RefreshPings(busy: Boolean, onClick: () -> Unit) {
+    val clock = if (busy) motionTime() else null
+    RoundIcon("پینگ دوباره", SHEET_BTN, onClick = { if (!busy) onClick() }) {
+        Canvas(Modifier.size(17.dp).graphicsLayer { rotationZ = clock?.let { it.value * 300f % 360f } ?: 0f }) { refreshGlyph(K.Text) }
+    }
+}
+
+// ------------------------------------------------------------------ آیکون‌های سربرگ پنل
+
+/** ✕ */
+fun DrawScope.crossIcon(c: Color) {
+    val w = size.width
+    drawLine(c, Offset(0f, 0f), Offset(w, w), w * .16f, StrokeCap.Round)
+    drawLine(c, Offset(w, 0f), Offset(0f, w), w * .16f, StrokeCap.Round)
+}
+
+/** چرخ‌دنده‌ی تنظیمات (بی متن) */
+fun DrawScope.gearIcon(c: Color) {
+    val w = size.minDimension
+    val ctr = center
+    val teeth = 8
+    for (i in 0 until teeth) {
+        rotate(i * 360f / teeth, ctr) {
+            drawRoundRect(c, Offset(ctr.x - w * .09f, ctr.y - w * .5f), Size(w * .18f, w * .26f), CornerRadius(w * .04f))
+        }
+    }
+    drawCircle(c, w * .33f, ctr)
+    drawCircle(Color.Black.copy(alpha = .55f), w * .14f, ctr)
+}
+
+/** فلش «بازگشت»: رو به جهت خواندن (در فارسی به راست) */
+fun DrawScope.backArrow(c: Color) {
+    val w = size.minDimension
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val tip = if (rtl) w * .85f else w * .15f
+    val tail = if (rtl) w * .15f else w * .85f
+    val k = w * .17f
+    drawLine(c, Offset(tail, w / 2), Offset(tip, w / 2), k, StrokeCap.Round)
+    drawLine(c, Offset(tip, w / 2), Offset((tip + tail) / 2, w * .18f), k, StrokeCap.Round)
+    drawLine(c, Offset(tip, w / 2), Offset((tip + tail) / 2, w * .82f), k, StrokeCap.Round)
+}

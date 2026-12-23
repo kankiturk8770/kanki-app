@@ -15,6 +15,7 @@ import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
@@ -40,7 +41,7 @@ class NetworkHardeningTest {
             assertNull(none)
             assertTrue("$ms ms", ms < 1_500)
             // more of them than there are threads: answered «no» at once, never a pile of threads
-            repeat(20) { Lookup.all("stuck.example", 20, stuck) }
+            repeat(Lookup.THREADS + 4) { Lookup.all("stuck.example", 20, stuck) }
             val (_, full) = timed { Lookup.all("stuck.example", 5_000, stuck) }
             assertTrue("$full ms", full < 1_500)
         } finally {
@@ -49,6 +50,144 @@ class NetworkHardeningTest {
         assertNull(Lookup.all("x.example", 500) { throw java.net.UnknownHostException(it) })
         assertNull("no time left", Lookup.all("x.example", 0))
         assertEquals("203.0.113.1", Lookup.best(listOf(ip("2001:db8::1"), ip("203.0.113.1"))).hostAddress)
+    }
+
+    /** a lookup deaf to interrupts, as getaddrinfo is, until [hang] opens */
+    private fun stuck(hang: CountDownLatch) = { _: String ->
+        while (hang.count > 0L) try { hang.await() } catch (e: InterruptedException) { Thread.interrupted() }
+        arrayOf(ip("203.0.113.1"))
+    }
+
+    /** four dead servers of an automatic connect leave eight lookups behind them: the fifth, healthy one must still get its answer */
+    @Test
+    fun dead_candidates_never_starve_the_next_healthy_one() {
+        val hang = CountDownLatch(1)
+        try {
+            repeat(4 * 2) { Lookup.all("stuck.example", 20, stuck(hang)) }
+            assertEquals(listOf(ip("203.0.113.5")), Lookup.all("healthy.example", 3_000) { arrayOf(ip("203.0.113.5")) })
+        } finally {
+            hang.countDown()
+        }
+    }
+
+    /** the server's address before the VPN is up: a DNS that never answers holds the connect for its deadlines only, and a cancel ends it */
+    @Test
+    fun the_server_address_has_a_deadline_and_can_be_cancelled() {
+        val hang = CountDownLatch(1)
+        val asks = AtomicInteger()
+        try {
+            val (none, ms) = timed { Lookup.server("stuck.example", 100, { false }) { h -> asks.incrementAndGet(); stuck(hang)(h) } }
+            assertNull(none)
+            assertEquals("three tries", 3, asks.get())
+            assertTrue("$ms ms", ms < 5_000)
+            asks.set(0)
+            assertNull(Lookup.server("stuck.example", 100, { asks.get() > 0 }) { h -> asks.incrementAndGet(); stuck(hang)(h) })
+            assertEquals("cancelled after the first try", 1, asks.get())
+        } finally {
+            hang.countDown()
+        }
+        asks.set(0)
+        val second = Lookup.server("late.example", 2_000, { false }) { h ->
+            if (asks.incrementAndGet() == 1) throw java.net.UnknownHostException(h)
+            arrayOf(ip("2001:db8::1"), ip("203.0.113.5"))
+        }
+        assertEquals("a network that has just come up answers on the second try", ip("203.0.113.5"), second)
+    }
+
+    /** the core's proxy: [answer] says which name gets its page. Returns the names asked and the HTTP requests of each connection */
+    private class FakeProxy(private val answer: (String) -> Boolean) : java.io.Closeable {
+        val names = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val requests = AtomicInteger()
+        private val srv = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
+        val socks = LocalSocks(SocksAuth("u", "p"), srv.localPort)
+
+        init {
+            thread(isDaemon = true) {
+                while (!srv.isClosed) {
+                    val s = try { srv.accept() } catch (e: java.io.IOException) { break }
+                    s.use { serve(it) }
+                }
+            }
+        }
+
+        private fun serve(s: java.net.Socket) = try {
+            val i = DataInputStream(s.getInputStream())
+            val o = s.getOutputStream()
+            fun str(n: Int) = String(ByteArray(n).also { i.readFully(it) })
+            i.readFully(ByteArray(3)); o.write(byteArrayOf(5, 2))
+            i.read(); str(i.read()); str(i.read()); o.write(byteArrayOf(1, 0))
+            val type = ByteArray(4).also { i.readFully(it) }[3].toInt()
+            val host = str(i.read()); i.readUnsignedShort()
+            names.add("$type $host")
+            if (!answer(host)) o.write(byteArrayOf(5, 4, 0, 1, 0, 0, 0, 0, 0, 0))
+            else {
+                o.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+                val lines = i.bufferedReader()
+                while (true) {
+                    var line = lines.readLine() ?: break
+                    requests.incrementAndGet()
+                    while (line.isNotEmpty()) line = lines.readLine() ?: break
+                    o.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); o.flush()
+                }
+            }
+        } catch (e: java.io.IOException) {
+            // the app closed its side: the end of this exchange
+            Thread.interrupted()
+        }
+
+        override fun close() = srv.close()
+    }
+
+    private fun <T> through(p: LocalSocks?, block: () -> T): T {
+        HyEngine.socks = p
+        try { return block() } finally { HyEngine.socks = null }
+    }
+
+    /** Xray and Hysteria2: the short checks ask the core's proxy by name, with one request, and need no lookup thread at all */
+    @Test
+    fun the_health_checks_use_the_proxy_and_no_lookup() {
+        val hang = CountDownLatch(1)
+        FakeProxy { true }.use { px ->
+            try {
+                repeat(Lookup.THREADS) { Lookup.all("stuck.example", 5, stuck(hang)) }
+                assertNull("every lookup thread is busy", Lookup.all("x.example", 1_000) { arrayOf(ip("203.0.113.5")) })
+                through(px.socks) {
+                    assertNotNull(RealPing.quick(0))
+                    assertNotNull(RealPing.quick(1))
+                    assertTrue(RealPing.alive())
+                }
+                assertEquals(listOf("3 www.gstatic.com", "3 cp.cloudflare.com", "3 www.gstatic.com"), px.names.toList())
+                assertEquals("one request is enough to know it is alive", 3, px.requests.get())
+            } finally {
+                hang.countDown()
+            }
+        }
+        FakeProxy { false }.use { dead ->
+            through(dead.socks) { assertNull(RealPing.quick(0)); assertFalse(RealPing.alive()) }
+            assertEquals("both pages were tried", 3, dead.names.size)
+        }
+    }
+
+    /** traffic flows but the ping stayed «--»: one of the two pages can be closed in the server's country, and a failed sample erased the number */
+    @Test
+    fun the_live_ping_finds_the_page_that_answers_and_keeps_its_number() = kotlinx.coroutines.runBlocking {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val s = AppState.from(app)
+        s.vstate = VState.ON
+        FakeProxy { it == "cp.cloudflare.com" }.use { px ->
+            HyEngine.socks = px.socks
+            s.samplePing()
+            assertNotNull("the second page answered", s.ping)
+            px.names.clear()
+            s.samplePing()
+            assertEquals("and is asked first from now on", listOf("3 cp.cloudflare.com"), px.names.toList())
+        }
+        // the proxy is gone: no answer, and the number on the screen stays
+        s.ping = 61
+        s.samplePing(); s.measurePing()
+        assertEquals(61L, s.ping)
+        HyEngine.socks = null
+        s.vstate = VState.OFF
     }
 
     /**

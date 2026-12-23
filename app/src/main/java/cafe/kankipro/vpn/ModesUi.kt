@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,10 +106,22 @@ fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boole
         // قاب نور آموزش: دایره‌ای دور خود دکمه و اسم زیرش (لبه‌اش از روی اسم رد نشود)
         Box(Modifier.offset(y = 9.dp).requiredSize(size + 32.dp).guideTarget(guide))
         Box(Modifier.alpha(if (off) .4f else 1f)) { ModeOrb(m, selected, enabled, size, { tap(it) }, { long(it) }) }
-        Box(Modifier.align(Alignment.BottomCenter)) {
-            T(m.title, size = 11.5.sp, color = if (selected) K.Gold else K.Sub, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1)
+        // حالت فعال: اسمش یک قرص کوچک با نشان فهرست است، یعنی «دوباره بزن: سرورهایش باز می‌شود»
+        Row(
+            Modifier.align(Alignment.BottomCenter).height(22.dp)
+                .then(if (selected) Modifier.softGlass(CircleShape, selected = true).pressable(enabled = enabled, onClick = { tap(m) }).padding(horizontal = D.S2) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(m.title, size = 11.5.sp, color = if (selected) lerp(K.Gold, Color.White, .35f) else K.Sub, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
+            if (selected) { Spacer(Modifier.width(4.dp)); Canvas(Modifier.size(11.dp)) { listGlyph(lerp(K.Gold, Color.White, .35f)) } }
         }
     }
+}
+
+/** فهرست سرورها: سه خط و فلش رو به پایین */
+private fun DrawScope.listGlyph(c: Color) {
+    iconPath("M3 5.5h18M3 11.5h9M3 17.5h9", c, 2.6f)
+    iconPath("M14.6 13.6 18 17l3.4-3.4", c, 2.6f)
 }
 
 /** پهنای خانه‌ی هر حالت و جای اسم زیر دایره (همان اندازه بالای دایره هم، تا مرکز دایره وسط بماند) */
@@ -139,11 +152,12 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
     ) {
         if (selA > .01f) Canvas(Modifier.fillMaxSize()) {
             // ۴dp فاصله از لبه‌ی دکمه تا لبه‌ی دنباله
-            val tw = 3.4.dp.toPx()
+            val tw = 2.2.dp.toPx()
             val r = d.toPx() / 2 + 4.dp.toPx() + tw / 2
             val tl = Offset(center.x - r, center.y - r)
             val sz = Size(r * 2, r * 2)
-            val rot = clock.value * 70f % 360f
+            drawCircle(ac.copy(alpha = .22f * selA), r, center, style = Stroke(1.dp.toPx()))
+            val rot = clock.value * 42f % 360f
             for (k in 0 until 2) {
                 val headDeg = rot + k * 180f
                 // دنباله: چند تکه‌ی باریک که رو به سر پررنگ می‌شوند (بدون محو پهن)
@@ -154,9 +168,9 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
                 }
                 val rad = Math.toRadians(headDeg.toDouble())
                 val hp = Offset(center.x + r * kotlin.math.cos(rad).toFloat(), center.y + r * kotlin.math.sin(rad).toFloat())
-                drawCircle(Color.Black.copy(alpha = .55f * selA), 5.8.dp.toPx(), hp)
-                drawCircle(lerp(ac, Color.White, .15f).copy(alpha = selA), 5.dp.toPx(), hp)
-                drawCircle(Color.White.copy(alpha = selA), 2.5.dp.toPx(), hp)
+                drawCircle(Color.Black.copy(alpha = .55f * selA), 4.dp.toPx(), hp)
+                drawCircle(lerp(ac, Color.White, .15f).copy(alpha = selA), 3.2.dp.toPx(), hp)
+                drawCircle(Color.White.copy(alpha = selA), 1.5.dp.toPx(), hp)
             }
         }
         Box(Modifier.size(d).raisedCircle(ac, 0f), contentAlignment = Alignment.Center) {

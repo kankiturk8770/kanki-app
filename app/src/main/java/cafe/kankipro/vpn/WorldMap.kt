@@ -138,22 +138,25 @@ private const val POLE_OFF = 11f
  * نقشه‌ی جهان (فقط نمایش، لمس نمی‌شود). تمام کشورهای جهان از داده‌ی Natural Earth؛ کشور شما به رنگ userCountry تم و کشور سرور
  * به رنگ لهجه. هر سرور یک سنجاق «پرچم روی میله» است: نقطه‌ی زمینی درخشان درست روی مختصات کشور، میله‌ی باریک فلزی/زمردی رو به
  * بالا و پرچم گرد کوچک با لبه‌ی نازک سرِ میله؛ فقط سرور فعال برچسب شیشه‌ای دارد. «شما» یک نقطه‌ی راداری روی زمین است (اگر هم‌کشور
- * سرور باشد کمی کنار می‌رود). قطع: نمای کلی دور شما و سرورها؛ وصل: زوم متعادل روی جعبه‌ی شما و سرور، با کمان نورانی برجسته از
- * پای شما تا پای میله‌ی سرور و سایه‌ی تیره‌ی زیرش.
+ * سرور باشد کمی کنار می‌رود). قطع: نمای کلی دور شما و سرورها، بی هیچ خطی؛ در حال اتصال: خط‌چین محو ([route])؛ وصل: زوم متعادل روی
+ * جعبه‌ی شما و سرور، با کمان نورانی از پای شما تا پای میله‌ی سرور و نورهایی که رویش به سرور می‌روند.
  */
 @Composable
 fun WorldMap(
-    countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso: String?, connected: Boolean, modifier: Modifier = Modifier,
-    /** رنگ سرور انتخابی و خط پیش‌نمایش پیش از اتصال */
+    countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso: String?, route: RouteMode, modifier: Modifier = Modifier,
+    /** رنگ سرور انتخابی و خط‌چین «در حال اتصال» */
     accent: Color = K.Gold,
     /** نوار بالای نقشه که زیر یک هشدار است: پرچم‌ها، برچسب و «شما» همه زیر آن قاب می‌شوند */
     topInset: Dp = 0.dp,
 ) {
+    val connected = route == RouteMode.LIVE
     val font = if (LangState.en) Poppins else Vazir
     val tm = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 24)
     val sel = pins.firstOrNull { it.selected }
     val zoom by animateFloatAsState(if (connected) 1f else 0f, tween(1100, easing = FastOutSlowInEasing), label = "z")
     val draw by animateFloatAsState(if (connected) 1f else 0f, tween(if (connected) 1100 else 150, delayMillis = if (connected) 500 else 0), label = "d")
+    // خط‌چین محو فقط وقتی واقعاً در حال وصل شدن است؛ قطع هیچ خطی نیست که اتصال به نظر بیاید
+    val pend by animateFloatAsState(if (route == RouteMode.PENDING) 1f else 0f, tween(350), label = "pend")
     val clock by motionTime()
     val landA by animateFloatAsState(if (countries != null) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "land")
     val cache = remember { MapCache() }
@@ -263,21 +266,18 @@ fun WorldMap(
             if (inner != null && (inner - sp).getDistance() >= nearPx) inner else Offset(sp.x, sp.y + nearPx)
         }
 
-        // کمان پیش‌نمایش (قطع): خط‌چین کم‌رنگ از پای شما تا پای میله‌ی سرور
-        if (youPt != null && serverPt != null && draw < 1f) {
-            val path = arcPath(youPt, serverPt, .30f, h)
-            val sw = 1.4.dp.toPx()
-            drawPath(path, accent.copy(alpha = .55f * (1f - draw)),
-                style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 3f, sw * 3f), flow * sw * 6f)))
+        if (youPt != null && serverPt != null && pend > .01f) {
+            val sw = 1.3.dp.toPx()
+            drawPath(arcPath(youPt, serverPt, ARC_LIFT, h), accent.copy(alpha = .38f * pend),
+                style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 2.4f, sw * 3.6f), -flow * sw * 6f)))
         }
-        // کمان اتصال: سایه‌ی تیره روی زمین، بعد کمان برجسته‌ی نورانی، بسته‌ها و سرِ نورانی
+        // کمان اتصال: سایه‌ی تیره روی زمین، بعد کمان نورانی و دو تکه نور با دنباله که از شما به سرور می‌روند
         if (youPt != null && serverPt != null && draw > 0f) {
             val a = youPt; val b = serverPt
             val sw = 1.5.dp.toPx()
             val shadow = arcPath(a, b, .10f, h)
             drawPath(shadow, Color.Black.copy(alpha = .55f * draw), style = Stroke(sw * 2.6f, cap = StrokeCap.Round))
-            val lift = .32f
-            val mid = arcControl(a, b, lift, h)
+            val mid = arcControl(a, b, ARC_LIFT, h)
             fun bez(q: Float) = Offset(
                 (1 - q) * (1 - q) * a.x + 2 * (1 - q) * q * mid.x + q * q * b.x,
                 (1 - q) * (1 - q) * a.y + 2 * (1 - q) * q * mid.y + q * q * b.y,
@@ -289,13 +289,20 @@ fun WorldMap(
             }
             val c = K.Gold
             fun beam(al: Float) = Brush.linearGradient(listOf(K.Gold2.copy(alpha = al * .25f), lerp(K.Gold2, c, .5f).copy(alpha = al * .7f), c.copy(alpha = al)), start = a, end = b)
-            for ((m, al) in listOf(4.5f to .08f, 2.6f to .2f, 1.3f to .95f)) drawPath(path, beam(al), style = Stroke(sw * m, cap = StrokeCap.Round))
-            drawPath(path, Color.White.copy(alpha = .5f), style = Stroke(sw * .35f, cap = StrokeCap.Round))
-            if (draw >= 1f) {
-                drawPath(path, Color.White.copy(alpha = .85f), style = Stroke(sw * .8f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 1.4f, sw * 5f), -flow * sw * 13f)))
-                val q = (clock / 1.8f) % 1f
-                drawCircle(c.copy(alpha = .35f), sw * 3.2f, bez(q))
-                drawCircle(Color.White, sw * 1.1f, bez(q))
+            for ((m, al) in listOf(4.5f to .07f, 2.4f to .15f, 1f to .60f)) drawPath(path, beam(al), style = Stroke(sw * m, cap = StrokeCap.Round))
+            if (draw >= 1f) for (k in 0 until 2) {
+                // سر نور روی کمان جلو می‌رود و دنباله‌اش پشت آن محو می‌شود؛ نزدیک دو سر کمان هم نرم پیدا و ناپیدا می‌شود
+                val q = (clock / 2.6f + k * .5f) % 1f
+                val fade = (minOf(q, 1f - q) / .12f).coerceIn(0f, 1f)
+                val n = 14
+                for (i in 0 until n) {
+                    val f0 = q - PULSE_TAIL * (1f - i / n.toFloat())
+                    if (f0 < 0f) continue
+                    val al = (i + 1f) / n
+                    drawLine(lerp(c, Color.White, .55f * al).copy(alpha = .9f * al * fade), bez(f0), bez(f0 + PULSE_TAIL / n), sw * (.8f + 1.1f * al), StrokeCap.Round)
+                }
+                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .55f * fade), Color.Transparent), bez(q), sw * 6f), sw * 6f, bez(q))
+                drawCircle(Color.White.copy(alpha = fade), sw * 1.15f, bez(q))
             }
         }
 
@@ -375,7 +382,11 @@ private fun DrawScope.flagPin(
     if (active) {
         val halo = 10.dp.toPx()
         drawOval(Brush.radialGradient(listOf(c.copy(alpha = .45f * alpha), Color.Transparent), ground, halo), Offset(ground.x - halo, ground.y - halo * .45f), Size(halo * 2, halo * .9f))
-        if (waves) drawCircle(c.copy(alpha = (1 - pulse) * .6f * alpha), 3.dp.toPx() + pulse * 9.dp.toPx(), ground, style = Stroke(1.dp.toPx()))
+        // وصل: موج‌های راداری آرام دور پای سنجاق سرور
+        if (waves) for (k in 0 until 2) {
+            val p = (pulse + k * .5f) % 1f
+            drawCircle(c.copy(alpha = (1 - p) * (1 - p) * .55f * alpha), 3.dp.toPx() + p * 20.dp.toPx(), ground, style = Stroke((1.4f - .8f * p).dp.toPx()))
+        }
     }
     val top = Offset(ground.x, ground.y - pole)
     drawLine(Brush.verticalGradient(listOf(lerp(Color.White, c, .35f).copy(alpha = alpha), c.copy(alpha = .9f * alpha)), startY = top.y, endY = ground.y),
@@ -394,9 +405,13 @@ private fun DrawScope.flagPin(
     if (active) drawCircle(c.copy(alpha = alpha), r + 1.6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
 }
 
-/** ماسک محو شدن لبه‌های خشکی‌ها (فقط زمین؛ سنجاق‌ها همیشه داخل ناحیه‌ی امن و کامل‌اند) */
-private val edgeMaskV = Brush.verticalGradient(0f to Color.Transparent, .14f to Color.Black, .80f to Color.Black, 1f to Color.Transparent)
-private val edgeMaskH = Brush.horizontalGradient(0f to Color.Transparent, .10f to Color.Black, .90f to Color.Black, 1f to Color.Transparent)
+/** بلندی کمان نسبت به فاصله‌ی دو سر، و بلندی دنباله‌ی نورِ در حال حرکت (سهم از کمان) */
+private const val ARC_LIFT = .32f
+private const val PULSE_TAIL = .20f
+
+/** ماسک محو شدن نرم لبه‌های خشکی‌ها در زمینه‌ی صفحه (فقط زمین؛ سنجاق‌ها همیشه داخل ناحیه‌ی امن و کامل‌اند) */
+private val edgeMaskV = Brush.verticalGradient(0f to Color.Transparent, .10f to Color.Black.copy(alpha = .35f), .24f to Color.Black, .70f to Color.Black, .88f to Color.Black.copy(alpha = .35f), 1f to Color.Transparent)
+private val edgeMaskH = Brush.horizontalGradient(0f to Color.Transparent, .08f to Color.Black.copy(alpha = .35f), .20f to Color.Black, .80f to Color.Black, .92f to Color.Black.copy(alpha = .35f), 1f to Color.Transparent)
 
 /** عکس لایه‌ی ثابت نقشه و چیزهایی که با آن کشیده شده (فقط وقتی این‌ها عوض شوند دوباره کشیده می‌شود) */
 private class MapCache {

@@ -58,10 +58,35 @@ object RealPing {
         "HEAD ${u.path.ifEmpty { "/" }} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: ${if (keep) "keep-alive" else "close"}\r\n\r\n".toByteArray()
 
     /** برای نظارت بر سلامت تونل: اگر یکی از دو آدرس جواب داد، تونل زنده است */
-    fun alive(): Boolean = once(URL_204) != null || once(URL_CF) != null
+    fun alive(): Boolean = answer(URL_204) != null || answer(URL_CF) != null
 
     /** یک درخواست کوتاه برای بررسی اتصال تازه: دو آدرس به نوبت، هر کدام با مهلت کوتاه */
-    fun quick(attempt: Int, timeoutMs: Int = QUICK_MS): Long? = once(if (attempt % 2 == 0) URL_204 else URL_CF, timeoutMs)
+    fun quick(attempt: Int, timeoutMs: Int = QUICK_MS): Long? = answer(if (attempt % 2 == 0) URL_204 else URL_CF, timeoutMs)
+
+    /**
+     * یک جواب از سرور کافی است. Xray و Hysteria2: از پراکسی محلی هسته، پس نام را سرور پیدا می‌کند و هیچ رشته‌ی [Lookup] گرفته
+     * نمی‌شود؛ WireGuard و AmneziaWG پراکسی ندارند: از خود تونل.
+     */
+    private fun answer(url: String, timeoutMs: Int = 5000): Long? {
+        val via = HyEngine.socks ?: return once(url, timeoutMs)
+        return proxied(url, timeoutMs, via, single = true)
+    }
+
+    /** آدرسی که بار پیش به پینگ زنده جواب داد */
+    @Volatile private var answering = URL_204
+
+    /**
+     * پینگ زنده‌ی اتصال فعلی، با روش درست همان تونل: پراکسی محلی هسته هست (Xray، Hysteria2) یا نیست (WireGuard، AmneziaWG). اگر یکی
+     * از دو آدرس از کشور سرور بسته باشد دیگری پرسیده می‌شود، و همان برای دفعه‌ی بعد می‌ماند.
+     */
+    fun live(): Long? {
+        val first = answering
+        for (url in listOf(first, if (first == URL_204) URL_CF else URL_204)) {
+            val ms = if (HyEngine.socks != null) proxied(url) else l3(url)
+            if (ms != null) { answering = url; return ms }
+        }
+        return null
+    }
 
     /** مهلت یک بررسی کوتاه (نام داخل تونل هم جزو همین است) */
     const val QUICK_MS = 4000
@@ -108,8 +133,9 @@ object RealPing {
      * مقصد؛ همان «۴۰۰ms» غلط). پس روی یک اتصال زنده دو درخواست پشت‌سرهم: دومی فقط یک رفت‌وبرگشت است.
      * اتصال مستقیم از پراکسی محلی هسته ([via]) باز می‌شود و نام مقصد همان‌طور به آن داده می‌شود (SOCKS5، نوع ۳): سرور خودش آن را
      * پیدا می‌کند و گوشی هیچ DNSی نمی‌پرسد که مهلت نداشته باشد. null: پراکسی‌ای در کار نیست یا جوابی نیامد.
+     * [single]: فقط زنده بودن مهم است، نه عدد پینگ؛ همان جواب اول بس است.
      */
-    fun proxied(url: String = URL_204, timeoutMs: Int = 5000, via: LocalSocks? = HyEngine.socks): Long? = runCatching {
+    fun proxied(url: String = URL_204, timeoutMs: Int = 5000, via: LocalSocks? = HyEngine.socks, single: Boolean = false): Long? = runCatching {
         if (via == null) return@runCatching null
         val u = URL(url)
         // one deadline for the whole exchange: a server that trickles one byte at a time never holds it past timeoutMs
@@ -119,12 +145,15 @@ object RealPing {
             s.connect(InetSocketAddress(via.auth.host, via.port), end.left())
             socksConnect(s, via.auth, u.host, port(u), end)
             val out = s.getOutputStream()
-            val req = head(u, keep = true)
+            val req = head(u, keep = !single)
+            var t0 = System.nanoTime()
             out.write(req); out.flush()
             if (!answered(s, end)) return@runCatching null
-            val t0 = System.nanoTime()
-            out.write(req); out.flush()
-            if (!answered(s, end)) return@runCatching null
+            if (!single) {
+                t0 = System.nanoTime()
+                out.write(req); out.flush()
+                if (!answered(s, end)) return@runCatching null
+            }
             ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1)
         }
     }.getOrNull()
