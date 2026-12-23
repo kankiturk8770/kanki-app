@@ -100,6 +100,8 @@ internal fun mtuError(v: String, panel: Int?): String? {
     if (v.isBlank()) return null
     val n = v.toIntOrNull()
     return when {
+        // چیزی کمتر از مقدار پنل ممکن نیست: دو پیام بعدی هیچ عددی را قبول نمی‌کردند
+        panel != null && panel <= MTU_RANGE.first -> trf("مقدار پنل (%d) کمترین اندازه است؛ این خانه را خالی بگذارید.", panel)
         n == null || n !in MTU_RANGE -> trf("عددی بین %d تا %d بنویسید، یا خالی بگذارید.", MTU_RANGE.first, MTU_RANGE.last)
         panel != null && n >= panel -> trf("باید کمتر از مقدار پنل (%d) باشد.", panel)
         else -> null

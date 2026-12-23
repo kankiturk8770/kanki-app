@@ -221,8 +221,9 @@ class KankiHyService : VpnService() {
         alive(my)
     }
 
+    /** هسته‌ای که مرده جوابی ندارد: بی صبر برای مهلت سنجش‌ها همان لحظه از نو اجرا می‌شود */
     private fun alive(my: Int): Boolean =
-        !cancelled(my) && HyEngine.state == HyEngine.UP && (RealPing.quick(0) != null || RealPing.quick(1) != null)
+        !cancelled(my) && HyEngine.state == HyEngine.UP && proc?.isAlive == true && (RealPing.quick(0) != null || RealPing.quick(1) != null)
 
     /**
      * هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند. آدرس سرور اول روی شبکه‌ی فعلی گوشی از نو پرسیده می‌شود:
@@ -462,7 +463,7 @@ class KankiHyService : VpnService() {
         val bin = File(applicationInfo.nativeLibraryDir, "libawg.so")
         if (!bin.exists()) error("wireguard: the core is missing in this build")
         val cfg = WgConf.parse(text)
-        val mtu = (cfg.mtu ?: 1280).coerceIn(1280, 1500)
+        val mtu = (cfg.mtu ?: MTU_RANGE.first).coerceIn(MTU_RANGE)
         val sock = File(filesDir, "awg.sock")
         HyEngine.coreRx = 0
         HyEngine.coreTx = 0

@@ -234,6 +234,7 @@ private val EN = mapOf(
     "پیش‌فرض پنل" to "Panel default",
     "عددی بین %d تا %d بنویسید، یا خالی بگذارید." to "Enter a number from %d to %d, or leave it empty.",
     "باید کمتر از مقدار پنل (%d) باشد." to "It must be lower than the panel's value (%d).",
+    "مقدار پنل (%d) کمترین اندازه است؛ این خانه را خالی بگذارید." to "The panel's value (%d) is already the lowest; leave this empty.",
     "ذخیره تغییرات" to "Save Changes",
     "ذخیره شد؛ از اتصال بعدی اعمال می‌شود." to "Saved; applies from the next connection.",
     "پروتکل‌های VLESS · Trojan · Shadowsocks برای سخت‌ترین محدودیت‌ها" to "VLESS · Trojan · Shadowsocks protocols for the toughest restrictions",

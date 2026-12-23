@@ -24,13 +24,19 @@ internal suspend fun AppState.gameScores(list: List<Pair<String, String>>): Map<
     val live = activeKey
     val liveOn = vstate != VState.OFF
     val quality = HashMap<String, Modes.GameQ>()
-    val res = withContext(Dispatchers.IO) { measureGames(list, configs, live, liveOn, quality) }
+    val res = withContext(Dispatchers.IO) { measureGames(list, configs, live, liveOn, newAttempt(), quality) }
     gameQ.putAll(quality)
     return res
 }
 
+/** true از وقتی که پس از همین لحظه وصل یا قطع تازه‌ای شروع شود: سنجش نیمه‌کاره کنار می‌رود و نتیجه‌ای ثبت نمی‌کند */
+private fun AppState.newAttempt(): () -> Boolean {
+    val now = attempt
+    return { attempt != now }
+}
+
 private suspend fun AppState.measureGames(
-    list: List<Pair<String, String>>, configs: List<ConfigLink>, live: String?, liveOn: Boolean,
+    list: List<Pair<String, String>>, configs: List<ConfigLink>, live: String?, liveOn: Boolean, stop: () -> Boolean,
     quality: MutableMap<String, Modes.GameQ>,
 ): Map<Pair<String, String>, Double?> {
     val net = Probe.underlying(ctx)
@@ -46,7 +52,7 @@ private suspend fun AppState.measureGames(
                     // کانفیگی که همین الان وصل است دوباره دست نمی‌دهد (سرور اتصال زنده را به سوکت آزمایش می‌برد)
                     val mine = live != null && liveOn && peerOf(c.first, c.second) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
                     // ۲۰ بسته: یک بسته‌ی گم‌شده ۵٪ است، نه ۱۳٪ (با ۸ بسته یک بسته‌ی شانسی «ضعیف» نشان می‌داد)
-                    val series = if (!mine && !busy && c.second in KEYED) Probe.wgSeries(net, fetchConfig(l), 20, 60) else null
+                    val series = if (!mine && !busy && !stop() && c.second in KEYED) Probe.wgSeries(net, fetchConfig(l), 20, 60, stop) else null
                     val q = series?.let { Modes.gameQ(it) }
                     if (series != null) gameSeries["${c.first}/${c.second}"] = series
                     if (q != null) synchronized(quality) { quality["${c.first}/${c.second}"] = q }
@@ -74,7 +80,10 @@ fun AppState.measureFamily(f: String) {
         kotlinx.coroutines.delay(600)
         while (pingingAll) kotlinx.coroutines.delay(200)
         val list = gameConfigs(f)
+        val cut = newAttempt()
         if (list.isNotEmpty()) gameScores(list)
+        // سنجشی که وصل یا قطع نیمه‌کاره‌اش گذاشت، بار بعد که پنل باز شد از نو
+        if (cut()) familyMeasured.remove(f)
     }
 }
 
@@ -154,6 +163,7 @@ suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Lo
     val mine = live != null && vstate != VState.OFF && peerOf(nodeId, p) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
     if (mine && vstate == VState.CONNECTING || busy && p in KEYED) return pings[k]?.takeIf { it > 0 }
     var skipped = false
+    val cut = newAttempt()
     val r = if (mine) {
         ping ?: withContext(Dispatchers.IO) { livePingBest() }
     } else withContext(Dispatchers.IO) {
@@ -167,7 +177,7 @@ suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Lo
                 infos[k]?.let { it.transport != "TCP" || it.port <= 0 } != false))
             if (viaTunnelOnly) { skipped = true; return@runCatching pings[k]?.takeIf { it > 0 } }
             when (p) {
-                in KEYED -> Probe.wg(net, text)
+                in KEYED -> Probe.wg(net, text, cut)
                 "hysteria2" -> Probe.hysteria(net, text)
                 else -> infos[k]?.takeIf { it.host != "—" }?.let { i ->
                     // Xray روی TCP: اتصال به پورت خودش؛ mKCP (UDP) پاسخی بدون کلید ندارد: پینگ ساده‌ی آدرس
@@ -176,7 +186,8 @@ suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Lo
             }
         }.onFailure { android.util.Log.w("KankiPing", "$p: ${it.javaClass.simpleName}") }.getOrNull()
     }
-    // پینگی که این بار گرفته نشد (فقط از داخل تونل ممکن بود) «خراب» علامت نمی‌خورد
+    // پینگی که این بار گرفته نشد (فقط از داخل تونل ممکن بود، یا اتصال وسطش وصل یا قطع شد) «خراب» علامت نمی‌خورد
+    if (cut() || mine && vstate != VState.ON) skipped = true
     if (store && !(skipped && r == null)) keepPing(k, r ?: -1L)
     return r
 }

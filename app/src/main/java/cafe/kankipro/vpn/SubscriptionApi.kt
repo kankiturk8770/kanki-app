@@ -451,16 +451,19 @@ data class ConfigInfo(
     }
 }
 
-/** اندازه‌ی بسته‌ی دلخواه: از کمترین اندازه‌ی IPv4 تا اندازه‌ی یک بسته‌ی اینترنت معمولی */
-val MTU_RANGE = 576..1500
+/**
+ * اندازه‌ی بسته‌ی WireGuard و AmneziaWG، در تنظیمات و در خود موتور یکی: از ۱۲۸۰ (کمترین اندازه‌ای که IPv6 می‌پذیرد؛ کارت VPN کوچک‌تر
+ * از آن نمی‌تواند IPv6 را هم بگیرد تا بیرون نرود) تا یک بسته‌ی اینترنت معمولی
+ */
+val MTU_RANGE = 1280..1500
 
 /**
  * اعمال MTU دلخواه روی کانفیگ وایرگارد/امنزیا. فقط کمتر از MTU خود کانفیگ (که پنل ۳.۳۲ به بعد از روی هسته و تانل‌های سر راه
  * حساب می‌کند تا بسته روی اینترنت موبایل تکه نشود)؛ عدد بزرگ‌تر نادیده گرفته می‌شود (قبلاً MTU دلخواه ۱۳۸۰ جای ۱۳۲۰ پنل
- * می‌نشست و بسته‌ی ۱۴۴۰ بایتی تکه می‌شد).
+ * می‌نشست و بسته‌ی ۱۴۴۰ بایتی تکه می‌شد). عدد کمتر از [MTU_RANGE] که از نسخه‌های قبل ذخیره مانده همان کمترین است.
  */
 fun applyMtu(cfg: String, mtu: String): String {
-    val v = mtu.trim().toIntOrNull()?.takeIf { it in MTU_RANGE } ?: return cfg
+    val v = mtu.trim().toIntOrNull()?.coerceAtLeast(MTU_RANGE.first)?.takeIf { it in MTU_RANGE } ?: return cfg
     val lines = cfg.lines().toMutableList()
     val i = lines.indexOfFirst { it.trim().startsWith("MTU", ignoreCase = true) && it.contains("=") }
     val panel = if (i >= 0) lines[i].substringAfter("=").trim().toIntOrNull() else null

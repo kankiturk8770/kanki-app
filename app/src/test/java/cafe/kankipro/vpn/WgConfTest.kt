@@ -10,8 +10,12 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** WireGuard / AmneziaWG configs as the panel writes them, all generations: the core's settings and the real ping */
 @RunWith(AndroidJUnit4::class)
@@ -104,6 +108,32 @@ class WgConfTest {
         KCrypto.seal(t[2], KCrypto.wgNonce(0), ByteArray(0), KCrypto.hash(h, t[1])).copyInto(r, 44)
         val pad = ByteArray(s2) { 5 }
         return pad + hide(pad, r) + ByteArray(tail) { 6 }
+    }
+
+    /** connect was tapped while a server is measured: not one more handshake with the user's key goes out beside the connection's own */
+    @Test
+    fun a_measurement_ends_as_soon_as_a_connection_starts() {
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { server ->
+            val text = conf(endpoint = "127.0.0.1:${server.localPort}")
+            val c = WgConf.parse(text)
+            val asked = AtomicInteger()
+            thread(isDaemon = true) {
+                val p = DatagramPacket(ByteArray(2048), 2048)
+                while (!server.isClosed) {
+                    try { server.receive(p) } catch (e: java.io.IOException) { break }
+                    asked.incrementAndGet()
+                    serve(p.data.copyOf(p.length), c)?.let { server.send(DatagramPacket(it, it.size, p.socketAddress)) }
+                }
+            }
+            assertEquals(5, Probe.wgSeries(null, text, 5, 1)?.filterNotNull()?.size)
+            asked.set(0)
+            assertNull("a part of a series is no measurement", Probe.wgSeries(null, text, 20, 1) { asked.get() >= 2 })
+            assertEquals(2, asked.get())
+            assertNotNull(Probe.wg(null, text))
+            asked.set(0)
+            assertNull(Probe.wg(null, text) { true })
+            assertEquals(0, asked.get())
+        }
     }
 
     @Test

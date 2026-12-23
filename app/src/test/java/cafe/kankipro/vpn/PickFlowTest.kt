@@ -236,6 +236,48 @@ class PickFlowTest {
         }
     }
 
+    /** Disconnect while the live server's ping is being taken: the ping failed because the tunnel left, not because the server is dead */
+    @Test
+    fun a_ping_cut_short_never_marks_the_server_silent() {
+        val a = account(link("Germany · VLESS", "de.example.com", "direct", "de:1"))
+        val de = id(a, "de.example.com")
+        s.account = a
+        s.activeKey = "$de|xray"
+        s.vstate = VState.ON
+        java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1")).use { silent ->
+            HyEngine.socks = LocalSocks(SocksAuth("u", "p"), silent.localPort)
+            val job = CoroutineScope(Dispatchers.Main).launch { s.probe(de, "xray") }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("still waiting for the proxy", job.isCompleted)
+            s.userDisconnect()
+            silent.close()
+            until("the ping ends") { job.isCompleted }
+        }
+        assertNull("nothing is said about the server", s.pings["$de/xray"])
+        HyEngine.socks = null
+    }
+
+    /** the core died for good: nothing of the connection that is gone stays on the screen */
+    @Test
+    fun a_crash_leaves_no_old_ping_or_exit_country() {
+        s.vstate = VState.ON
+        s.ping = 40; s.pingHist.addAll(listOf(40L, 41L)); s.exitIso = "DE"
+        until("the app sees it") { s.vstate == VState.OFF }
+        assertNull(s.ping)
+        assertTrue(s.pingHist.isEmpty())
+        assertNull(s.exitIso)
+    }
+
+    /** the tile without an account brings the saved config back: a failed pick of before must not be what a later reconnect goes to */
+    @Test
+    fun the_last_config_is_never_taken_for_an_older_pick() {
+        s.activeKey = "de|xray"
+        s.tileToggle(false, HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x"))
+        until("the engine starts") { HyEngine.state == HyEngine.STARTING }
+        assertNull(s.activeKey)
+        onMain { s.userDisconnect().join() }
+    }
+
     @Test
     fun signing_out_forgets_the_picks_and_measurements_of_the_account() {
         val a = account(link("Germany · VLESS", "de.example.com", "direct", "de:1"))
@@ -245,6 +287,7 @@ class PickFlowTest {
         s.gameSeries["de/wireguard"] = listOf(40L)
         s.gameQ["de/wireguard"] = Modes.GameQ(0, 1, 40.0, 10)
         s.familyMeasured["amnezia"] = 5L
+        s.pickerOpen = true; s.sheetSettings = true; s.gameAppsOpen = true
         val prefs = SecurePrefs.get(app)
         prefs.edit().putString("ngeo_de", "1,2").putString("cfg_de_wireguard", "x").commit()
         onMain { s.logout() }
@@ -253,6 +296,7 @@ class PickFlowTest {
         assertTrue(s.gameAuto)
         assertNull(s.gameNode)
         assertTrue(s.gameSeries.isEmpty() && s.gameQ.isEmpty() && s.familyMeasured.isEmpty())
+        assertFalse("no sheet of the old account waits for the next one", s.pickerOpen || s.sheetSettings || s.gameAppsOpen)
         val left = prefs.all.keys.filter { it.startsWith("ngeo_") || it.startsWith("cfg_") || it.startsWith("game") && it != "gameApps" && it != "gamesSeen" }
         assertTrue("$left", left.isEmpty())
     }

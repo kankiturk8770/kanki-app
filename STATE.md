@@ -1,5 +1,10 @@
 # Kanki VPN app — state
 
+## 1.55.2 (versionCode 136) — full re-read of 1.55: measurements that end with an attempt, no stale state
+- `Probe.wg/wgSeries(stop)` + `AppState.newAttempt()`: a connect or disconnect ends a running measurement (no second handshake with the user's key) and its half result is never stored (`probe` counts it as skipped, `measureFamily` runs again).
+- `KankiHyService.alive` = false at once for a dead core. `dropLive()` (ping, graph, exit country) on every way a tunnel goes; `connectLast` clears `activeKey`; logout closes every sheet.
+- `MTU_RANGE` 1280..1500 is the one range of the sheet, `applyMtu` and the engine.
+
 ## 1.55.1 (versionCode 135) — interface pass over 1.55.0, probes through the core's proxy
 - State: `LinkView.of(VState)` (HomeUi) is the one source for the card's pill, the map's `RouteMode` and the live numbers. `RealPing.live()` picks proxy or L3 by `HyEngine.socks`, tries both 204 pages; `quick()/alive()` go through the proxy (one request, no `Lookup` thread) when it exists. `Lookup.server` = bounded address of the server (3 × 5 s, cancellable), `THREADS` 24.
 - Tabs: `MainFrame` keeps all three composed (`TabPage`, `LocalShown` stops hidden animations and telemetry); one `TabMotion` drives the content and `BottomBar`. All pages end above the Home button (`NAV_RISE`), `bottomFade` on the scrolling ones.

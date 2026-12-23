@@ -77,11 +77,12 @@ object Probe {
 
     /**
      * چند بار: بسته‌ها را می‌فرستد و تا WAIT_MS منتظر جوابی می‌ماند که ok آن را قبول کند.
-     * زمان رفت و برگشت (میلی‌ثانیه) یا null.
+     * زمان رفت و برگشت (میلی‌ثانیه) یا null. [stop]: پیش از هر بار پرسیده می‌شود.
      */
-    private fun exchange(s: DatagramSocket, to: InetSocketAddress, make: () -> List<ByteArray>, ok: (ByteArray) -> Boolean): Long? {
+    private fun exchange(s: DatagramSocket, to: InetSocketAddress, stop: () -> Boolean = { false }, make: () -> List<ByteArray>, ok: (ByteArray) -> Boolean): Long? {
         val buf = ByteArray(2048)
         repeat(TRIES) {
+            if (stop()) return null
             val pkts = make()
             val t0 = System.nanoTime()
             for (p in pkts) s.send(DatagramPacket(p, p.size, to))
@@ -99,14 +100,17 @@ object Probe {
         return null
     }
 
-    /** AmneziaWG / WireGuard: دست‌دادن واقعی با کلید همین کانفیگ */
-    fun wg(net: Network?, cfg: String): Long? {
+    /**
+     * AmneziaWG / WireGuard: دست‌دادن واقعی با کلید همین کانفیگ. [stop] true شد (وصل شدن تازه‌ای شروع شد): دیگر هیچ دست‌دادنی
+     * نمی‌رود، چون دست‌دادن دیگری با همین کلید سرور را از خود اتصال به سوکت سنجش می‌برد.
+     */
+    fun wg(net: Network?, cfg: String, stop: () -> Boolean = { false }): Long? {
         val w = WgHello.of(cfg) ?: return null
         val ip = resolve(net, w.host) ?: return null
         return runCatching {
             udp(net).use { s ->
                 var sent: WgHello.Sent? = null
-                exchange(s, InetSocketAddress(ip, w.port), { w.hello().also { sent = it }.let { it.junk + it.packet } }) { p ->
+                exchange(s, InetSocketAddress(ip, w.port), stop, { w.hello().also { sent = it }.let { it.junk + it.packet } }) { p ->
                     sent?.let { w.answers(p, it) } == true
                 }
             }
@@ -115,15 +119,16 @@ object Probe {
 
     /**
      * سری بسته‌های UDP: هر بسته فقط یک بار فرستاده می‌شود و اگر تا waitMs جواب نیامد گم‌شده حساب می‌شود (پکت‌لاس واقعی).
-     * make: یک بسته‌ی تازه و تابعی که جواب همان بسته را می‌شناسد (جواب دیر بسته‌ی قبلی قاطی نمی‌شود).
+     * make: یک بسته‌ی تازه و تابعی که جواب همان بسته را می‌شناسد (جواب دیر بسته‌ی قبلی قاطی نمی‌شود). null: [stop] وسطش true شد.
      */
     private fun series(
-        s: DatagramSocket, to: InetSocketAddress, count: Int, gapMs: Long, waitMs: Int = 1000,
+        s: DatagramSocket, to: InetSocketAddress, count: Int, gapMs: Long, stop: () -> Boolean, waitMs: Int = 1000,
         make: () -> Pair<ByteArray, (ByteArray) -> Boolean>,
-    ): List<Long?> {
+    ): List<Long?>? {
         val out = ArrayList<Long?>(count)
         val buf = ByteArray(2048)
         repeat(count) { i ->
+            if (stop()) return null
             val (pkt, ok) = make()
             val t0 = System.nanoTime()
             s.send(DatagramPacket(pkt, pkt.size, to))
@@ -149,15 +154,15 @@ object Probe {
     /**
      * سری دست‌دادن AmneziaWG / WireGuard برای انتخاب سرور گیمینگ: count بسته‌ی دست‌دادن با کلید همین کانفیگ،
      * هر کدام یک بار، با gapMs فاصله (سرور بیش از ۵۰ دست‌دادن در ثانیه از یک کاربر را نمی‌خواند؛ فاصله بیشتر است).
-     * هر عنصر رفت‌وبرگشت یا null برای بسته‌ی بی‌جواب.
+     * هر عنصر رفت‌وبرگشت یا null برای بسته‌ی بی‌جواب. [stop] مثل [wg]؛ سری نیمه‌کاره نتیجه ندارد (null).
      */
-    fun wgSeries(net: Network?, cfg: String, count: Int, gapMs: Long): List<Long?>? {
+    fun wgSeries(net: Network?, cfg: String, count: Int, gapMs: Long, stop: () -> Boolean = { false }): List<Long?>? {
         val w = WgHello.of(cfg) ?: return null
         val ip = resolve(net, w.host) ?: return null
         val to = InetSocketAddress(ip, w.port)
         return runCatching {
             udp(net).use { s ->
-                series(s, to, count, gapMs) {
+                series(s, to, count, gapMs, stop) {
                     val h = w.hello()
                     // بسته‌های زباله‌ی Amnezia جدا و پیش از دست‌دادن می‌روند (سرور جوابشان را نمی‌دهد)
                     for (j in h.junk) runCatching { s.send(DatagramPacket(j, j.size, to)) }
@@ -190,7 +195,7 @@ object Probe {
         return runCatching {
             udp(net).use { s ->
                 var sent: QuicPing? = null
-                exchange(s, InetSocketAddress(ip, u.port), { QuicPing(u.obfs).also { sent = it }.packets }) { p -> sent?.answers(p) == true }
+                exchange(s, InetSocketAddress(ip, u.port), make = { QuicPing(u.obfs).also { sent = it }.packets }) { p -> sent?.answers(p) == true }
             }
         }.getOrNull()
     }

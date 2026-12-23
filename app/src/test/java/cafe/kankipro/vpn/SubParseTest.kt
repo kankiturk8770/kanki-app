@@ -81,6 +81,9 @@ class SubParseTest {
         assertTrue("MTU = 1280" in applyMtu(wg, "1280"))
         // empty = the panel's
         assertEquals(wg, applyMtu(wg, ""))
+        // the card never goes below 1280: an older version's 1000 is that, and no other number is promised on the screen
+        assertTrue("MTU = 1280" in applyMtu(wg, "1000"))
+        assertEquals(1280, MTU_RANGE.first)
     }
 
     @Test

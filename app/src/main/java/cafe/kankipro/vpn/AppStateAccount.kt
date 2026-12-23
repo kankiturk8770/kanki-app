@@ -456,8 +456,8 @@ suspend fun AppState.logout() {
     infos.clear(); badCfg.clear()
     pings.clear(); gameQ.clear(); gameSeries.clear(); familyMeasured.clear(); measuredAt.clear()
     resetPicks()
-    nodeGeo.clear(); nodeIso.clear(); nodeCity.clear(); exitIso = null; userGeo = null; userIso = null
-    pingHist.clear()
-    gameSheet = false; filterSheet = false; tab = KTab.HOME
+    nodeGeo.clear(); nodeIso.clear(); nodeCity.clear(); userGeo = null; userIso = null
+    dropLive()
+    gameSheet = false; filterSheet = false; gameAppsOpen = false; pickerOpen = false; sheetSettings = false; tab = KTab.HOME
     error = null; errorDetail = null
 }

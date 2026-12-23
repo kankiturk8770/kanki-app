@@ -294,7 +294,7 @@ class AppState private constructor(context: Context) {
                 if (vstate == VState.CONNECTING) continue
                 val up = VpnEngine.isUp()
                 if (vstate == VState.ON && !up) {
-                    vstate = VState.OFF; ping = null; KankiNotif.hide(ctx)
+                    vstate = VState.OFF; dropLive(); KankiNotif.hide(ctx)
                     // هسته خودش مرده؛ حداکثر ۳ بار خودکار دوباره وصل می‌شود
                     if (HyEngine.crashed && wantOn && autoRetries < 3) {
                         HyEngine.crashed = false
@@ -391,6 +391,9 @@ class AppState private constructor(context: Context) {
 
     /** چند پینگ آخر از داخل تونل (برای نمودار کوچک صفحه‌ی اول) */
     val pingHist = androidx.compose.runtime.mutableStateListOf<Long>()
+
+    /** تونل رفت: پینگ زنده، نمودارش و کشور خروجی آن هم */
+    internal fun dropLive() { ping = null; pingHist.clear(); exitIso = null }
 
     /** کانفیگی که الان به آن وصل است یا در حال وصل شدن است («node|proto»)؛ null وقتی هیچ */
     @Volatile internal var activeKey: String? = null

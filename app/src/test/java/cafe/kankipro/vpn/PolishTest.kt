@@ -160,7 +160,7 @@ class PolishTest {
 
         rule.onNodeWithTag("mtu_wireguard").performTextInput("۹۹۹۹")
         settle()
-        assertEquals(1, count("عددی بین ۵۷۶ تا ۱۵۰۰ بنویسید، یا خالی بگذارید."))
+        assertEquals(1, count("عددی بین ۱۲۸۰ تا ۱۵۰۰ بنویسید، یا خالی بگذارید."))
         rule.onNodeWithText(save).assertIsNotEnabled().performClick()
         settle()
         assertTrue("a wrong number is not saved", set.isEmpty())
@@ -172,8 +172,11 @@ class PolishTest {
         settle()
         outside()
         assertEquals(1, closed)
-        assertEquals("۵۷۶ is the least, the panel's value the most", listOf(null, null, true, true, true),
-            listOf(mtuError("", 1420), mtuError("1280", 1420), mtuError("1420", 1420) != null, mtuError("575", null) != null, mtuError("1501", null) != null))
+        assertEquals("the engine's own least, and the panel's value the most", listOf(null, null, true, true, true),
+            listOf(mtuError("", 1420), mtuError("1280", 1420), mtuError("1420", 1420) != null, mtuError("1279", null) != null, mtuError("1501", null) != null))
+        // the panel is at the least already: one clear answer for every number, and empty is right
+        assertEquals(List(3) { "مقدار پنل (۱۲۸۰) کمترین اندازه است؛ این خانه را خالی بگذارید." }, listOf("1200", "1280", "1400").map { mtuError(it, 1280) })
+        assertEquals(null, mtuError("", 1280))
         assertEquals("1280", mtuDigits("۱۲۸۰ x"))
     }
 

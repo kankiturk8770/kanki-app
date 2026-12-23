@@ -168,6 +168,32 @@ class NetworkHardeningTest {
         }
     }
 
+    /** a core that died has no answer: its restart begins at once, not after two pages ran out of time */
+    @Test
+    fun a_dead_core_is_never_asked() {
+        val svc = org.robolectric.Robolectric.buildService(KankiHyService::class.java).create().get()
+        val core = KankiHyService::class.java.getDeclaredField("proc").apply { isAccessible = true }
+        val alive = KankiHyService::class.java.getDeclaredMethod("alive", Int::class.java).apply { isAccessible = true }
+        val p = ProcessBuilder("sleep", "60").start()
+        try {
+            FakeProxy { true }.use { px ->
+                through(px.socks) {
+                    core.set(svc, p)
+                    HyEngine.state = HyEngine.UP
+                    assertEquals(true, alive.invoke(svc, 0))
+                    assertEquals(1, px.names.size)
+                    p.destroyForcibly().waitFor()
+                    assertEquals(false, alive.invoke(svc, 0))
+                    assertEquals("not asked again", 1, px.names.size)
+                }
+            }
+        } finally {
+            p.destroyForcibly()
+            core.set(svc, null)
+            HyEngine.state = HyEngine.IDLE
+        }
+    }
+
     /** traffic flows but the ping stayed «--»: one of the two pages can be closed in the server's country, and a failed sample erased the number */
     @Test
     fun the_live_ping_finds_the_page_that_answers_and_keeps_its_number() = kotlinx.coroutines.runBlocking {

@@ -472,6 +472,8 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
  */
 private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = false) {
     error = null; errorDetail = null
+    // a config of its own, not one of the account's: a pick left over from an attempt before is not what is connected
+    activeKey = null
     // the saved config brings its own mode back: the screen never says one mode over the other's tunnel
     changeMode(LastConfig.mode(ctx))
     vstate = VState.CONNECTING
@@ -501,11 +503,9 @@ suspend fun AppState.disconnect() {
     activeKey = null
     wantOn = false
     wantTry = false
-    exitIso = null
     withContext(Dispatchers.IO) { VpnEngine.down(ctx) }
     KankiNotif.hide(ctx)
     vstate = VState.OFF
     KankiTileService.requestRefresh(ctx)
-    ping = null
-    pingHist.clear()
+    dropLive()
 }
