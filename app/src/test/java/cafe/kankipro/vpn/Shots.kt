@@ -147,8 +147,8 @@ abstract class ShotsBase {
     }
 
     protected val account = Account(
-        username = "mahtab87", status = "Active", dataRemaining = "42.00 GB", used = "18.00 GB", connections = "2",
-        timeRemaining = "23 روز و 4 ساعت", expiry = "24 آبان 1405، 18:20", configs = emptyList(),
+        username = "mahtab87", status = "Active", dataRemaining = "42.00 GB", connections = "2",
+        expiry = "24 آبان 1405، 18:20", configs = emptyList(),
         expiresAt = System.currentTimeMillis() + 23L * 86_400_000, limitGb = 60.0, usedGb = 18.0,
     )
 

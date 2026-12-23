@@ -403,10 +403,12 @@ private fun CardPing(ms: Long?, expanded: Boolean) {
 @Composable
 private fun CfgLine(l: CfgLineUi, act: ServersActions) {
     var details by remember { mutableStateOf<CfgRowUi?>(null) }
+    // همان کانفیگ (نه همان عدد پینگ): بار دوم بسته می‌شود
+    fun toggle(r: CfgRowUi) { details = r.takeUnless { it.node == details?.node && it.proto == details?.proto } }
     Column(Modifier.fillMaxWidth().padding(bottom = D.S1)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
-            CfgCell(l.tunnel, Modifier.weight(1f), act, route = if (l.split) "تانل" else null) { details = if (details == it) null else it }
-            CfgCell(l.direct, Modifier.weight(1f), act, route = if (l.split) "مستقیم" else null) { details = if (details == it) null else it }
+            CfgCell(l.tunnel, Modifier.weight(1f), act, route = if (l.split) "تانل" else null) { toggle(it) }
+            CfgCell(l.direct, Modifier.weight(1f), act, route = if (l.split) "مستقیم" else null) { toggle(it) }
         }
         AnimatedVisibility(visible = details != null, enter = fadeIn(tween(200)) + expandVertically(tween(240)), exit = fadeOut(tween(150)) + shrinkVertically(tween(180))) {
             val r = details ?: return@AnimatedVisibility

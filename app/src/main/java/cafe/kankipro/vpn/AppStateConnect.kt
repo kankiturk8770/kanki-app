@@ -194,8 +194,8 @@ suspend fun AppState.connectGame() {
     }
     val ok = connectChain(list)
     // خطای دقیق‌تر خود اتصال (مثلاً «بازی‌ای انتخاب نشده») جای خود را به این پیام کلی نمی‌دهد
-    if (!ok && wantTry && !gameAuto && error == null) {
-        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + nodeName(gameNode ?: ""))
+    if (!ok && wantTry && !gameAuto && (error == null || error == CONNECT_FAILED)) {
+        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + placeName(gameNode ?: ""))
     }
 }
 
@@ -216,8 +216,16 @@ suspend fun AppState.connectFilter() {
         else -> emptyList()
     }.filter { hasCfg(it.first, it.second) }
     if (list.isEmpty()) { error = "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. آن را نگه دارید و دوباره انتخاب کنید."; return }
-    if (!connectChain(list) && wantTry) error = trf("اتصال با %s برقرار نشد. «ضد فیلتر» را نگه دارید و گزینه‌ی دیگری انتخاب کنید.", nodeName(list.first().first))
+    if (!connectChain(list) && wantTry && (error == null || error == CONNECT_FAILED)) error = trf("اتصال با %s برقرار نشد. «ضد فیلتر» را نگه دارید و گزینه‌ی دیگری انتخاب کنید.", placeName(list.first().first))
 }
+
+/** همه‌ی کانفیگ‌های ضد فیلتر این اشتراک */
+private fun AppState.filterConfigs(): List<Pair<String, String>> =
+    account?.configs.orEmpty().filter { it.protocol in FILTER_PROTOS && hasCfg(it.node, it.protocol) }.map { it.node to it.protocol }.distinct()
+
+/** کاندیداهای ضد فیلتر خودکار: با تیک‌های پنل (Xray / Amnezia و Hysteria2) */
+internal fun AppState.filterPool(): List<Pair<String, String>> =
+    filterConfigs().filter { (_, p) -> if (p == "xray") filterUseX else !filterXray }
 
 /**
  * ضد فیلتر خودکار (۱.۵۴: ادغام «هوشمند»): اول راهی که آخرین بار روی همین اینترنت وصل شد، اگر هنوز پینگ خوب دارد. بعد سه
@@ -226,11 +234,10 @@ suspend fun AppState.connectFilter() {
  * مرحله، بعد مرحله‌ی بعد، و در پایان سریع‌ترین جواب کل سنجش. تیک‌های پنل (Xray / Amnezia و Hysteria2) محترم‌اند.
  */
 private suspend fun AppState.connectFilterAuto() {
-    val a = account ?: return
-    val all = a.configs.filter { it.protocol in FILTER_PROTOS && hasCfg(it.node, it.protocol) }.map { it.node to it.protocol }.distinct()
-    val pool = all.filter { (_, p) -> if (p == "xray") filterUseX else !filterXray }
+    if (account == null) return
+    val pool = filterPool()
     if (pool.isEmpty()) {
-        error = if (all.isEmpty()) "کانفیگی برای اتصال پیدا نشد. اشتراک را بروز کنید."
+        error = if (filterConfigs().isEmpty()) "کانفیگی برای اتصال پیدا نشد. اشتراک را بروز کنید."
             else "پروتکل‌های تیک‌خورده در اشتراک شما نیستند. «ضد فیلتر» را نگه دارید و از چرخ‌دنده بقیه را هم روشن کنید."
         return
     }
@@ -298,7 +305,7 @@ fun AppState.autoConnectNow() {
 
 /** «یک کلیک تا کانفیگ»: کانفیگ انتخابی قفل و (بعد از گرفتن اجازه‌ی VPN) به همان وصل می‌شود */
 fun AppState.pickFromServers(id: String, p: String) {
-    if (vstate == VState.CONNECTING) return
+    if (vstate == VState.CONNECTING) { toast = tr("در حال اتصال است؛ برای عوض کردن سرور، اول اتصال را لغو کنید."); return }
     lockFromServers(id, p)
     error = null; errorDetail = null
     tab = KTab.HOME
@@ -310,25 +317,73 @@ fun AppState.pickFromServers(id: String, p: String) {
  * پس اگر کاربر وسطش سرور یا حالت دیگری زد یا قطع کرد، فوراً کنار می‌رود.
  */
 private fun AppState.revive() {
-    if ((reviving && System.currentTimeMillis() - revivedAt < 120_000) || vstate != VState.ON) return
+    val now = android.os.SystemClock.elapsedRealtime()
+    if ((reviving && now - revivedAt < 120_000) || vstate != VState.ON) return
     reviving = true
-    revivedAt = System.currentTimeMillis()
+    revivedAt = now
     runExclusive { my ->
         try {
             // اول بی‌قطعی: هسته با همان کارت VPN از نو؛ فقط اگر نشد، قطع و وصل کامل
             if (withContext(Dispatchers.IO) { HyEngine.heal() }) return@runExclusive
             if (stale(my)) return@runExclusive
+            val fromLast = activeKey == null
             disconnect()
             // تا سه بار (شبکه‌ی تازه گاهی چند ثانیه طول می‌کشد تا واقعاً اینترنت بدهد)؛ فقط تلاش آخر خطا نشان می‌دهد
-            for (k in 1..3) {
-                if (stale(my)) break
-                wantTry = true
-                connect(quiet = k < 3)
-                if (vstate == VState.ON || !wantTry || stale(my)) break
-                kotlinx.coroutines.delay(2000L * k)
-            }
+            wantTry = true
+            tries(3, my) { quiet -> reconnect(my, fromLast, quiet) }
         } finally { reviving = false }
     }
+}
+
+/**
+ * همان اتصال، دوباره: کانفیگی که کاربر انتخاب کرده بود، یا (fromLast) آخرین کانفیگ ذخیره‌شده، وقتی اتصال از کاشی یا «همیشه روشن»
+ * و بی حساب بالا آمده بود
+ */
+internal suspend fun AppState.reconnect(my: Int, fromLast: Boolean, quiet: Boolean = false) {
+    val cfg = if (fromLast || account == null) LastConfig.cfg(ctx) else null
+    if (cfg != null) connectLast(cfg, my, quiet) else connect(quiet)
+}
+
+/**
+ * «همیشه روشن»: اندروید خودش سرویس را بالا آورده (مثلاً بعد از روشن شدن گوشی). اول تا آمدن شبکه‌ی واقعی صبر می‌شود (بی مهلت، فقط
+ * گوش دادن)، بعد آخرین کانفیگ وصل می‌شود؛ اگر سرور جواب نداد تا [ALWAYS_ON_TRIES] بار با فاصله. false: کانفیگی نیست یا همین حالا
+ * اتصالی در جریان است. رشته‌ی اصلی.
+ */
+internal fun AppState.alwaysOnStart(): Boolean {
+    if (vstate != VState.OFF) return true
+    val cfg = LastConfig.cfg(ctx) ?: return false
+    runExclusive { my ->
+        wantTry = true
+        awaitUnderlying()
+        tries(ALWAYS_ON_TRIES, my) { quiet -> connectLast(cfg, my, quiet) }
+    }
+    return true
+}
+
+private const val ALWAYS_ON_TRIES = 6
+
+/** تا [n] بار با فاصله‌ی [Backoff]؛ وصل شد، کاربر قطع کرد (پیش یا وسط صبر) یا تلاش تازه‌تری آمد: تمام. quiet: این تلاش آخر نیست */
+private suspend fun AppState.tries(n: Int, my: Int, once: suspend (quiet: Boolean) -> Unit) {
+    for (k in 0 until n) {
+        if (k > 0) kotlinx.coroutines.delay(Backoff.ms(k - 1))
+        if (vstate == VState.ON || !wantTry || stale(my)) return
+        once(k < n - 1)
+    }
+}
+
+/** تا وقتی یک شبکه‌ی واقعی (وای‌فای، دیتا) با اینترنت هست صبر می‌کند */
+private suspend fun AppState.awaitUnderlying() {
+    val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+    val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val nets = UnderlyingNet(cm) { if (it != null) ready.complete(Unit) }
+    try {
+        nets.start()
+    } catch (e: RuntimeException) {
+        // the system refused one more callback: the tries themselves find out
+        android.util.Log.w("KankiVPN", "network callback: ${e.javaClass.simpleName}")
+        return
+    }
+    try { ready.await() } finally { nets.stop() }
 }
 
 internal fun AppState.screenOn(): Boolean =
@@ -395,8 +450,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     if (!chained) wantTry = true
     if (!wantTry) return
     val a = account ?: return
-    val key = protoKey()
-    val link = a.configs.firstOrNull { it.protocol == key && it.node == node }
+    val link = a.configs.firstOrNull { it.protocol == proto && it.node == node }
     if (link == null) { error = "این پروتکل برای اشتراک شما فعال نیست."; return }
     error = null
 
@@ -428,7 +482,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         }
         // تا وقتی واقعاً از داخل تونل جواب نیاید، «متصل» نشان داده نمی‌شود
         val ok = awaitHandshake(handshakeMs)
-        if (!ok) throw IllegalStateException("no handshake: server did not answer (filtered or down)")
+        if (!ok) throw IllegalStateException(NO_ANSWER)
         // کاربر وسط اتصال «قطع» زد
         if (!wantTry) throw IllegalStateException("cancelled")
         vstate = VState.ON
@@ -436,7 +490,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         LastConfig.save(ctx, finalCfg, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${placeName(link.node)} · ${protoTitle(link.protocol)}")
         startNotif()
         // در کار جدا، تا قطع و وصل دوباره منتظر این درخواست‌ها نماند
-        bg.launch { measurePing(); locateExit() }
+        side("exit location") { measurePing(); locateExit() }
     } catch (e: Exception) {
         // «قطع» وسط اتصال: کار لغو شده، پس بدون NonCancellable همین down هم اجرا نمی‌شد و VPN وصل می‌ماند
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
@@ -445,11 +499,9 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
             throw e
         }
         vstate = if (holdConnecting && wantTry) VState.CONNECTING else VState.OFF
-        if (!quiet && wantTry && e.message == GAME_NONE) {
-            error = "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن."
-        } else if (!quiet && wantTry) {
-            error = "اتصال برقرار نشد. سرور یا پروتکل دیگری را امتحان کنید."
-            errorDetail = "${protoKey()}: ${e.message ?: e.javaClass.simpleName}"
+        if (!quiet && wantTry) {
+            error = connectError(e.message)
+            errorDetail = if (e.message == GAME_NONE) null else "${link.protocol}: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 }
@@ -458,9 +510,9 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
 // هر تلاش مهلت کوتاه دارد و دو آدرس به نوبت امتحان می‌شوند، تا یک درخواست کند (مثلاً اولین بسته
 // که پیش از تمام شدن هندشیک امنزیا رفته) کل زمان را نخورد و اتصال سالم «ناموفق» حساب نشود
 private suspend fun AppState.awaitHandshake(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
-    val end = System.currentTimeMillis() + timeoutMs
+    val end = android.os.SystemClock.elapsedRealtime() + timeoutMs
     var i = 0
-    while (System.currentTimeMillis() < end) {
+    while (android.os.SystemClock.elapsedRealtime() < end) {
         if (!wantTry) return@withContext false
         if (RealPing.quick(i++) != null) return@withContext true
         kotlinx.coroutines.delay(400)
@@ -513,19 +565,24 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
                 changeMode(KMode.FILTER)
                 launchConnect { connectFilter() }
             }
-            cfg != null -> runExclusive { my -> connectLast(cfg, my) }
+            cfg != null -> runExclusive { my -> wantTry = true; connectLast(cfg, my) }
         }
         KankiTileService.requestRefresh(ctx)
     }
 }
 
-/** the last connected config as it was saved (signed out, or the account could not be read) */
-private suspend fun AppState.connectLast(cfg: String, my: Int) {
-    wantTry = true
+/**
+ * the last connected config as it was saved (Always-On, the tile without an account, or the account could not be read). Like
+ * [connect], on means an answer came through the tunnel.
+ */
+private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = false) {
+    error = null; errorDetail = null
     vstate = VState.CONNECTING
     try {
         withContext(Dispatchers.IO) { VpnEngine.up(ctx, cfg) }
         if (stale(my)) throw kotlinx.coroutines.CancellationException("a newer attempt")
+        if (!awaitHandshake(12_000)) throw IllegalStateException(NO_ANSWER)
+        if (stale(my) || !wantTry) throw kotlinx.coroutines.CancellationException("cancelled")
         vstate = VState.ON
         wantOn = true
         startNotif()
@@ -533,9 +590,12 @@ private suspend fun AppState.connectLast(cfg: String, my: Int) {
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
         vstate = VState.OFF
         if (e is kotlinx.coroutines.CancellationException) throw e
-        errorDetail = "last: ${e.message ?: e.javaClass.simpleName}"
+        android.util.Log.w("KankiVPN", "last config: ${e.javaClass.simpleName}")
+        if (!quiet) { error = connectError(e.message); errorDetail = "last: ${e.message ?: e.javaClass.simpleName}" }
     }
 }
+
+private const val NO_ANSWER = "no handshake: server did not answer (filtered or down)"
 
 suspend fun AppState.disconnect() {
     activeKey = null

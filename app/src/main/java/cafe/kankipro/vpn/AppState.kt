@@ -35,9 +35,8 @@ fun nodeParent(id: String): String =
 /**
  * همه‌ی وضعیت اپ در یک جا.
  * فقط یک نمونه از آن برای کل برنامه ساخته می‌شود (AppState.from)؛ پس با چرخش صفحه
- * یا ساخته‌شدن دوباره‌ی صفحه، حلقه‌ها و شنودگر شبکه دوباره و چندباره راه نمی‌افتند.
+ * یا ساخته‌شدن دوباره‌ی صفحه، حلقه‌ها دوباره و چندباره راه نمی‌افتند.
  */
-
 class AppState private constructor(context: Context) {
     companion object {
         @Volatile
@@ -66,6 +65,16 @@ class AppState private constructor(context: Context) {
     internal val bg = kotlinx.coroutines.MainScope() + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
         android.util.Log.w("Kanki", "background task failed: ${e.javaClass.simpleName}")
         recoverAfterFailure()
+    }
+    /** کار جانبی (مکان، پینگ): خطایش ثبت می‌شود و به اتصال کاری ندارد */
+    internal fun side(what: String, block: suspend () -> Unit) = bg.launch {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Kanki", "$what: ${e.javaClass.simpleName}")
+        }
     }
     private var vstateNow by mutableStateOf(if (VpnEngine.isUp()) VState.ON else VState.OFF)
     /** every settled change (on / off) also refreshes the Quick Settings tile */
@@ -148,6 +157,13 @@ class AppState private constructor(context: Context) {
         prefs.edit().putBoolean("gameAuto", auto).putString("gameProto", p).putString("gameNode", n).putBoolean("gameSet", true).apply()
     }
 
+    /** خروج از حساب: انتخاب‌های دستی، سرورهای همان حساب بودند */
+    internal fun resetPicks() {
+        setFilter(true, "", null)
+        gameAuto = true; gameProto = retiredProto(null); gameNode = null; gameSet = false
+        prefs.edit().remove("gameAuto").remove("gameProto").remove("gameNode").remove("gameSet").apply()
+    }
+
     // ضد فیلتر: خودکار (مرحله به مرحله) یا انتخاب دستی. filterProto: شناسه‌ی اینباند Xray (xray-…)، Amnezia یا Hysteria2.
     // WireGuard ساده از ۱.۵۴ فقط در گیمینگ است: انتخاب دستی قدیمی آن به «خودکار» برمی‌گردد
     private val filterRetired = prefs.getString("filterProto", "") == "wireguard"
@@ -214,8 +230,6 @@ class AppState private constructor(context: Context) {
     /** مهلت دست دادن هر کاندیدای خودکار (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه‌ی اتصال دستی برای این‌جا زیاد است) */
     internal val AUTO_HANDSHAKE_MS = 6000L
 
-    @Volatile private var lastNet: android.net.Network? = null
-
     /** true یعنی کاربر خودش وصل کرده و باید وصل بماند (برای بازاتصال خودکار) */
     internal var wantOn = false
     internal var autoRetries = 0
@@ -259,7 +273,7 @@ class AppState private constructor(context: Context) {
                 var rx = 0L; var tx = 0L
                 // bytes in the last 2 s, shown per second
                 if (s != null) { last?.let { rx = (s.first - it.first).coerceAtLeast(0) / 2; tx = (s.second - it.second).coerceAtLeast(0) / 2 }; last = s }
-                val sec = ((System.currentTimeMillis() - VpnEngine.connectedAt) / 1000).coerceAtLeast(0)
+                val sec = VpnEngine.elapsedSec() ?: 0L
                 val time = String.format(java.util.Locale.US, "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
                 if (screenOn()) KankiNotif.show(ctx, LastConfig.title(ctx), "↓ ${formatBytes(rx)}/s   ↑ ${formatBytes(tx)}/s   ·   $time")
                 kotlinx.coroutines.delay(2000)
@@ -268,7 +282,7 @@ class AppState private constructor(context: Context) {
         }
     }
 
-    /** هماهنگی وضعیت با دکمه‌ی منوی کشویی و نوتیفیکیشن */
+    /** وضعیت برنامه همیشه همان وضعیت موتور است (هسته‌ای که خودش مرد، تونلی که سیستم بست) */
     private fun watchState() {
         bg.launch {
             while (true) {
@@ -281,13 +295,13 @@ class AppState private constructor(context: Context) {
                     if (HyEngine.crashed && wantOn && autoRetries < 3) {
                         HyEngine.crashed = false
                         autoRetries++
-                        runExclusive { wantTry = true; connect() }
+                        val fromLast = activeKey == null
+                        runExclusive { my -> wantTry = true; reconnect(my, fromLast) }
                     }
                 }
                 else if (vstate == VState.OFF && up) {
-                    if (VpnEngine.connectedAt == 0L) VpnEngine.markConnected()
                     vstate = VState.ON
-                    wantOn = true   // اتصالی که از بیرون برنامه (کاشی/نوتیفیکیشن) برقرار شده هم زیر نظر باشد
+                    wantOn = true
                     startNotif()
                 }
             }
@@ -308,7 +322,7 @@ class AppState private constructor(context: Context) {
         // ۱.۵۳: خرید داخل برنامه برداشته شد: سفارش TON و خرید تومانی در انتظار نسخه‌های قبلی (توکن‌ها) از گوشی پاک می‌شوند
         prefs.edit().remove("toman_pending").remove("ton_pending").apply()
         // ۱.۵۴: DNS کانکی، مسیر گیمینگ و پیام مدیر دیگر نیستند؛ آخرین کانفیگ DNS هم (کاشی و «همیشه روشن» آن را بالا می‌آوردند)
-        prefs.edit().remove("dnsPick").remove("gameRoute").remove("notice_closed").apply()
+        prefs.edit().remove("dnsPick").remove("gameRoute").remove("notice_closed").remove("last_usage").remove("ovpn").apply()
         LastConfig.dropRetired(ctx)
         // نسخه‌های پیش از ۱.۵۴ کانفیگ هسته‌ها (با رمز کاربر) را تا خروج از حساب روی گوشی نگه می‌داشتند
         if (!VpnEngine.isUp()) coreFiles(ctx.filesDir).filter { it.exists() }.forEach { if (!it.delete()) android.util.Log.w("Kanki", "${it.name} not removed") }
@@ -335,7 +349,6 @@ class AppState private constructor(context: Context) {
 
     /** انیمیشن باز شدن قفل بعد از ورود */
     var unlocking by mutableStateOf(false)
-    /** پنل اطلاعات حساب */
     /** درخواست مجوز VPN (توسط MainActivity تنظیم می‌شود) */
     var requestVpn: ((() -> Unit) -> Unit)? = null
 
@@ -359,9 +372,6 @@ class AppState private constructor(context: Context) {
     fun panelMtu(node: String, p: String): String? = infos["$node/$p"]?.mtu?.takeIf { it.toIntOrNull() != null }
     fun setMtu(p: String, v: String) { prefs.edit().putString("mtu_$p", v.trim()).apply() }
 
-    /** کلید کانفیگ فعال */
-    fun protoKey(p: String = proto) = p
-
     val loggedIn get() = base != null && code != null
 
     fun save() {
@@ -369,7 +379,6 @@ class AppState private constructor(context: Context) {
             .putString("proto", proto).putString("node", node)
             .putString("dns", dns).putBoolean("auto", autoConnect)
             .putBoolean("robotHome", robotOnHome).putBoolean("sound", sounds)
-            .remove("ovpn")
             .apply()
     }
 
@@ -399,10 +408,10 @@ class AppState private constructor(context: Context) {
 
 }
 
-/** ترتیب پروتکل‌ها در تب سرورها، پنل گیمینگ و «تست پینگ همه»: Hysteria2، Amnezia، Xray، WireGuard */
 /** اسم‌های فنی زیرساخت تانل که در اپ نشان داده نمی‌شوند */
 val TECH_NAME = Regex("(?i)fec|kcp|quic|faketcp|game|h2ws|\\bhq\\b|obfs|salamander|mux|dgram|awg")
 
+/** ترتیب پروتکل‌ها در تب سرورها، پنل گیمینگ و «تست پینگ همه»: Hysteria2، Amnezia، Xray، WireGuard */
 val PROTO_ORDER = listOf("hysteria2", "amneziawg-direct", "amneziawg", "xray", "wireguard")
 
 /** همان ترتیب برای خانواده‌ها (AmneziaWG تانل و مستقیم یک خانواده‌اند) */

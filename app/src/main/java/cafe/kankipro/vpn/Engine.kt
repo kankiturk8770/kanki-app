@@ -3,11 +3,12 @@ package cafe.kankipro.vpn
 import android.content.Context
 import android.content.Intent
 
-/** اتصال به کتابخانه‌ی hev-socks5-tunnel (اسم‌ها باید دقیقاً همین باشند) */
+/** اتصال به کتابخانه‌ی hev-socks5-tunnel؛ هر چهار تابع با همین اسم‌ها لازم‌اند (خود کتابخانه هنگام بار شدن دنبال همه‌شان می‌گردد) */
 object TProxyService {
     val loaded: Boolean = try {
         System.loadLibrary("hev-socks5-tunnel"); true
-    } catch (t: Throwable) {
+    } catch (e: UnsatisfiedLinkError) {
+        android.util.Log.w("KankiVPN", "tun2socks library: ${e.message}")
         false
     }
 
@@ -56,8 +57,8 @@ object HyEngine {
             state = IDLE
             throw IllegalStateException("open the app and connect from there (${e.javaClass.simpleName})")
         }
-        val end = System.currentTimeMillis() + 25_000
-        while (System.currentTimeMillis() < end) {
+        val end = android.os.SystemClock.elapsedRealtime() + 25_000
+        while (android.os.SystemClock.elapsedRealtime() < end) {
             when (state) {
                 UP -> return
                 FAILED -> { val e = lastError; down(ctx); throw IllegalStateException(e ?: "the core failed") }
@@ -83,10 +84,8 @@ object HyEngine {
         state != UP -> null
         awg -> coreRx to coreTx
         !TProxyService.loaded -> null
-        else -> runCatching {
-            val s = TProxyService.TProxyGetStats()   // [tx_packets, tx_bytes, rx_packets, rx_bytes]
-            s[1] to s[3]
-        }.getOrNull()
+        // [tx_packets, tx_bytes, rx_packets, rx_bytes]
+        else -> TProxyService.TProxyGetStats().takeIf { it.size >= 4 }?.let { it[1] to it[3] }
     }
 
     /**

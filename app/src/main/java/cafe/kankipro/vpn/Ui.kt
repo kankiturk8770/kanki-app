@@ -39,24 +39,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
-import kotlin.math.sin
 
 // ------------------------------------------------------------------ رنگ‌ها
 
 /**
- * یک تم رنگی کامل. هر تم یک خانواده‌ی رنگی بسته است و همه‌ی رنگ‌های معنایی (وصل، چهار حالت، خطا،
- * هشدار، کشور شما روی نقشه، کلید روشن، آدمک‌ها و تیرهای گیمینگ) را خودش و از همان خانواده می‌دهد.
+ * یک تم رنگی کامل. هر تم یک خانواده‌ی رنگی بسته است و همه‌ی رنگ‌های معنایی (وصل، دو حالت، خطا،
+ * هشدار، کشور شما روی نقشه) را خودش و از همان خانواده می‌دهد.
  */
 class Palette(
     val id: String,
     val gold: Color, val goldLight: Color, val goldDeep: Color, val shine: Color,
     val ink: Color, val text: Color, val sub: Color,
     val bgTop: Color, val bgMid: Color, val bgBottom: Color,
-    val surface: Color, val surface2: Color, val panel: Color, val onGold: Color, val accent: Color,
+    val surface: Color, val panel: Color, val onGold: Color, val accent: Color,
     /** حالت «وصل» (نقطه‌ها، خط مسیر روی نقشه، کارت سرور وصل، نوشته‌ی «متصل») */
     val connected: Color,
-    /** رنگ چهار حالت: چهار رنگ هماهنگ با تم (هم‌شدت و هم‌روشنی) تا کاشی‌ها از هم جدا و کنار هم یکدست باشند */
+    /** رنگ دو حالت: گیمینگ و ضد فیلتر */
     val modeGame: Color, val modeAnti: Color,
     /** رنگ WireGuard */
     val protoWg: Color,
@@ -64,26 +62,17 @@ class Palette(
     val danger: Color, val warn: Color,
     /** کشور خود کاربر روی نقشه */
     val userCountry: Color,
-    /** کلید روشن */
-    val toggleOn: Color,
-    /** نئون دوم لبه‌ی دکمه‌ی گیمینگ (کنار modeGame) و رنگ تیرهای گیمینگ */
-    val gameAlt: Color, val tracer: Color,
-    /** تب انتخاب‌شده‌ی نوار پایین: گرادیان بالا به پایین و رنگ نوشته‌ی رویش */
-    val navTop: Color, val navBottom: Color, val onNav: Color,
-    /** رنگ آدمک‌های گیمینگ (Unspecified = همان رنگ گیمینگ، مثل دکمه) */
-    val runner: Color = Color.Unspecified,
-    /** رنگ «وصل» وسط دکمه‌ی اتصال (نشان پاور و نوشته‌ی حالت) */
-    val power: Color = Color(0xFF3DDC84),
+    /** تب انتخاب‌شده‌ی نوار پایین: گرادیان بالا به پایین */
+    val navTop: Color, val navBottom: Color,
+    /** رنگ «وصل» وسط دکمه‌ی اتصال (در پیش‌نمایش تم‌ها) */
+    val power: Color,
     /** رنگ دوم هر تم (۱.۳۴): گرادیان نورها، لبه‌های شیشه و نوارها از رنگ اصلی به این رنگ می‌رود تا ظاهر یکنواخت نباشد */
-    val gold2: Color = gold,
-) {
-    /** نام قدیمی رنگ «وصل» */
-    val ok: Color get() = connected
-}
+    val gold2: Color,
+)
 
 /**
  * تم‌های شیشه‌ای (۱.۳۲، طرح «Kanki Glass»): هر تم فقط یک زمینه و یک رنگ نئونی دارد و همه‌ی رنگ‌های معنایی
- * (وصل، چهار حالت، نوار پایین، …) از همین دو ساخته می‌شوند، تا کل برنامه یکدست بماند.
+ * (وصل، دو حالت، نوار پایین، …) از همین دو ساخته می‌شوند، تا کل برنامه یکدست بماند.
  * خطا و هشدار در همه‌ی تم‌ها یکی‌اند.
  */
 private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, ink: Long = 0xFF0A0D0B, text: Long = 0xFFF2F5F1, sub: Long = 0xFFA9B3AB): Palette {
@@ -96,15 +85,13 @@ private fun glassTheme(id: String, bg: Long, accent: Long, accent2: Long, ink: L
         id, a, hi, deep, lerp(a, Color.White, .75f),
         lerp(b, Color.Black, .55f), Color(text), Color(sub),
         lerp(b, Color.White, .035f), b, lerp(b, Color.Black, .45f),
-        lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.White, .11f).copy(alpha = .94f), lerp(b, Color.Black, .30f).copy(alpha = .96f), on,
+        lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.Black, .30f).copy(alpha = .96f), on,
         accent = hi,
         connected = a,
         modeGame = a, modeAnti = a, protoWg = a,
         danger = Color(0xFFFF6C65), warn = Color(0xFFFFC24A),
         userCountry = hi,
-        toggleOn = a,
-        gameAlt = hi, tracer = Color.White,
-        navTop = hi, navBottom = a, onNav = on,
+        navTop = hi, navBottom = a,
         power = a,
         gold2 = Color(accent2),
     )
@@ -132,16 +119,14 @@ fun lerpPalette(a: Palette, b: Palette, f: Float) = Palette(
     lerp(a.gold, b.gold, f), lerp(a.goldLight, b.goldLight, f), lerp(a.goldDeep, b.goldDeep, f), lerp(a.shine, b.shine, f),
     lerp(a.ink, b.ink, f), lerp(a.text, b.text, f), lerp(a.sub, b.sub, f),
     lerp(a.bgTop, b.bgTop, f), lerp(a.bgMid, b.bgMid, f), lerp(a.bgBottom, b.bgBottom, f),
-    lerp(a.surface, b.surface, f), lerp(a.surface2, b.surface2, f), lerp(a.panel, b.panel, f),
+    lerp(a.surface, b.surface, f), lerp(a.panel, b.panel, f),
     lerp(a.onGold, b.onGold, f), lerp(a.accent, b.accent, f),
     connected = lerp(a.connected, b.connected, f),
     modeGame = lerp(a.modeGame, b.modeGame, f),
     modeAnti = lerp(a.modeAnti, b.modeAnti, f), protoWg = lerp(a.protoWg, b.protoWg, f),
     danger = lerp(a.danger, b.danger, f), warn = lerp(a.warn, b.warn, f),
-    userCountry = lerp(a.userCountry, b.userCountry, f), toggleOn = lerp(a.toggleOn, b.toggleOn, f),
-    gameAlt = lerp(a.gameAlt, b.gameAlt, f), tracer = lerp(a.tracer, b.tracer, f),
-    navTop = lerp(a.navTop, b.navTop, f), navBottom = lerp(a.navBottom, b.navBottom, f), onNav = lerp(a.onNav, b.onNav, f),
-    runner = if (a.runner.isSpecified && b.runner.isSpecified) lerp(a.runner, b.runner, f) else b.runner,
+    userCountry = lerp(a.userCountry, b.userCountry, f),
+    navTop = lerp(a.navTop, b.navTop, f), navBottom = lerp(a.navBottom, b.navBottom, f),
     power = lerp(a.power, b.power, f),
     gold2 = lerp(a.gold2, b.gold2, f),
 )
@@ -198,11 +183,9 @@ object K {
     val BgBottom: Color get() = ThemeState.current.bgBottom
     val Line: Color get() = ThemeState.current.gold.copy(alpha = .25f)
     val Surface: Color get() = ThemeState.current.surface
-    val Surface2: Color get() = ThemeState.current.surface2
     val Panel: Color get() = ThemeState.current.panel
     val OnGold: Color get() = ThemeState.current.onGold
     val Accent: Color get() = ThemeState.current.accent
-    val Ok: Color get() = Good
     /** سبز «خوب» ثابت در همه‌ی تم‌ها (پینگ، پایداری، وضعیت فعال)؛ رنگ‌های وضعیت با تم عوض نمی‌شوند: سبز خوب، زرد متوسط، قرمز بد */
     val Good = Color(0xFF3BE36B)
     /** رنگ «وصل / فعال» (اسمش از قدیم مانده)؛ هر تم رنگ خودش را دارد: زمرد، نعنایی یخی یا آبی‌آسمانی نئونی */
@@ -212,9 +195,6 @@ object K {
     /** هشدار (حجم یا زمان کم)، با تُن همان تم */
     val Warn: Color get() = ThemeState.current.warn
     val UserCountry: Color get() = ThemeState.current.userCountry
-    val ToggleOn: Color get() = ThemeState.current.toggleOn
-    /** کلید «وصل» وسط دکمه‌ی اتصال */
-    val Power: Color get() = ThemeState.current.power
 }
 
 fun glow(c: Color, r: Float = 22f) = Shadow(color = c.copy(alpha = .75f), offset = Offset.Zero, blurRadius = r)
@@ -254,21 +234,14 @@ object D {
     /** آیکون ردیف‌ها، ظرف آیکون و پرچم */
     val Icon = 20.dp
     val IconBox = 36.dp
-    val IconBoxS = 28.dp
     val Flag = 32.dp
     /** متن‌ها: عنوان صفحه، عنوان کارت/ردیف، زیرعنوان */
     val TxtPage = 20.sp
     val TxtTitle = 14.sp
     val TxtSub = 11.sp
-    /** صفحه‌ی خانه (S: گوشی کوتاه، LocalCompact): کاشی حالت، کارت سرور وصل، کارت پینگ/دانلود/آپلود، نوار اشتراک */
-    val Tile = 52.dp
-    val TileS = 46.dp
+    /** ردیف‌های صفحه‌ی خانه (S: گوشی کوتاه، LocalCompact) */
     val HomeRow = 44.dp
     val HomeRowS = 40.dp
-    val HomeStat = 48.dp
-    val HomeStatS = 42.dp
-    val HomeUsage = 34.dp
-    val HomeUsageS = 30.dp
 }
 
 /**
@@ -432,24 +405,6 @@ fun BrandTitle(size: TextUnit = 26.sp, text: String = "KANKI VPN") {
 
 private val neonLayers = listOf(4.5f to .07f, 3.0f to .15f, 1.9f to .32f, 1.0f to 1f)
 
-/** قوس نئونی با دنباله‌ی محوشونده (مثل ستاره‌ی دنباله‌دار) */
-fun DrawScope.neonComet(color: Color, head: Float, length: Float, c: Offset, r: Float, w: Float, alpha: Float = 1f) {
-    val tl = Offset(c.x - r, c.y - r)
-    val sz = Size(r * 2, r * 2)
-    val seg = 16
-    for (i in 0 until seg) {
-        val f = (i + 1f) / seg
-        val start = head - length + length * i / seg
-        for ((m, a) in neonLayers) {
-            drawArc(color.copy(alpha = a * f * alpha), start, length / seg + .6f, false, tl, sz, style = Stroke(w * m, cap = StrokeCap.Butt))
-        }
-    }
-    val rad = Math.toRadians(head.toDouble())
-    val p = Offset(c.x + r * cos(rad).toFloat(), c.y + r * sin(rad).toFloat())
-    for ((m, a) in neonLayers) drawCircle(color.copy(alpha = a * alpha), w * m * .7f, p)
-    drawCircle(Color.White.copy(alpha = alpha), w * .5f, p)
-}
-
 /** دایره‌ی نئونی کامل */
 fun DrawScope.neonRing(color: Color, c: Offset, r: Float, w: Float, strength: Float = 1f) {
     for ((m, a) in neonLayers) drawCircle(color.copy(alpha = a * strength), r, c, style = Stroke(w * m))
@@ -592,29 +547,9 @@ fun LineButton(text: String, modifier: Modifier = Modifier, color: Color = K.Gol
 }
 
 @Composable
-fun Pill(text: String, color: Color = K.Gold, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    val shape = RoundedCornerShape(50)
-    var m = modifier.clip(shape).background(color.copy(alpha = .10f)).border(1.dp, color.copy(alpha = .7f), shape)
-    if (onClick != null) m = m.clickable(onClick = onClick)
-    Box(m.padding(horizontal = D.S3, vertical = D.S1)) { T(text, size = 12.sp, color = color) }
-}
-
-@Composable
-fun InfoRow(label: String, value: String, valueColor: Color = K.Text) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(label, size = 13.sp, color = K.Sub, weight = FontWeight.Normal)
-        Spacer(Modifier.weight(1f))
-        val latin = value.any { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } && value.none { it in '\u0600'..'\u06FF' }
-        T(value, size = 14.sp, color = valueColor, font = if (latin) Poppins else Vazir, weight = FontWeight.SemiBold, ltr = latin)
-    }
-}
-
-@Composable
 fun Dot(color: Color, size: Dp = 9.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(color))
 }
-
-// ------------------------------------------------------------------ آیکون‌ها
 
 // ------------------------------------------------------------------ ربات کانکی
 
@@ -692,40 +627,9 @@ fun DrawScope.drawRobot(blink: Float = 0f, wave: Float = 0f, body: Boolean = tru
     )
 }
 
-/** رنگ حباب گفتگوی ربات (کرم روشن مثل طرح) */
-val BubbleBg: Color get() = K.Shine
-val BubbleText: Color get() = K.OnGold
-
-/** حباب گفتگو؛ گوشه‌ی تیز سمت ربات است (robotAtStart: ربات در ابتدای ردیف) */
-@Composable
-fun SpeechBubble(text: String, robotAtStart: Boolean, modifier: Modifier = Modifier, size: TextUnit = 12.sp) {
-    val shape = if (robotAtStart) RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
-    else RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
-    Box(
-        modifier.clip(shape).background(BubbleBg).border(1.dp, K.Gold.copy(alpha = .55f), shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) { T(text, size = size, color = BubbleText, weight = FontWeight.Bold) }
-}
-
-/** ربات با حباب گفتگو */
-@Composable
-fun RobotSays(text: String, modifier: Modifier = Modifier, robotSize: Dp = 62.dp, robotAtStart: Boolean = true, onClick: (() -> Unit)? = null) {
-    var m = modifier.clip(RoundedCornerShape(18.dp))
-    if (onClick != null) m = m.clickable(onClick = onClick)
-    Row(m.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (robotAtStart) { RobotFace(robotSize); Spacer(Modifier.width(6.dp)) }
-        SpeechBubble(text, robotAtStart, Modifier.weight(1f, fill = false))
-        if (!robotAtStart) { Spacer(Modifier.width(6.dp)); RobotFace(robotSize) }
-    }
-}
-
-/**
- * کلید شیشه‌ای (۱.۳۲، مثل طرح): شیار تو رفته‌ی تیره، دستگیره‌ی سفید براق؛ روشن: شیار گرادیان رنگ تم با درخشش و دستگیره
- * به سمت پایان صفحه. به‌جای Switch خود اندروید در همه‌ی برنامه.
- */
+/** کلید روشن/خاموش همه‌ی برنامه: Switch استاندارد اندروید با رنگ‌های تم (small: در ردیف‌های تنظیمات) */
 @Composable
 fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier, small: Boolean = false) {
-    // ۱.۳۲.۷: همان Switch استاندارد اندروید (مثل ۱.۳۱) با رنگ‌های تم؛ کلید دست‌ساز ۱.۳۲.۰ (کلیک بی‌نقش و بی‌بازخورد) کنار گذاشته شد
     androidx.compose.material3.Switch(
         checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
         modifier = if (small) modifier.graphicsLayer { scaleX = .85f; scaleY = .85f } else modifier,

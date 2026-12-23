@@ -1,7 +1,6 @@
 package cafe.kankipro.vpn
 
 import java.security.SecureRandom
-import java.util.Base64
 
 /*
  * پینگ واقعی WireGuard / AmneziaWG: همان اولین بسته‌ی دست‌دادن (handshake initiation) که خود برنامه
@@ -10,21 +9,31 @@ import java.util.Base64
  * «بدون پینگ» دیده می‌شود (نه مثل پینگ ICMP که فقط زنده بودن آدرس را می‌گوید، که برای تانل‌ها سرور
  * ایران است). زمان رفت و برگشت همین بسته پینگ واقعی تا سروری است که ترافیک از آن خارج می‌شود.
  *
- * AmneziaWG: Jc بسته‌ی بی‌معنی (Jmin تا Jmax بایت) قبل از دست‌دادن، S1 بایت تصادفی جلوی بسته‌ی
- * دست‌دادن، S2 جلوی جواب، و نوع پیام‌ها H1/H2 (عدد یا بازه‌ی «a-b» در نسخه‌ی ۲).
+ * AmneziaWG: بسته‌های امضا (I1 تا I5) و Jc بسته‌ی بی‌معنی (Jmin تا Jmax بایت) قبل از دست‌دادن، S1 بایت تصادفی جلوی
+ * بسته‌ی دست‌دادن، S2 جلوی جواب، S3 جلوی کوکی، و نوع پیام‌ها H1 تا H3 (عدد یا بازه‌ی «a-b» در نسل ۲). در نسل ۳ خود پیام با
+ * HeaderProtectionKey پوشیده است (ChaCha20، nonce همان ۱۲ بایت اول S) و با RandomTrailers دنباله‌ی تصادفی دارد.
  * این‌جا فقط ساختن و سنجیدن بسته‌هاست (بدون شبکه و اندروید)؛ فرستادن در Probe.kt است.
  */
-class WgHello private constructor(
-    private val priv: ByteArray,
-    private val pub: ByteArray,
-    private val serverPub: ByteArray,
-    private val psk: ByteArray,
-    val host: String,
-    val port: Int,
-    private val awg: Awg,
-) {
-    /** پارامترهای AmneziaWG (برای WireGuard ساده همه صفر و نوع‌ها ۱ و ۲) */
-    data class Awg(val jc: Int, val jmin: Int, val jmax: Int, val s1: Int, val s2: Int, val h1: LongRange, val h2: LongRange, val h3: LongRange)
+class WgHello(private val conf: WgConf) {
+    private val priv = conf.privateKey
+    private val pub = KCrypto.publicKey(priv)
+    private val serverPub = conf.publicKey
+    private val psk = conf.presharedKey ?: ByteArray(32)
+    val host get() = conf.host
+    val port get() = conf.port
+    // AmneziaWG (در WireGuard ساده همه صفر و نوع‌ها ۱ تا ۳)
+    private val s1 = conf.num("s1")
+    private val s2 = conf.num("s2")
+    private val s3 = conf.num("s3")
+    private val h1 = conf.range("h1") ?: 1L..1L
+    private val h2 = conf.range("h2") ?: 2L..2L
+    private val h3 = conf.range("h3") ?: 3L..3L
+    private val headerKey = conf.headerKey
+    private val trailers = conf.flag("randomtrailers")
+
+    init {
+        require(headerKey == null || minOf(s1, s2, s3) >= NONCE) { "wireguard: bad config: S1-S3 with a header key" }
+    }
 
     /** وضعیت یک دست‌دادن فرستاده‌شده تا جوابش سنجیده شود */
     class Sent internal constructor(
@@ -56,7 +65,7 @@ class WgHello private constructor(
 
         val sender = rnd.nextInt()
         val msg = ByteArray(INIT_LEN)
-        putLe32(msg, 0, pick(awg.h1))
+        putLe32(msg, 0, pick(h1))
         putLe32(msg, 4, sender.toLong())
         ePub.copyInto(msg, 8)
         encStatic.copyInto(msg, 40)
@@ -64,12 +73,15 @@ class WgHello private constructor(
         val mac1 = KCrypto.blake2s(msg.copyOf(116), 16, KCrypto.hash(LABEL_MAC1, serverPub))
         mac1.copyInto(msg, 116)
         // mac2 صفر می‌ماند (فقط وقتی سرور زیر فشار کوکی خواسته باشد لازم است)
-        val pad = ByteArray(awg.s1).also { rnd.nextBytes(it) }
-        val junk = List(awg.jc) {
-            val n = if (awg.jmax > awg.jmin) awg.jmin + rnd.nextInt(awg.jmax - awg.jmin + 1) else awg.jmin
-            ByteArray(n.coerceIn(1, 1280)).also { j -> rnd.nextBytes(j) }
+        val pad = random(s1)
+        val room = MAX_PACKET - s1 - INIT_LEN
+        val tail = random(if (trailers && room > 0) rnd.nextInt(room) else 0)
+        val (jmin, jmax) = conf.num("jmin") to conf.num("jmax")
+        val junk = List(conf.num("jc").coerceAtMost(MAX_JUNK)) {
+            random((jmin + (if (jmax > jmin) rnd.nextInt(jmax - jmin + 1) else 0)).coerceIn(1, MAX_PACKET))
         }
-        return Sent(junk, pad + msg, sender, ePriv, ck, h)
+        val signs = (1..5).mapNotNull { conf.packet(it) }.mapNotNull { signature(it, nowMs) }
+        return Sent(signs + junk, pad + hide(pad, msg) + tail, sender, ePriv, ck, h)
     }
 
     /**
@@ -78,9 +90,8 @@ class WgHello private constructor(
      * زنده است و بسته را خوانده.
      */
     fun answers(packet: ByteArray, s: Sent): Boolean {
-        if (packet.size == awg.s2 + RESP_LEN) {
-            val m = packet.copyOfRange(awg.s2, packet.size)
-            if (getLe32(m, 0) !in awg.h2 || getLe32(m, 8).toInt() != s.sender) return false
+        message(packet, s2, RESP_LEN, h2)?.let { m ->
+            if (getLe32(m, 8).toInt() != s.sender) return false
             val eR = m.copyOfRange(12, 44)
             var ck = kdf(s.ck, eR, 1)[0]
             var h = KCrypto.hash(s.h, eR)
@@ -90,12 +101,37 @@ class WgHello private constructor(
             h = KCrypto.hash(h, t[1])
             return KCrypto.open(t[2], KCrypto.wgNonce(0), m.copyOfRange(44, 60), h) != null
         }
-        // پیام کوکی: [نوع][شماره‌ی ما][۲۴ nonce][۳۲ کوکی رمزشده] (در AmneziaWG 2 با پیشوند تصادفی)
-        if (packet.size >= COOKIE_LEN) {
-            val m = packet.copyOfRange(packet.size - COOKIE_LEN, packet.size)
-            return getLe32(m, 0) in awg.h3 && getLe32(m, 4).toInt() == s.sender
+        // پیام کوکی: [نوع][شماره‌ی ما][۲۴ nonce][۳۲ کوکی رمزشده]
+        return message(packet, s3, COOKIE_LEN, h3)?.let { getLe32(it, 4).toInt() == s.sender } == true
+    }
+
+    /** پیامی به طول len پس از pad بایت پیشوند، باز شده، اگر نوعش همین است؛ وگرنه null */
+    private fun message(packet: ByteArray, pad: Int, len: Int, type: LongRange): ByteArray? {
+        if (packet.size != pad + len && !(trailers && packet.size > pad + len)) return null
+        return hide(packet, packet.copyOfRange(pad, pad + len)).takeIf { getLe32(it, 0) in type }
+    }
+
+    /** پوشاندن و باز کردن سرآیند (نسل ۳) یکی است؛ بی کلید خود پیام */
+    private fun hide(pad: ByteArray, msg: ByteArray): ByteArray =
+        if (headerKey == null) msg else KCrypto.chachaXor(headerKey, 0, pad.copyOf(NONCE), msg)
+
+    private fun random(n: Int) = ByteArray(n).also { rnd.nextBytes(it) }
+
+    /** بسته‌ی امضا از برچسب‌هایش، مثل هسته: b بایت‌های ثابت، r تصادفی، rc حرف، rd رقم، t زمان؛ null اگر چیزی نمی‌ماند */
+    private fun signature(spec: String, nowMs: Long): ByteArray? {
+        val out = TAG.findAll(spec).fold(ByteArray(0)) { a, m ->
+            val v = m.groupValues[2].trim()
+            val n = (v.toIntOrNull() ?: 0).coerceIn(0, MAX_PACKET)
+            a + when (m.groupValues[1]) {
+                "b" -> v.removePrefix("0x").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                "r" -> random(n)
+                "rc" -> ByteArray(n) { LETTERS[rnd.nextInt(LETTERS.length)].code.toByte() }
+                "rd" -> ByteArray(n) { ('0' + rnd.nextInt(10)).code.toByte() }
+                "t" -> ByteArray(4) { (nowMs / 1000 ushr (24 - 8 * it)).toByte() }
+                else -> ByteArray(0)
+            }
         }
-        return false
+        return out.takeIf { it.isNotEmpty() }
     }
 
     private fun pick(r: LongRange): Long = if (r.first == r.last) r.first else r.first + (rnd.nextLong() and Long.MAX_VALUE) % (r.last - r.first + 1)
@@ -107,6 +143,12 @@ class WgHello private constructor(
         const val INIT_LEN = 148
         const val RESP_LEN = 92
         const val COOKIE_LEN = 64
+        /** nonce پوشش سرآیند: اول پیشوند تصادفی هر پیام */
+        private const val NONCE = 12
+        private const val MAX_PACKET = 1280
+        private const val MAX_JUNK = 16
+        private const val LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private val TAG = Regex("<([a-z]+)([^>]*)>")
 
         /** KDF وایرگارد با HMAC-BLAKE2s: n کلید ۳۲ بایتی */
         internal fun kdf(key: ByteArray, input: ByteArray, n: Int): List<ByteArray> {
@@ -140,44 +182,12 @@ class WgHello private constructor(
             return v
         }
 
-        /** a header type is a 32-bit field: anything outside it is clamped (a span past it made pick() divide by zero) */
-        private const val U32 = 0xffffffffL
-
-        /** «123» یا «100-200» (AmneziaWG 2)؛ پیش‌فرض نوع ساده‌ی وایرگارد */
-        internal fun range(v: String?, def: Long): LongRange {
-            val s = v?.trim().orEmpty()
-            if (s.isEmpty()) return def..def
-            val p = s.split("-").mapNotNull { it.trim().toLongOrNull()?.coerceIn(0L, U32) }
-            return when {
-                p.size == 2 && p[0] <= p[1] -> p[0]..p[1]
-                p.size == 1 -> p[0]..p[0]
-                else -> def..def
-            }
+        /** از متن کانفیگ WireGuard / AmneziaWG؛ null اگر چیزی که لازم است نبود یا خراب بود */
+        fun of(cfg: String): WgHello? = try {
+            WgHello(WgConf.parse(cfg))
+        } catch (e: RuntimeException) {
+            android.util.Log.w("KankiPing", e.message ?: e.javaClass.simpleName)
+            null
         }
-
-        /** از متن کانفیگ WireGuard / AmneziaWG؛ null اگر چیزی که لازم است نبود */
-        fun of(cfg: String): WgHello? = runCatching {
-            val kv = HashMap<String, String>()
-            cfg.lines().forEach { line ->
-                val p = line.split("=", limit = 2)
-                if (p.size == 2) kv.putIfAbsent(p[0].trim().lowercase(), p[1].trim())
-            }
-            val dec = Base64.getDecoder()
-            val priv = dec.decode(kv["privatekey"] ?: return null)
-            val spub = dec.decode(kv["publickey"] ?: return null)
-            val psk = kv["presharedkey"]?.takeIf { it.isNotBlank() }?.let { dec.decode(it) } ?: ByteArray(32)
-            if (priv.size != 32 || spub.size != 32 || psk.size != 32) return null
-            val ep = kv["endpoint"] ?: return null
-            val host = ep.substringBeforeLast(":").removePrefix("[").removeSuffix("]")
-            val port = ep.substringAfterLast(":").trim().toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-            if (host.isBlank()) return null
-            fun i(k: String) = kv[k]?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val awg = Awg(
-                jc = i("jc").coerceAtMost(16), jmin = i("jmin").coerceAtMost(1280), jmax = i("jmax").coerceAtMost(1280),
-                s1 = i("s1").coerceAtMost(1024), s2 = i("s2").coerceAtMost(1024),
-                h1 = range(kv["h1"], 1), h2 = range(kv["h2"], 2), h3 = range(kv["h3"], 3),
-            )
-            WgHello(priv, KCrypto.publicKey(priv), spub, psk, host, port, awg)
-        }.getOrNull()
     }
 }

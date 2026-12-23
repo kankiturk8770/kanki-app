@@ -1,6 +1,5 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -53,7 +52,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** برگشتن از Tonkeeper (یا هر برنامه‌ی دیگر): سفارش TON باز همین حالا بررسی می‌شود، نه در دور ۳ ثانیه‌ی بعد */
+    /** برگشتن از ربات تلگرام: تمدیدی که آن‌جا شروع شده همین حالا بررسی می‌شود */
     override fun onResume() {
         super.onResume()
         AppState.from(this).onAppResume()
@@ -91,7 +90,7 @@ object LiveTest {
     @Volatile var pick: String? = null
     @Volatile var mode: String? = null
     @Volatile var games: String? = null
-    /** kk_nogate=1: گیمینگ بی دروازه (موتور خود کتابخانه‌ی امنزیا برای WireGuard/AmneziaWG)، فقط برای تست همان موتور */
+    /** kk_nogate=1: گیمینگ بی دروازه‌ی بازی‌ها، تا خود هسته‌ی WireGuard/AmneziaWG جدا تست شود */
     @Volatile var noGate = false
     @Volatile var gen = 0
 
@@ -139,11 +138,17 @@ fun App() {
 
     var splash by rememberSaveable { mutableStateOf(true) }
 
-    // بارگذاری اطلاعات و اتصال خودکار
+    // بارگذاری اطلاعات و اتصال خودکار. اتصال خودکار فقط یک بار برای هر باز شدن برنامه: چرخش صفحه یا برگشتن به آن، اتصالی را که
+    // کاربر خودش قطع کرده دوباره وصل نمی‌کند (خود همین اجرای برنامه در صفحه‌ی ذخیره‌شده می‌ماند)
+    val run = remember { android.os.Process.getStartElapsedRealtime() }
+    var autoRun by rememberSaveable { mutableLongStateOf(-1L) }
     LaunchedEffect(state.loggedIn) {
         if (state.loggedIn) {
             state.startupLoad()
-            if (state.autoConnect && state.vstate == VState.OFF && state.account != null) toggle()
+            if (autoRun != run) {
+                autoRun = run
+                if (state.autoConnect && state.vstate == VState.OFF && state.account != null) toggle()
+            }
         }
     }
 

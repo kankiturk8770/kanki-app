@@ -100,7 +100,7 @@ jobs:
           go-version-file: awg-core/go.mod
           cache-dependency-path: awg-core/go.sum
 
-      # هسته‌ی WireGuard/AmneziaWG (پوشه‌ی awg-core) برنامه‌ی جدای libawg.so است: همان amneziawg-go کتابخانه‌ی امنزیا، ولی
+      # هسته‌ی WireGuard/AmneziaWG (پوشه‌ی awg-core) برنامه‌ی جدای libawg.so است: amneziawg-go رسمی امنزیا، ولی
       # کارت VPN را سرویس خود برنامه می‌سازد (در گیمینگ پشت دروازه‌ی بازی‌ها).
       - name: ساخت هسته‌ی WireGuard/AmneziaWG (libawg.so)
         working-directory: awg-core

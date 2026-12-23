@@ -15,9 +15,7 @@ data class Account(
     val username: String,
     val status: String,
     val dataRemaining: String,
-    val used: String,
     val connections: String,
-    val timeRemaining: String,
     val expiry: String,
     val configs: List<ConfigLink>,
     /** زمان انقضا (میلی‌ثانیه)؛ null یعنی نامحدود */
@@ -49,10 +47,10 @@ data class AwgRoute(val via: String, val direct: String)
 /** جایی که ترافیک یک سرور واقعاً از آن به اینترنت می‌رود (برای کانفیگ تانل، سرور خارج؛ نه سرور ایران) */
 data class ExitInfo(val ip: String, val iso: String, val city: String, val geo: Geo?)
 
-/** exit: جایی که ترافیک این لینک از آن به اینترنت می‌رود (پنل ۳.۶.۳ به بعد) */
 /**
- * یک لینک Xray از داده‌ی صفحه‌ی اشتراک. پنل (طرح بعدی) می‌تواند خودش بگوید این لینک تانل است یا مستقیم (`via`) و با کدام
- * لینک دیگر یک ردیف است (`group`)؛ اگر نگفت، برنامه از روی اسم حدس می‌زند (اسم کپی تانل با «🇮🇷→» شروع می‌شود).
+ * یک لینک Xray از داده‌ی صفحه‌ی اشتراک. exit: جایی که ترافیک این لینک از آن به اینترنت می‌رود. پنل خودش می‌گوید این لینک از تانل
+ * ایران است، مستقیم یا از CDN (`via`: tunnel، direct، cdn) و مال کدام اینباند است (`group`: یکی برای همه‌ی لینک‌های یک اینباند)؛
+ * اگر نگفت (پنل قدیمی)، از روی اسم فهمیده می‌شود ([xraySide]).
  */
 data class XrayLink(val name: String, val link: String, val exit: ExitInfo? = null, val via: String = "", val group: String = "")
 
@@ -61,7 +59,6 @@ object SubscriptionApi {
 
     /** «https://میزبان[:پورت]» های یک فهرست (ویرگول، فاصله یا خط تازه)؛ مسیر (/admin، /sub/…) و / آخر حذف می‌شود */
     fun parseHosts(spec: String): List<String> = PanelLink.hosts(spec)
-
 
     /** اگر کاربر فقط کد را وارد کند، این آدرس (null = این نسخه آدرسی نمی‌شناسد؛ لینک کامل لازم است) */
     val DEFAULT_HOST: String? get() = CONFIGURED.firstOrNull()
@@ -363,11 +360,9 @@ object SubscriptionApi {
                 limitGb != null && usedGb != null -> String.format(java.util.Locale.US, "%.2f GB", (limitGb - usedGb).coerceAtLeast(0.0))
                 else -> after("Data remaining")
             },
-            used = if (usedGb != null) String.format(java.util.Locale.US, "%.2f GB", usedGb) else after("Used traffic"),
             // پنل عدد اتصال را با جاوااسکریپت صفحه می‌نویسد (در متن ثابت فقط «—» است)؛ از داده‌ی صفحه: وصل الان / سقف حساب (۰ = بی‌سقف)
             connections = d0?.takeIf { it.has("max_conn") }?.let { "${it.optInt("online", 0)} / ${it.optInt("max_conn", 0).let { m -> if (m > 0) "$m" else "∞" }}" }
                 ?: after("Connections"),
-            timeRemaining = if (expiresAt != null) PanelTime.remaining(expiresAt) else "نامحدود",
             expiry = if (expiresAt != null) PanelTime.jalali(expiresAt) else "—",
             configs = configs,
             expiresAt = expiresAt,
@@ -379,7 +374,7 @@ object SubscriptionApi {
                     .map {
                         XrayLink(
                             it.optString("name"), it.optString("link").trim(), exitOf(it),
-                            via = it.optString("via").trim().takeIf { v -> v == "tunnel" || v == "direct" }.orEmpty(),
+                            via = it.optString("via").trim().takeIf { v -> v == "tunnel" || v == "direct" || v == "cdn" }.orEmpty(),
                             group = it.optString("group").trim().take(80),
                         )
                     }
@@ -433,15 +428,11 @@ object SubscriptionApi {
     }
 }
 
-/** اطلاعات قابل نمایش یک کانفیگ (بدون کلیدها) */
+/** آدرس، MTU و راه (UDP یا TCP) یک کانفیگ، برای پینگ و جزئیات (بدون کلیدها) */
 data class ConfigInfo(
     val endpoint: String,
-    val address: String,
-    val dns: String,
     val mtu: String,
-    val obfuscation: String?,
     val transport: String = "UDP",
-    val cipher: String? = null,
 ) {
     val host: String get() = endpoint.substringBeforeLast(":").removePrefix("[").removeSuffix("]")
     val port: Int get() = endpoint.substringAfterLast(":", "").toIntOrNull() ?: 0
@@ -451,23 +442,14 @@ data class ConfigInfo(
             if (XrayCfg.isXray(text)) {
                 val link = text.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) }?.substringAfter("=")?.trim().orEmpty()
                 val (h, p) = runCatching { XrayCfg.endpoint(link) }.getOrDefault("—" to 0)
-                val detail = XrayCfg.detail(link)
-                // mKCP روی UDP است؛ بقیه‌ی ترنسپورت‌های Xray روی TCP
-                return ConfigInfo(endpoint = "$h:$p", address = "—", dns = "—", mtu = "خودکار", obfuscation = detail.ifBlank { null }, transport = if (detail.contains("KCP")) "UDP" else "TCP", cipher = XrayCfg.protoName(link))
+                return ConfigInfo(endpoint = "$h:$p", mtu = "خودکار", transport = if (XrayCfg.overUdp(link)) "UDP" else "TCP")
             }
             val m = mutableMapOf<String, String>()
             text.lines().forEach { line ->
                 val p = line.split("=", limit = 2)
                 if (p.size == 2) m.putIfAbsent(p[0].trim().lowercase(), p[1].trim())
             }
-            val jc = m["jc"]
-            return ConfigInfo(
-                endpoint = m["endpoint"] ?: "—",
-                address = m["address"] ?: "—",
-                dns = m["dns"] ?: "—",
-                mtu = m["mtu"] ?: "خودکار",
-                obfuscation = if (jc != null) "فعال · Jc $jc" else null,
-            )
+            return ConfigInfo(endpoint = m["endpoint"] ?: "—", mtu = m["mtu"] ?: "خودکار")
         }
     }
 }
@@ -561,7 +543,6 @@ fun parseSize(s: String): Double? {
     }
 }
 
-
 /** تبدیل تاریخ انقضای پنل به «X روز و Y ساعت» و تاریخ شمسی */
 object PanelTime {
     /** زمان ISO (مثل 2026-12-13T05:21:37Z) → میلی‌ثانیه؛ تاریخ خالی یا قدیمی یعنی نامحدود */
@@ -571,37 +552,6 @@ object PanelTime {
             ?: runCatching { java.time.OffsetDateTime.parse(v).toInstant().toEpochMilli() }.getOrNull()
             ?: return null
         return if (ms < 946684800000L) null else ms // قبل از سال ۲۰۰۰ = بدون انقضا
-    }
-
-    fun remaining(at: Long, now: Long = System.currentTimeMillis()): String {
-        val diff = at - now
-        if (diff <= 0) return "منقضی شده"
-        val hours = diff / 3_600_000
-        val d = hours / 24
-        val h = hours % 24
-        return when {
-            d > 0 && h > 0 -> "$d روز و $h ساعت"
-            d > 0 -> "$d روز"
-            h > 0 -> "$h ساعت"
-            else -> "${(diff / 60_000).coerceAtLeast(1)} دقیقه"
-        }
-    }
-
-    /** زمان مانده برای نمایش، به زبان برنامه (انگلیسی: «3 days 4 h») */
-    fun remainingShown(at: Long?, now: Long = System.currentTimeMillis()): String {
-        if (at == null) return tr("نامحدود")
-        if (!LangState.en) return remaining(at, now)
-        val diff = at - now
-        if (diff <= 0) return "Expired"
-        val hours = diff / 3_600_000
-        val d = hours / 24
-        val h = hours % 24
-        return when {
-            d > 0 && h > 0 -> "$d ${if (d == 1L) "day" else "days"} $h h"
-            d > 0 -> "$d ${if (d == 1L) "day" else "days"}"
-            h > 0 -> "$h h"
-            else -> "${(diff / 60_000).coerceAtLeast(1)} min"
-        }
     }
 
     /**

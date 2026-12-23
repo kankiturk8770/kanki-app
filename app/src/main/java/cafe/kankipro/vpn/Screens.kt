@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +27,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -45,18 +46,30 @@ fun isWebUrl(url: String): Boolean =
     url.none { it.isWhitespace() || it.isISOControl() } && Uri.parse(url).let { u -> u.scheme?.lowercase() in setOf("https", "http") && !u.host.isNullOrEmpty() }
 
 /** opens a web page in the browser; false when [url] is not one or nothing on the phone opens it */
-fun openUrl(ctx: Context, url: String): Boolean {
-    if (!isWebUrl(url)) return false
-    return try {
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (e: android.content.ActivityNotFoundException) {
-        android.util.Log.w("KankiUi", "no app opens ${Uri.parse(url).host}")
-        false
-    }
+fun openUrl(ctx: Context, url: String): Boolean =
+    isWebUrl(url) && start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+/** starts another app's screen; false (and logged) when nothing on the phone opens it */
+private fun start(ctx: Context, i: Intent): Boolean = try {
+    ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (e: android.content.ActivityNotFoundException) {
+    android.util.Log.w("KankiUi", "no app opens ${i.action}")
+    false
 }
 
-fun openSupport(ctx: Context) = openUrl(ctx, SUPPORT_URL)
+fun openSupport(ctx: Context) { if (!openUrl(ctx, SUPPORT_URL)) toast(ctx, NO_TELEGRAM) }
+
+/** صفحه‌ی VPN تنظیمات اندروید: «همیشه روشن» و بستن اینترنت بی VPN فقط آن‌جاست */
+private fun openVpnSettings(ctx: Context) = toast(
+    ctx,
+    if (start(ctx, Intent(android.provider.Settings.ACTION_VPN_SETTINGS))) "Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید"
+    else "تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید.",
+)
+
+private fun shareBot(ctx: Context) {
+    start(ctx, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText()), tr("معرفی کانکی")))
+}
 
 /** متن «معرفی به دوستان» به زبان برنامه، با ربات BOT_URL */
 fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 امنزیا، وایرگارد و هیستریا با یک اشتراک") + "\n" + trf("تست رایگان: %s", BOT_URL)
@@ -232,24 +245,11 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                     setTheme = { state.setTheme(it) },
                     setLang = { state.setLang(it) },
                     openSplit = { showSplit = true },
-                    openKill = {
-                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        toast(ctx, "Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید")
-                    },
+                    openKill = { openVpnSettings(ctx) },
                     guide = { startGuide() },
                     buy = { state.renewInBot() },
                     support = { openSupport(ctx) },
-                    share = {
-                        runCatching {
-                            ctx.startActivity(
-                                Intent.createChooser(
-                                    Intent(Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(Intent.EXTRA_TEXT, shareText()),
-                                    tr("معرفی کانکی"),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
-                    },
+                    share = { shareBot(ctx) },
                     logout = { askLogout = true },
                 ),
                 onCloseTip = { state.markTip("settings") },
@@ -307,42 +307,38 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     val scope = rememberCoroutineScope()
     val a = state.account
 
-    // سرعت لحظه‌ای، زمان اتصال و پینگ زنده
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // سرعت لحظه‌ای، زمان اتصال و پینگ زنده؛ فقط وقتی صفحه جلوی چشم است (در پس‌زمینه باتری و حجم مصرف نمی‌شود)
     var rx by remember { mutableLongStateOf(0L) }
     var tx by remember { mutableLongStateOf(0L) }
-    /** مصرف کل این اتصال (دریافت + ارسال) */
-    var session by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(state.vstate) {
-        var last: Pair<Long, Long>? = null
-        var tick = 0
-        while (state.vstate == VState.ON) {
-            now = System.currentTimeMillis()
-            val s = VpnEngine.stats()
-            if (s != null) {
-                last?.let { p -> rx = (s.first - p.first).coerceAtLeast(0); tx = (s.second - p.second).coerceAtLeast(0) }
-                last = s
-                session = s.first + s.second
+    var elapsed by remember { mutableStateOf<Long?>(null) }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(state.vstate, life) {
+        life.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var last: Pair<Long, Long>? = null
+            var tick = 0
+            var sample: kotlinx.coroutines.Job? = null
+            while (state.vstate == VState.ON) {
+                elapsed = VpnEngine.elapsedSec()
+                val s = VpnEngine.stats()
+                if (s != null) {
+                    last?.let { p -> rx = (s.first - p.first).coerceAtLeast(0); tx = (s.second - p.second).coerceAtLeast(0) }
+                    last = s
+                }
+                // نمودار زنده‌ی پینگ (هر ۳ ثانیه یک نمونه‌ی سبک؛ تا قبلی تمام نشده، بعدی نه)
+                if (tick % 3 == 0 && sample?.isActive != true) sample = launch { state.samplePing() }
+                tick++
+                delay(1000)
             }
-            if (tick % 3 == 0) launch { state.samplePing() }   // نمودار زنده‌ی پینگ (هر ۳ ثانیه یک نمونه‌ی سبک)
-            tick++
-            delay(1000)
         }
-        rx = 0; tx = 0; session = 0
+        rx = 0; tx = 0; elapsed = null
     }
     // هشدارهای زمانی (مثل روزهای باقی‌مانده) هر دقیقه دوباره بررسی شوند
-    LaunchedEffect(Unit) { while (true) { delay(60_000); now = System.currentTimeMillis() } }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(60_000) } } }
     val alert = robotAlertFor(a, now, state.error, state.errorDetail)?.takeIf { it.id !in state.dismissed }
 
-    // سروری که روی نقشه نشان داده می‌شود: وقتی وصل است همان سرور، وگرنه انتخاب همین حالت
-    val shownNode = when {
-        state.vstate != VState.OFF -> state.node
-        state.mode == KMode.GAME -> state.gameNode ?: state.node
-        state.mode == KMode.FILTER && !state.filterAuto -> if (state.filterProto.startsWith("xray-")) state.filterProto else state.filterNode
-        else -> state.node
-    }
-    // پروتکل سرور نشان‌داده‌شده (انتخاب دستی Xray در ضد فیلتر شناسه‌ی اینباند است)
-    val shownProto = if (shownNode?.startsWith("xray") == true && state.vstate == VState.OFF) "xray" else state.proto
+    // سرور و پروتکل کارت «سرور» و نقشه: وقتی وصل است همان اتصال، وگرنه انتخاب همین حالت
+    val (shownNode, shownProto) = state.shownPick()
     // چیپ بالای نقشه: قبل از اتصال کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
     // (که از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور)
     val viaExit = state.vstate == VState.ON
@@ -357,7 +353,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         livePing = state.ping,
         pingHist = state.pingHist.toList(),
         rx = rx, tx = tx,
-        elapsedSec = if (state.vstate == VState.ON && VpnEngine.connectedAt > 0) ((now - VpnEngine.connectedAt) / 1000).coerceAtLeast(0) else null,
+        elapsedSec = elapsed,
         sub = a?.let { subUi(it, now) },
         alert = alert,
         countries = countries,
@@ -445,7 +441,6 @@ private fun subUi(a: Account, now: Long): SubUi {
 /** پنل‌های گیمینگ و ضد فیلتر */
 @Composable
 private fun ModeSheets(state: AppState) {
-    val scope = rememberCoroutineScope()
     // بسته‌اند: هیچ چیز ساخته نمی‌شود (وگرنه با هر نتیجه‌ی پینگ کل صفحه‌ی خانه دوباره حساب می‌شد)
     if (!state.gameSheet && !state.filterSheet) return
     val a = state.account ?: return
@@ -572,7 +567,7 @@ private fun ServersTab(state: AppState) {
     // کارت‌ها بر اساس کشور (Xray هم زیر کشور خودش می‌رود اگر اسمش کشور را بگوید)
     // کشور هر کانفیگ = کشور خروجی واقعی سرورش (از پنل یا از داخل تونل)، نه کشور Endpoint
     val groups = usable.groupBy { l -> state.isoOfNode(l.node) ?: ("node:" + l.node) }
-    val selKey = "${state.node}/${state.protoKey()}"
+    val selKey = "${state.node}/${state.proto}"
     val cards = groups.map { (key, links) ->
         val iso = key.takeIf { !it.startsWith("node:") }
         // چند سرور جدا در یک کشور (کانفیگ‌هایی که از یک IP خارج می‌شوند یک سرورند)
@@ -713,8 +708,7 @@ private fun AppPickerPanel(title: String, sub: String, selected: List<String>, o
                             Modifier.fillMaxWidth().clickable { onToggle(app.pkg) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            app.icon?.let { Image(it, null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))) }
-                                ?: Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(K.Surface))
+                            Image(app.icon, null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 T(app.label, size = 14.sp)

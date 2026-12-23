@@ -99,7 +99,7 @@ run() { # label pick nogate games mode
 # addresses (straight and through Iran) as two devices for a while
 run "WireGuard tunnel, gaming" "$(pickof wireguard tunnel)"
 run "WireGuard direct, gaming (libawg + gate)" "$(pickof wireguard direct)"
-run "WireGuard direct, amnezia engine (no gate)" "$(pickof wireguard direct)" 1
+run "WireGuard direct, without the games gate" "$(pickof wireguard direct)" 1
 run "AmneziaWG direct, gaming" "$(pickof amneziawg-direct direct)"
 run "AmneziaWG tunnel, gaming" "$(pickof amneziawg tunnel)"
 run "WireGuard direct, gaming, Chrome NOT a game (must be closed)" "$(pickof wireguard direct)" 0 "com.example.notagame"

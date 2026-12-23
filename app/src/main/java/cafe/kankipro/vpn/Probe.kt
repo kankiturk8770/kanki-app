@@ -27,8 +27,7 @@ import java.net.SocketTimeoutException
  * را فقط به صاحب VPN می‌دهد؛ اگر نشد، همان مسیر عادی (جواب درست، فقط پینگ کمی بیشتر).
  */
 object Probe {
-    /** یک بار انتظار برای جواب؛ سرور سالم در کمتر از این جواب می‌دهد */
-    /** ۱.۴۵: دو تلاش × ۱۲۵۰ = حداکثر ۲٫۵ ثانیه برای هر سرور */
+    /** یک بار انتظار برای جواب؛ سرور سالم در کمتر از این جواب می‌دهد (دو تلاش: حداکثر ۲٫۵ ثانیه برای هر سرور) */
     private const val WAIT_MS = 1250
     private const val TRIES = 2
 
@@ -194,7 +193,7 @@ object Probe {
         return runCatching {
             udp(net).use { s ->
                 var sent: QuicPing? = null
-                exchange(s, InetSocketAddress(ip, u.port), { listOf(QuicPing(u.obfsPassword).also { sent = it }.packet) }) { p -> sent?.answers(p) == true }
+                exchange(s, InetSocketAddress(ip, u.port), { QuicPing(u.obfs).also { sent = it }.packets }) { p -> sent?.answers(p) == true }
             }
         }.getOrNull()
     }

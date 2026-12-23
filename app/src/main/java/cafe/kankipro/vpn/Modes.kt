@@ -35,11 +35,6 @@ object Modes {
 
     fun familyProtos(f: String): List<String> = GAME_FAMILIES.firstOrNull { it.first == f }?.second ?: emptyList()
 
-    /**
-     * امتیاز یک کانفیگ برای بازی (کمتر = بهتر): میانگین پینگ + لرزش × ۳ + درصد افت × ۲۰.
-     * لرزش میانگین فرق رفت‌وبرگشت بسته‌های پشت‌سرهم است. یک مسیر ۵۰ میلی‌ثانیه‌ی پرنوسان از یک مسیر
-     * ۶۰ میلی‌ثانیه‌ی صاف عقب می‌افتد. null وقتی هیچ جوابی نیامد.
-     */
     /** کیفیت یک کانفیگ برای بازی: درصد افت، لرزش (ms)، امتیاز و تعداد بسته‌های سنجش */
     data class GameQ(val loss: Int, val jitter: Long, val score: Double, val n: Int)
 
@@ -70,6 +65,11 @@ object Modes {
         else -> 1
     }
 
+    /**
+     * امتیاز یک کانفیگ برای بازی (کمتر = بهتر): میانگین پینگ + لرزش × ۳ + درصد افت × ۲۰.
+     * لرزش میانگین فرق رفت‌وبرگشت بسته‌های پشت‌سرهم است. یک مسیر ۵۰ میلی‌ثانیه‌ی پرنوسان از یک مسیر
+     * ۶۰ میلی‌ثانیه‌ی صاف عقب می‌افتد. null وقتی هیچ جوابی نیامد.
+     */
     fun gameScore(series: List<Long?>): Double? {
         val ok = series.filterNotNull()
         if (ok.isEmpty()) return null
@@ -78,7 +78,6 @@ object Modes {
         val loss = series.count { it == null } * 100.0 / series.size
         return avg + jitter * 3 + loss * 20
     }
-
 
     /** اسم شبکه‌ی فعلی برای حافظه‌ی اپراتور: «wifi» یا کد اپراتور موبایل (مثل 43235 ایرانسل) */
     // allNetworks: the only synchronous way to see the phone's real (non-VPN) network while the app's own VPN is up
@@ -96,6 +95,5 @@ object Modes {
             }
         }
     }.getOrDefault("x")
-
 
 }

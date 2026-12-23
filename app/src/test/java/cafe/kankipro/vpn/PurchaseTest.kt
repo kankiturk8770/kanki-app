@@ -21,7 +21,7 @@ class PurchaseTest {
     private val other = "kanki-9-abcdefghijabcdefghij"
 
     private fun acc(limit: Double?, used: Double?, exp: Long?, status: String = "Active") = Account(
-        username = "u", status = status, dataRemaining = "", used = "", connections = "0 / 1", timeRemaining = "", expiry = "",
+        username = "u", status = status, dataRemaining = "", connections = "0 / 1", expiry = "",
         configs = emptyList(), expiresAt = exp, limitGb = limit, usedGb = used,
     )
 

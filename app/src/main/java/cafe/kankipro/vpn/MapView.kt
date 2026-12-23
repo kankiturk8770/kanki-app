@@ -25,7 +25,7 @@ object MapData {
     fun load(ctx: Context): List<Country> {
         countries?.let { return it }
         val out = ArrayList<Country>()
-        runCatching {
+        try {
             val txt = ctx.assets.open("countries.geojson").bufferedReader().use { it.readText() }
             val feats = JSONObject(txt).optJSONArray("features") ?: JSONArray()
             for (i in 0 until feats.length()) {
@@ -64,6 +64,10 @@ object MapData {
                 }
                 out.add(Country(iso.uppercase(), path, mnX, mxX, mnY, mxY))
             }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
+        } catch (e: org.json.JSONException) {
+            android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
         }
         countries = out
         return out

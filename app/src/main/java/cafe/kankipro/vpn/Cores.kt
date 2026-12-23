@@ -9,6 +9,27 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * how often a core that exits by itself is started again behind the same VPN card: at most [max] times in a row. A core that lived
+ * [calmMs] counts as healthy and starts the count over, so a crash loop always ends.
+ */
+internal class RestartBudget(private val max: Int = 3, private val calmMs: Long = 60_000) {
+    private var used = 0
+    private var last = 0L
+
+    @Synchronized
+    fun allow(now: Long): Boolean {
+        if (used > 0 && now - last >= calmMs) used = 0
+        if (used >= max) return false
+        used++
+        last = now
+        return true
+    }
+
+    @Synchronized
+    fun reset() { used = 0 }
+}
+
+/**
  * خاموش کردن قطعی هسته‌ها (libxray.so و libawg.so، پروسه‌های فرزند همین برنامه): اول خواهش (SIGTERM)، تا [GRACE_MS] صبر، بعد
  * کشتن اجباری و باز صبر. صبر روی یک رشته‌ی جداست، چون قطع از onDestroy و onRevoke روی رشته‌ی اصلی می‌رسد؛ هسته‌ی بعدی پیش از
  * شروع با [awaitGone] منتظر رفتن قبلی می‌ماند، پس هیچ‌وقت دو هسته یک پورت یا یک کارت VPN را نگه نمی‌دارند.

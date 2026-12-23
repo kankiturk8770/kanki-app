@@ -152,27 +152,24 @@ class KankiTileService : TileService() {
 
 // ------------------------------------------------------------------ فهرست برنامه‌های نصب‌شده (تونل‌زنی انتخابی)
 
-data class AppItem(val pkg: String, val label: String, val icon: ImageBitmap?)
+data class AppItem(val pkg: String, val label: String, val icon: ImageBitmap)
 
 object AppsRepo {
-    @Volatile
-    private var cache: List<AppItem>? = null
+    /** آیکون‌های خوانده‌شده (بسته ← آیکون)؛ خود فهرست هر بار از سیستم پرسیده می‌شود تا برنامه‌ی تازه‌نصب همان لحظه دیده شود */
+    private val icons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
 
     fun load(ctx: Context): List<AppItem> {
-        cache?.let { return it }
         val pm = ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val list = pm.queryIntentActivities(main, 0)
+        return pm.queryIntentActivities(main, 0)
             .map { it.activityInfo.applicationInfo }
             .distinctBy { it.packageName }
             .filter { it.packageName != ctx.packageName }
             .map { ai ->
-                val icon = runCatching { pm.getApplicationIcon(ai).toBitmap(72, 72).asImageBitmap() }.getOrNull()
+                val icon = icons.getOrPut(ai.packageName) { pm.getApplicationIcon(ai).toBitmap(72, 72).asImageBitmap() }
                 AppItem(ai.packageName, pm.getApplicationLabel(ai).toString(), icon)
             }
             .sortedBy { it.label.lowercase() }
-        cache = list
-        return list
     }
 }
 

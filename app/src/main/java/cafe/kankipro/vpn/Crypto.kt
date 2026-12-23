@@ -2,6 +2,9 @@ package cafe.kankipro.vpn
 
 import java.math.BigInteger
 
+/** هگز با حروف کوچک */
+internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+
 /*
  * رمزنگاری کوچکی که پینگ واقعی لازم دارد (بدون وابستگی به اندروید، تا روی کامپیوتر هم تست شود):
  *   X25519 (RFC 7748)، BLAKE2s (RFC 7693) و HMAC آن، ChaCha20-Poly1305 (RFC 8439).
@@ -207,7 +210,7 @@ object KCrypto {
         return out
     }
 
-    private fun chachaXor(key: ByteArray, counter: Int, nonce: ByteArray, data: ByteArray): ByteArray {
+    fun chachaXor(key: ByteArray, counter: Int, nonce: ByteArray, data: ByteArray): ByteArray {
         val out = ByteArray(data.size)
         var c = counter
         var off = 0

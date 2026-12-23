@@ -5,13 +5,10 @@ import kotlinx.coroutines.withContext
 
 // بخشی از AppState (وضعیت در AppState.kt): نام، مکان و راه (تانل یا مستقیم) هر سرور
 
-internal fun AppState.nodeName(n: String) = placeName(n)
-
 // پنل ۳.۹.۴ به بعد (وقتی ادمین تیک «این سرور تانل دارد» را بزند) برای هر سرور کانفیگ دوم از راه تانل ایران هم می‌دهد:
 // وایرگارد، امنزیا و هیستریا.
 // همه به شکل یک سرور جدا با شناسه‌ی «<شناسه‌ی سرور>@tunnel». کشور و شهرش همان سرور اصلی است؛ فقط برچسبش فرق دارد.
-/** شناسه‌ی سرور اصلیِ کانفیگ تانل (برای بقیه همان شناسه) */
-/** سرور یک کانفیگ: «n2@tunnel» و ورودی‌های دیگر تانل «n2~3@tunnel» (پنل ۳.۶۷) هر دو مال «n2»‌اند */
+/** شناسه‌ی سرور اصلیِ کانفیگ تانل ([nodeParent])؛ برای بقیه همان شناسه */
 fun AppState.parentOf(id: String) = nodeParent(id)
 
 fun AppState.isTunnelTwin(id: String?) = id?.endsWith(TUNNEL_TWIN) == true
@@ -24,7 +21,7 @@ private fun AppState.hasTwin(id: String) = account?.configs?.any { it.node == id
  */
 fun AppState.tunnelTag(id: String): String? = when {
     isTunnelTwin(id) -> {
-        // اسم‌هایی که خود پنل داده (nodeName حالا «کشور · شهر» است و برای هر دو یکی است)
+        // اسم‌هایی که خود پنل داده (placeName «کشور · شهر» است و برای هر دو یکی است)
         fun panelName(x: String) = account?.configs?.firstOrNull { it.node == x }?.nodeName?.trim().orEmpty()
         val n = panelName(id)
         val p = panelName(parentOf(id))
@@ -50,11 +47,15 @@ fun AppState.cfgTag(id: String, p: String): String? = when {
     else -> tunnelTag(id)
 }
 
-/** نوع یک لینک Xray («VLESS XHTTP»، «Trojan») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
-fun AppState.xrayKind(id: String, p: String): String? {
-    if (p != "xray") return null
-    val n = account?.xrayById?.get(id)?.name ?: return null
-    return n.substringAfterLast('·').trim().removeSuffix("(تانل)").trim().takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
+/** نوع یک لینک Xray («VLESS XHTTP»، «Trojan · CDN») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
+fun AppState.xrayKind(id: String, p: String): String? =
+    if (p == "xray") account?.xrayById?.get(id)?.name?.let { xrayKindOf(it) } else null
+
+/** «🇩🇪 Germany · Trojan» ← «Trojan»، «🇩🇪 Germany · Trojan · CDN» ← «Trojan · CDN»؛ null اگر اسم چنین چیزی نمی‌گوید */
+fun xrayKindOf(name: String): String? {
+    val parts = name.split('·').map { it.trim().removeSuffix("(تانل)").trim() }
+    val kind = if (parts.last() == "CDN" && parts.size > 2) parts.takeLast(2).joinToString(" · ") else parts.last()
+    return kind.takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
 }
 
 /**
@@ -66,10 +67,7 @@ fun AppState.cfgSide(id: String, p: String): String = when {
     isTunnelTwin(id) -> "tunnel"
     p == "amneziawg-direct" -> "direct"
     p == "amneziawg" -> "tunnel"
-    // Xray: همان چیزی که پنل گفته (via)؛ پنل قدیمی: کپی تانل اسمش «🇮🇷→…» (۳.۳۹) یا «… (تانل)» (قدیمی‌تر) است
-    p == "xray" -> account?.xrayById?.get(id)?.let { x ->
-        x.via.ifBlank { if (xrayTunnelName(x.name)) "tunnel" else "direct" }
-    } ?: "direct"
+    p == "xray" -> account?.xrayById?.get(id)?.let { xraySide(it) } ?: "direct"
     else -> account?.viaProto?.get(id)?.get(p) ?: if (p == "wireguard") "tunnel" else "direct"
 }
 
@@ -84,6 +82,41 @@ fun AppState.xrayGroup(id: String): String {
             .let { n -> if (n.startsWith(IR_FLAG)) n.removePrefix(IR_FLAG).trimStart('→', ' ') else n }
             .ifBlank { id }
     }
+}
+
+/**
+ * راه یک لینک Xray: همان چیزی که پنل گفته (via؛ «cdn» هم از تانل ایران رد نمی‌شود، پس خانه‌ی مستقیم). پنل قدیمی: کپی تانل اسمش
+ * «🇮🇷→…» (۳.۳۹) یا «… (تانل)» (قدیمی‌تر) است
+ */
+fun xraySide(x: XrayLink): String = when (x.via) {
+    "tunnel" -> "tunnel"
+    "direct", "cdn" -> "direct"
+    else -> if (xrayTunnelName(x.name)) "tunnel" else "direct"
+}
+
+/**
+ * شناسه‌ی هر لینک Xray از متن خودش است؛ وقتی مدیر اینباند را عوض می‌کند (پورت، دامنه، اسم) همان اینباند لینک و شناسه‌ی تازه می‌گیرد.
+ * شناسه‌ی تازه‌ی همان انتخاب: همان group و همان راه (پنل بی group: همان اسم)، اول هم‌اسم؛ null اگر دیگر نیست.
+ */
+fun movedXray(old: Map<String, XrayLink>, now: Map<String, XrayLink>, id: String): String? {
+    if (id in now) return id
+    val was = old[id] ?: return null
+    val same = now.filterValues { x -> x.via == was.via && if (was.group.isBlank()) x.name == was.name else x.group == was.group }
+    return (same.entries.firstOrNull { it.value.name == was.name } ?: same.entries.firstOrNull())?.key
+}
+
+/**
+ * سرور و پروتکلی که صفحه‌ی اول نشان می‌دهد. وصل یا در حال اتصال: همان اتصال. قطع: انتخاب دستی همین حالت؛ در حالت خودکار آخرین
+ * سرور اگر مال همین حالت است، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت.
+ */
+fun AppState.shownPick(): Pair<String?, String> {
+    val last = node to proto
+    if (vstate != VState.OFF) return last
+    if (mode == KMode.GAME && gameSet && !gameAuto) return gameNode to gameProto
+    if (mode == KMode.FILTER && !filterAuto) return if (filterProto.startsWith("xray-")) filterProto to "xray" else filterNode to filterProto.ifBlank { "amneziawg" }
+    val pool = if (mode == KMode.GAME) gameConfigs(Modes.familyOf(gameProto) ?: "amnezia") else filterPool()
+    if (pool.any { it == last }) return last
+    return pool.minByOrNull { (n, p) -> protoPing(n, p)?.takeIf { it > 0 } ?: Long.MAX_VALUE } ?: last
 }
 
 /** شهر خروجی سرور (کانفیگ تانل: شهر سرور اصلی) */

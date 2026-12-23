@@ -1,40 +1,28 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,7 +40,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -304,17 +291,6 @@ fun DrawScope.backArrow(c: Color) {
     drawLine(c, Offset(tip, w / 2), Offset((tip + tail) / 2, w * .82f), k, StrokeCap.Round)
 }
 
-/** برچسب کوچک گرد */
-@Composable
-private fun Tag(text: String, c: Color, strong: Boolean = false) {
-    val sh = RoundedCornerShape(D.RT)
-    T(
-        text, size = 9.5.sp, color = c, weight = if (strong) FontWeight.Black else FontWeight.Bold, maxLines = 1,
-        modifier = Modifier.clip(sh).background(c.copy(alpha = if (strong) .18f else .10f)).border(1.dp, c.copy(alpha = .35f), sh)
-            .padding(horizontal = D.S2, vertical = 2.dp),
-    )
-}
-
 /**
  * برچسب راه («مستقیم»، «تانل»، «آفلاین»): هم‌عرض و هم‌ارتفاع همه‌جا، متن دقیقاً وسط (بی فاصله‌ی اضافه‌ی بالا و پایین فونت)،
  * تا در گیمینگ و ضد فیلتر یک خط منظم بسازند.
@@ -341,7 +317,7 @@ fun SideTag(text: String, c: Color) {
 }
 
 @Composable
-private fun SwitchRow(title: String, sub: String?, on: Boolean, color: Color, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, sub: String?, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = D.S1), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             T(title, size = 13.sp, color = K.Text, weight = FontWeight.Bold)
@@ -473,7 +449,7 @@ private fun StabilityLine(q: Modes.GameQ?, ping: Long?) {
         else -> {
             val lv = Modes.stability(q)
             val name = when (lv) { 0 -> tr("پایدار"); 1 -> tr("متوسط"); else -> tr("ضعیف") }
-            val c = when (lv) { 0 -> K.Ok; 1 -> K.Warn; else -> K.Red }
+            val c = when (lv) { 0 -> K.Good; 1 -> K.Warn; else -> K.Red }
             // درصد افت فقط وقتی سنجش به‌اندازه‌ی کافی بسته داشت
             (if (q.n >= Modes.LOSS_MIN_SAMPLES) name + " · " + trf("افت %d٪", q.loss) else name) to c
         }
@@ -722,8 +698,8 @@ fun FilterSheet(
                     )
                 } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     SetLabel(tr("اتصال خودکار از بین این‌ها می‌گردد"))
-                    SwitchRow("Xray", tr("VLESS، Trojan و Shadowsocks؛ برای سخت‌ترین محدودیت‌ها"), useX, protoColor("xray"), enabled = useAwg || !useX) { onTicks(it, useAwg) }
-                    SwitchRow("Amnezia · Hysteria2", tr("مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود"), useAwg, protoColor("amneziawg"), enabled = useX || !useAwg) { onTicks(useX, it) }
+                    SwitchRow("Xray", tr("VLESS، Trojan و Shadowsocks؛ برای سخت‌ترین محدودیت‌ها"), useX, enabled = useAwg || !useX) { onTicks(it, useAwg) }
+                    SwitchRow("Amnezia · Hysteria2", tr("مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود"), useAwg, enabled = useX || !useAwg) { onTicks(useX, it) }
                     Spacer(Modifier.height(D.S4))
                 }
             }
@@ -745,39 +721,4 @@ fun familyColor(f: String): Color = when (f) {
     "amnezia" -> protoColor("amneziawg")
     "xray" -> protoColor("xray")
     else -> protoColor("wireguard")
-}
-
-/** آیکون خانواده‌ی پروتکل: Hysteria2 صاعقه، Amnezia سپر، WireGuard موج */
-fun DrawScope.familyIcon(f: String, c: Color) {
-    val w = size.width
-    val st = Stroke(w * .09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    when (f) {
-        "hysteria2" -> {
-            // صاعقه: سرعت روی UDP
-            val bolt = Path().apply {
-                moveTo(w * .58f, w * .06f); lineTo(w * .2f, w * .56f); lineTo(w * .48f, w * .56f)
-                lineTo(w * .4f, w * .94f); lineTo(w * .8f, w * .42f); lineTo(w * .52f, w * .42f); close()
-            }
-            drawPath(bolt, c, style = st)
-        }
-        "amnezia" -> {
-            val sh = Path().apply {
-                moveTo(w * .5f, w * .06f); lineTo(w * .88f, w * .2f); lineTo(w * .88f, w * .48f)
-                cubicTo(w * .88f, w * .72f, w * .72f, w * .88f, w * .5f, w * .96f)
-                cubicTo(w * .28f, w * .88f, w * .12f, w * .72f, w * .12f, w * .48f); lineTo(w * .12f, w * .2f); close()
-            }
-            drawPath(sh, c, style = st)
-            drawLine(c, Offset(w * .36f, w * .52f), Offset(w * .47f, w * .63f), w * .09f, StrokeCap.Round)
-            drawLine(c, Offset(w * .47f, w * .63f), Offset(w * .66f, w * .40f), w * .09f, StrokeCap.Round)
-        }
-        else -> {
-            val wave = Path().apply {
-                moveTo(w * .08f, w * .55f)
-                cubicTo(w * .25f, w * .25f, w * .4f, w * .25f, w * .5f, w * .5f)
-                cubicTo(w * .6f, w * .75f, w * .75f, w * .75f, w * .92f, w * .45f)
-            }
-            drawPath(wave, c, style = st)
-            drawCircle(c, w * .08f, Offset(w * .92f, w * .45f))
-        }
-    }
 }

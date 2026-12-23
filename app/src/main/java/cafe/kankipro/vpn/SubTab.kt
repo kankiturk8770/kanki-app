@@ -216,7 +216,7 @@ private fun SubHeader(ui: SubTabUi?) {
                 r * .82f, style = Stroke(1.5.dp.toPx()),
             )
             val inner = r * .9f
-            translate((size.width - inner) / 2 - 0f, (size.height - inner) / 2) {
+            translate((size.width - inner) / 2, (size.height - inner) / 2) {
                 scale(inner / size.width, inner / size.width, pivot = Offset.Zero) { crownGlyph(K.Gold) }
             }
         }

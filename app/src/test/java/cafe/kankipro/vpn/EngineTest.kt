@@ -19,8 +19,6 @@ import kotlin.concurrent.thread
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class EngineTest {
-    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-
     @Test
     fun a_core_that_ignores_the_polite_stop_is_killed_and_the_next_one_waits_for_it() {
         val polite = ProcessBuilder("sleep", "30").start()
@@ -52,6 +50,47 @@ class EngineTest {
         assertEquals("new", bestNet(linkedMapOf("old" to wifi, "new" to wifi)))
     }
 
+    /** a core that dies is brought back behind the same VPN card, but never in an endless loop */
+    @Test
+    fun a_dying_core_is_restarted_only_a_few_times() {
+        val b = RestartBudget(max = 3, calmMs = 60_000)
+        assertEquals(listOf(true, true, true, false), (0 until 4).map { b.allow(1_000L * it) })
+        assertFalse("still falling", b.allow(30_000))
+        // it ran for a minute without falling: a new budget
+        assertTrue(b.allow(2_000 + 60_000))
+        // the user's own connect starts clean
+        repeat(5) { b.allow(70_000) }
+        assertFalse(b.allow(70_000))
+        b.reset()
+        assertTrue(b.allow(70_000))
+    }
+
+    @Test
+    fun waits_between_tries_grow_and_stay_bounded() {
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L), (0..6).map { Backoff.ms(it, .5) })
+        assertEquals(60_000L, Backoff.ms(1_000, .5))
+        assertEquals(1_500L, Backoff.ms(0, .0))
+        assertEquals(2_500L, Backoff.ms(0, 1.0))
+        assertTrue((0..40).all { Backoff.ms(it) in 1_500L..75_000L })
+    }
+
+    /** the words of the cores (Xray 26.12.22's own message is quoted from its output) and what the user reads */
+    @Test
+    fun a_config_that_can_never_work_says_so() {
+        val plain = "xray: Failed to start: main: failed to load config files: [stdin:] > infra/conf: failed to build outbound config with tag proxy > " +
+            "VLESS without encryption is prohibited unless the server address is a private IP or domain"
+        assertTrue("رمزنگاری ندارد" in connectError(plain))
+        assertTrue("به‌روز کنید" in connectError("hysteria2: obfs=new is not supported (update the app)"))
+        assertTrue("بازی" in connectError(GAME_NONE))
+        for (w in listOf(null, "timeout (server did not answer)", "the core failed")) assertEquals(CONNECT_FAILED, connectError(w))
+        try {
+            LangState.lang = "en"
+            for (w in listOf(null, plain, "(update the app)", GAME_NONE)) assertFalse(w, tr(connectError(w)).any { it in '\u0600'..'\u06FF' })
+        } finally {
+            LangState.lang = "fa"
+        }
+    }
+
     @Test
     fun only_wireguard_configs_go_to_the_wireguard_core() {
         assertTrue(HyEngine.isWg("[Interface]\nPrivateKey = k\n[Peer]\nEndpoint = 203.0.113.5:51820\n"))
@@ -62,11 +101,11 @@ class EngineTest {
     /** RFC 7693 appendix A style vectors, checked with Python's hashlib (digest_size=32) */
     @Test
     fun blake2b_256_matches_its_vectors() {
-        assertEquals("0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8", hex(KCrypto.blake2b256(ByteArray(0))))
-        assertEquals("bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319", hex(KCrypto.blake2b256("abc".toByteArray())))
+        assertEquals("0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8", KCrypto.blake2b256(ByteArray(0)).hex())
+        assertEquals("bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319", KCrypto.blake2b256("abc".toByteArray()).hex())
         // one full block, and one byte more
-        assertEquals(B128, hex(KCrypto.blake2b256(ByteArray(128) { it.toByte() })))
-        assertEquals(B129, hex(KCrypto.blake2b256(ByteArray(129) { it.toByte() })))
+        assertEquals(B128, KCrypto.blake2b256(ByteArray(128) { it.toByte() }).hex())
+        assertEquals(B129, KCrypto.blake2b256(ByteArray(129) { it.toByte() }).hex())
     }
 
     /** a server that answers a QUIC packet of an unknown version as RFC 9000 says: version 0 and the two ids swapped */
@@ -85,22 +124,46 @@ class EngineTest {
     @Test
     fun the_hysteria2_ping_takes_only_the_servers_own_answer() {
         val q = QuicPing(null)
-        assertEquals("a server ignores a first packet under 1200 bytes", 1200, q.packet.size)
-        val ok = versionList(q.packet)
+        assertEquals("a server ignores a first packet under 1200 bytes", 1200, q.packets.single().size)
+        val ok = versionList(q.packets.single())
         assertTrue(q.answers(ok))
         assertFalse("an answer to another packet", QuicPing(null).answers(ok))
         for (n in listOf(0, 5, 22)) assertFalse("cut at $n", q.answers(ok.copyOf(n)))
         assertFalse("a real version is no version list", q.answers(ok.copyOf().also { it[4] = 1 }))
         // salamander: masked with the config's password, both ways
-        val s = QuicPing("pw")
-        val salt = s.packet.copyOf(8)
-        val plain = xor("pw", salt, s.packet.copyOfRange(8, s.packet.size))
+        val s = QuicPing(HyUri.Obfs("pw"))
+        val sent = s.packets.single()
+        val salt = sent.copyOf(8)
+        val plain = xor("pw", salt, sent.copyOfRange(8, sent.size))
         assertEquals(1200, plain.size)
         val back = ByteArray(8) { 9 }
         assertTrue(s.answers(back + xor("pw", back, versionList(plain))))
         assertFalse("another password", s.answers(back + xor("px", back, versionList(plain))))
         assertFalse("an unmasked answer", s.answers(versionList(plain)))
-        assertArrayEquals("the ids are fresh each time", booleanArrayOf(false), booleanArrayOf(QuicPing(null).packet.contentEquals(QuicPing(null).packet)))
+        assertFalse("the ids are fresh each time", QuicPing(null).packets.single().contentEquals(QuicPing(null).packets.single()))
+    }
+
+    /** gecko: each side cuts its QUIC handshake into 2 to 8 padded pieces: [0x80][message][piece:4|pieces:4][padding:16], then salamander */
+    @Test
+    fun the_hysteria2_ping_goes_through_gecko_in_pieces() {
+        val q = QuicPing(HyUri.Obfs("pw", gecko = true))
+        assertTrue(q.packets.size in 2..8)
+        assertTrue("pieces look like ordinary packets", q.packets.all { it.size in 512..1200 })
+        val frames = q.packets.map { xor("pw", it.copyOf(8), it.copyOfRange(8, it.size)) }
+        fun pad(f: ByteArray) = 5 + ((f[3].toInt() and 0xFF) shl 8 or (f[4].toInt() and 0xFF))
+        assertEquals(frames.indices.map { it shl 4 or frames.size }, frames.map { it[2].toInt() and 0xFF })
+        assertEquals(1, frames.map { it[1] }.toSet().size)
+        val whole = frames.fold(ByteArray(0)) { a, f -> a + f.copyOfRange(pad(f), f.size) }
+        assertEquals(1200, whole.size)
+        val list = versionList(whole)
+        val salt = ByteArray(8) { 4 }
+        fun piece(i: Int, n: Int, part: ByteArray, id: Byte = 9) =
+            salt + xor("pw", salt, byteArrayOf(0x80.toByte(), id, (i shl 4 or n).toByte(), 0, 3, 1, 2, 3) + part)
+        // the pieces come in any order; only the last one makes an answer
+        assertFalse(q.answers(piece(1, 2, list.copyOfRange(10, list.size))))
+        assertFalse("a piece of another message", q.answers(piece(0, 2, list.copyOf(10), id = 8)))
+        assertTrue(q.answers(piece(0, 2, list.copyOf(10))))
+        for (bad in listOf(piece(2, 2, list), piece(0, 1, list), piece(0, 9, list), salt, ByteArray(9), list)) assertFalse(q.answers(bad))
     }
 
     @Test

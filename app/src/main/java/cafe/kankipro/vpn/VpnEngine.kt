@@ -7,10 +7,14 @@ import android.content.Context
  * خود موتور (همه‌ی پروتکل‌ها) در HyEngine و KankiHyService است.
  */
 object VpnEngine {
-    /** زمان شروع اتصال فعلی (میلی‌ثانیه) */
+    /** when this connection started, on the monotonic clock (a change of the phone's time never changes the shown duration); 0 = off */
     @Volatile
-    var connectedAt: Long = 0L
-        private set
+    private var connectedAt: Long = 0L
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    /** مدت اتصال فعلی به ثانیه؛ null وقتی وصل نیست */
+    fun elapsedSec(): Long? = connectedAt.takeIf { it > 0L }?.let { (now() - it) / 1000 }
 
     /**
      * ۱.۴۵: روشن، خاموش و عوض کردن موتور فقط یکی‌یکی (یک Mutex کوروتین)؛ دو دکمه یا دکمه و نوتیفیکیشن با هم
@@ -19,8 +23,8 @@ object VpnEngine {
      */
     private val lock = kotlinx.coroutines.sync.Mutex()
 
-    suspend fun up(ctx: Context, configText: String, resetTimer: Boolean = true) =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lock.withLock { upNow(ctx, configText, resetTimer) } }
+    suspend fun up(ctx: Context, configText: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { lock.withLock { upNow(ctx, configText) } }
 
     suspend fun down(ctx: Context) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -36,35 +40,21 @@ object VpnEngine {
         HyEngine.down(ctx)
     }
 
-    /** for plain threads (receivers, Always-On): the same lock. Never on the main thread (runBlocking there freezes the UI). */
-    fun upBlocking(ctx: Context, configText: String) {
-        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { "VpnEngine.upBlocking on the main thread" }
-        kotlinx.coroutines.runBlocking { up(ctx, configText) }
-    }
-
-    fun downBlocking(ctx: Context) {
-        check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { "VpnEngine.downBlocking on the main thread" }
-        kotlinx.coroutines.runBlocking { down(ctx) }
-    }
-
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLock(f: () -> T): T {
         lock()
         try { return f() } finally { unlock() }
     }
 
-    private fun upNow(ctx: Context, configText: String, resetTimer: Boolean) {
+    private fun upNow(ctx: Context, configText: String) {
         // the tun of the engine before is released first (an engine switch never holds two)
-        if (isUp()) downNow(ctx, keepTimer = true)
+        if (isUp()) downNow(ctx)
         HyEngine.up(ctx, configText)
-        if (resetTimer || connectedAt == 0L) connectedAt = System.currentTimeMillis()
+        connectedAt = now()
     }
 
-    /** اتصالی که بیرون از صفحه (کاشی، نوتیفیکیشن، «همیشه روشن») برقرار شده */
-    fun markConnected() { connectedAt = System.currentTimeMillis() }
-
-    private fun downNow(ctx: Context, keepTimer: Boolean = false) {
+    private fun downNow(ctx: Context) {
         runCatching { HyEngine.down(ctx) }.onFailure { android.util.Log.w("KankiVPN", "engine down: ${it.javaClass.simpleName}") }
-        if (!keepTimer) connectedAt = 0L
+        connectedAt = 0L
     }
 
     fun isUp(): Boolean = HyEngine.isUp()

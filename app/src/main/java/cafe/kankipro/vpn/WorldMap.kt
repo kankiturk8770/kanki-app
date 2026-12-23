@@ -85,7 +85,6 @@ private fun knownGeo(iso: String?): Geo? = when (iso?.uppercase()) {
     else -> null
 }
 
-
 data class MapPin(val geo: Geo, val iso: String?, val selected: Boolean)
 
 /** پنجره‌ی نقشه در فضای طول/عرض جغرافیایی: لبه‌ی چپ و راست (lon0, lon1)، بالا و پایین (lat0 > lat1) */

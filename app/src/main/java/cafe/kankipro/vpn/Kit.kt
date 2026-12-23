@@ -171,23 +171,6 @@ fun FlagBadge(flag: String, size: Dp = D.Flag, ring: Color = K.Gold.copy(alpha =
     ) { T(flag, size = (size.value * .46f).sp, weight = FontWeight.Normal) }
 }
 
-/** نشان پینگ: رنگ «وصل» تم (خوب)، هشدار (متوسط)، خطا (بد) */
-@Composable
-fun PingChip(ms: Long?, modifier: Modifier = Modifier) {
-    if (ms == null) return
-    val c = pingColor(ms)
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier.clip(shape).background(c.copy(alpha = .12f)).border(1.dp, c.copy(alpha = .45f), shape)
-            .padding(horizontal = D.S2, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Dot(c, 5.dp)
-        Spacer(Modifier.width(D.S1))
-        T(if (ms < 0) "✕" else "${ms}ms", size = 10.sp, color = c, font = Poppins, weight = FontWeight.Bold, ltr = true)
-    }
-}
-
 /** فلش «ادامه» که با جهت صفحه (فارسی/انگلیسی) برمی‌گردد */
 @Composable
 fun Chevron(color: Color = K.Sub, size: Dp = 14.dp) {
@@ -265,18 +248,6 @@ fun RoundIcon(size: Dp = D.IconBox, tint: Color = K.Gold, filled: Boolean = fals
     )
 }
 
-/** نوار پیشرفت باریک */
-@Composable
-fun ProgressLine(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 5.dp) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "pl")
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height)).background(Color(0x1FFFFFFF))) {
-        Box(
-            Modifier.fillMaxWidth(f.coerceAtLeast(.02f)).fillMaxHeight().clip(RoundedCornerShape(height))
-                .background(Brush.horizontalGradient(listOf(color.copy(alpha = .65f), color))),
-        )
-    }
-}
-
 /** خط جداکننده‌ی افقی */
 @Composable
 fun HDivider(modifier: Modifier = Modifier) {
@@ -315,7 +286,6 @@ fun Heading(title: String, sub: String? = null, modifier: Modifier = Modifier, t
         trailing()
     }
 }
-
 
 /**
  * پیام کوتاه شیشه‌ای شناور (۱.۴۱): پایین صفحه بالای نوار تب‌ها، روی هیچ چیز قفل نمی‌شود و بعد از ۳ ثانیه خودش محو می‌شود.

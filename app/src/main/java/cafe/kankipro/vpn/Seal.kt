@@ -25,8 +25,7 @@ object Seal {
 
     fun init(ctx: Context) {
         val p = SecurePrefs.get(ctx)
-        device = p.getString("device_id", null) ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
-            .joinToString("") { "%02x".format(it) }
+        device = p.getString("device_id", null) ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.hex()
             .also { p.edit().putString("device_id", it).apply() }
     }
 

@@ -134,7 +134,7 @@ fun pingColor(ms: Long) = when {
     else -> K.Red
 }
 
-fun dnsTitle(dns: String) = DnsOptions.list.firstOrNull { it.first == dns }?.second ?: "دلخواه · $dns"
+fun dnsTitle(dns: String) = DnsOptions.list.firstOrNull { it.first == dns }?.second ?: trf("دلخواه · %s", dns)
 
 /** اسم کشور از روی کد ISO (فارسی، یا انگلیسی وقتی زبان انگلیسی است)؛ null اگر ناشناخته باشد */
 fun countryName(iso: String?): String? {

@@ -10,14 +10,8 @@ object LangState {
     val en get() = lang == "en"
 }
 
-/** متن فارسی را در حالت انگلیسی ترجمه می‌کند (برای متن‌های بدون ترجمه، همان متن برمی‌گردد) */
-fun tr(fa: String): String {
-    if (!LangState.en) return fa
-    EN[fa]?.let { return it }
-    var out = fa
-    for ((k, v) in PHRASES) if (out.contains(k)) out = out.replace(k, v)
-    return out
-}
+/** متن فارسی را در حالت انگلیسی ترجمه می‌کند (برای متن‌های بدون ترجمه، مثل اسم‌هایی که پنل داده، همان متن برمی‌گردد) */
+fun tr(fa: String): String = if (LangState.en) EN[fa] ?: fa else fa
 
 /** ترجمه + جای‌گذاری عدد/متن (مثل «فقط %d روز مونده»)؛ رقم عددها (نه متن‌ها) به زبان برنامه */
 fun trf(fa: String, vararg args: Any): String = try {
@@ -33,7 +27,6 @@ private val FA = java.util.Locale.forLanguageTag("fa")
 private val EN = mapOf(
     "فقط آدرس IP، با ویرگول جدا (حداکثر %d تا)" to "IP addresses only, comma separated (at most %d)",
     "قطع اتصال" to "Disconnect",
-    "قطع" to "Down",
     "خودکار" to "Automatic",
     "کانفیگی برای اتصال پیدا نشد. اشتراک را بروز کنید." to "No config found. Refresh the subscription.",
     "سخت برای مسدود شدن" to "Hard to block",
@@ -238,38 +231,17 @@ private val EN = mapOf(
     "پنل خطا داد. کمی بعد دوباره امتحان کنید." to "The panel had an error. Try again in a while.",
     "پنل در دسترس نیست (اینترنت قطع است یا آدرس مسدود شده). دوباره امتحان کنید." to "The panel cannot be reached (no internet, or its address is blocked). Try again.",
     "گواهی پنل با گواهی مورد انتظار این نسخه یکی نیست (پین TLS). نسخه‌ی تازه‌ی برنامه را نصب کنید." to "The panel's certificate is not the one this version expects (TLS pin). Install the latest version of the app.",
-)
-
-/** ترجمه‌ی تکه‌ای برای متن‌هایی که بخش متغیر دارند */
-private val PHRASES = listOf(
     " (اطلاعات ذخیره‌شده نمایش داده می‌شود)" to " (showing saved data)",
-    "اینترنت را بررسی کنید." to "Check your internet.",
-    " وصل می‌شود." to ".",
-    " دوباره وصل می‌شود." to ".",
-    "پینگ " to "Ping ",
-    " روز و " to "d ",
-    " روز" to " days",
-    " ساعت" to "h",
-    " دقیقه" to " min",
-    " برنامه بدون VPN" to " apps bypass VPN",
-    " مانده" to " left",
-    "دلخواه · " to "Custom · ",
-    "تانل" to "Tunnel",
-    "جزئیات" to "Details",
-    "سرور: " to "Server: ",
     "تونل‌زنی انتخابی" to "Split tunneling",
     "همه‌ی برنامه‌ها از VPN رد می‌شوند" to "All apps go through VPN",
     "برنامه‌های روشن‌شده مستقیم و بدون VPN وصل می‌شوند (مثل بانک و اسنپ)" to "Selected apps bypass the VPN (e.g. banking apps)",
     "تغییرات از اتصال بعدی اعمال می‌شود" to "Changes apply on next connection",
     "جستجو…" to "Search…",
-    "قطع اتصال" to "Disconnect",
     "تغییر سرور" to "Change server",
     "قطع" to "Off",
-    "مستقیم" to "Direct",
     "پرسرعت، امن و همیشه آماده؛ با یک لمس وصل شو" to "Fast, secure and always ready; connect with one tap",
     "%d کشور" to "%d countries",
     "%d کانفیگ" to "%d configs",
-    "روی اندروید ۱۰ به بالا" to "Android 10 and later",
     "انتخاب بازی‌ها" to "Choose games",
     "بازی‌های مجاز" to "Allowed games",
     "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن." to "No game is chosen; in Gaming tap «Games» and turn your game on.",
@@ -277,8 +249,12 @@ private val PHRASES = listOf(
     "فقط بازی‌ها" to "Games only",
     "بازی‌ای روی گوشی پیدا نشد؛ با «افزودن بازی» خودت انتخاب کن." to "No game was found on this phone; pick yours with «Add a game».",
     "فقط این بازی‌ها (و سرویس‌های گوگل برای ورود) اینترنت دارند؛ بقیه‌ی برنامه‌ها تا قطع VPN نه" to "Only these games (and Google services for login) get internet; other apps don't until you disconnect",
-    "%d از %d" to "%d of %d",
     "آره، نشونم بده" to "Yes, show me",
     "سلام، من کانکی‌ام" to "Hi, I'm Kanki",
     "هر وقت خواستی، روی ربات بالای صفحه بزن" to "Tap the robot at the top whenever you like",
+    "دلخواه · %s" to "Custom · %s",
+    "در حال اتصال است؛ برای عوض کردن سرور، اول اتصال را لغو کنید." to "Connecting now; cancel the connection first to change the server.",
+    "این کانفیگ با این نسخه‌ی برنامه باز نمی‌شود؛ برنامه را به‌روز کنید." to "This version of the app cannot open this config; update the app.",
+    "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید." to "This config has no encryption and the core refuses it; choose another one.",
+    "تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید." to "The VPN settings of this phone did not open; open them from the Android settings.",
 )

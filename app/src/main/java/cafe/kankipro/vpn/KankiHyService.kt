@@ -66,6 +66,8 @@ class KankiHyService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var healJob: Job? = null
     private val healLock = ReentrantLock()
+    /** هسته‌ای که خودش می‌میرد چند بار بی‌صدا از نو اجرا می‌شود (برای هر اتصال از نو) */
+    private val restarts = RestartBudget()
     /**
      * شماره‌ی تلاش فعلی برای اتصال. با هر شروع تازه و هر shutdown یکی زیاد می‌شود؛
      * پس تلاشی که شماره‌اش عوض شده یعنی لغو شده (کاربر قطع کرد، زمان تمام شد یا تلاش تازه‌تری شروع شد)
@@ -82,16 +84,23 @@ class KankiHyService : VpnService() {
         if (intent?.action == START) {
             val my = synchronized(this) { ++gen }
             val text = HyEngine.pending
-            if (text == null) { runCatching { stopSelf() }; return START_NOT_STICKY }
+            if (text == null) { stopSelf(); return START_NOT_STICKY }
             HyEngine.crashed = false
             HyEngine.service = this
+            restarts.reset()
             Thread({ doStart(text, my) }, "kanki-vpn").start()
         } else if (intent?.action == VpnService.SERVICE_INTERFACE) {
-            // اندروید خودش («همیشه‌روشن») این سرویس را بالا آورده
-            AlwaysOn.start(this)
+            // اندروید خودش («همیشه‌روشن») این سرویس را بالا آورده؛ تا وصل شدن همین سرویس جلو می‌ماند (قطع کاربر هم آن را می‌بندد)
+            if (HyEngine.service == null) HyEngine.service = this
+            if (!AppState.from(this).alwaysOnStart()) shutdown()
+        } else {
+            // nothing to start: never a foreground service without a connection
+            shutdownIfIdle()
         }
         return START_NOT_STICKY
     }
+
+    private fun shutdownIfIdle() = synchronized(this) { if (tun == null && proc == null && HyEngine.service !== this) stopSelf() }
 
     private fun goForeground() {
         val n = KankiNotif.build(this, LastConfig.title(this), tr("در حال اتصال…"))
@@ -99,9 +108,9 @@ class KankiHyService : VpnService() {
         else startForeground(KankiNotif.ID, n)
     }
 
-    private fun doStart(text: String?, my: Int) {
+    private fun doStart(text: String, my: Int) {
         try {
-            start(text ?: error("no config"), my)
+            start(text, my)
         } catch (t: Throwable) {
             // تلاش لغو‌شده را کسی که لغوش کرده (shutdown) جمع کرده؛ خطا گزارش نمی‌شود. وگرنه اول همین تلاش جمع می‌شود و بعد
             // FAILED، همه زیر یک قفل: شکست دیرهنگام یک تلاش هرگز اتصال تلاش تازه‌تر را نمی‌بندد
@@ -121,12 +130,19 @@ class KankiHyService : VpnService() {
     }
 
     /**
-     * core [p] of attempt [my] exited on its own: if it still is the live connection's core, the tunnel is torn down and reported,
-     * atomically (a newer attempt, or a core replaced by [swapCore], is left alone)
+     * core [p] of attempt [my] exited on its own (a newer attempt, or a core replaced by [swapCore], is left alone): a new core is
+     * started behind the same VPN card, so nothing leaves the phone unprotected meanwhile. A core that keeps dying ([restarts]) ends
+     * the connection and is reported.
      */
     private fun coreExited(my: Int, p: Process, why: String) = synchronized(this) {
         if (cancelled(my) || proc !== p || HyEngine.state != HyEngine.UP) return@synchronized
-        crash(my, why)
+        android.util.Log.w("KankiVPN", "the core exited")
+        if (relaunch == null || !restarts.allow(android.os.SystemClock.elapsedRealtime())) {
+            crash(my, why)
+            return@synchronized
+        }
+        healJob?.cancel()
+        healJob = scope.launch { heal(my) }
     }
 
     private fun crash(my: Int, why: String) = synchronized(this) {
@@ -163,7 +179,7 @@ class KankiHyService : VpnService() {
             lastNet = net
             if (prev == null || prev == net) return
             healJob?.cancel()
-            healJob = scope.launch { heal() }
+            healJob = scope.launch { heal(my) }
         }
     }
 
@@ -171,8 +187,9 @@ class KankiHyService : VpnService() {
      * تونل جواب می‌دهد؟ اگر نه، هسته با همان کارت VPN از نو اجرا می‌شود (حداکثر [HEAL_TRIES] بار). true یعنی تونل جواب داد.
      * WireGuard/AmneziaWG و TCP معمولاً خودشان روی شبکه‌ی تازه ادامه می‌دهند و همان بررسی اول کافی است.
      */
-    fun heal(): Boolean = healLock.withLock {
-        val my = gen
+    fun heal(my: Int = gen): Boolean = healLock.withLock {
+        // only a connection that is up: an attempt still starting has its own waits
+        if (cancelled(my) || HyEngine.state != HyEngine.UP) return false
         repeat(HEAL_TRIES) {
             if (alive(my)) return true
             if (cancelled(my) || !swapCore(my)) return false
@@ -215,33 +232,31 @@ class KankiHyService : VpnService() {
         startProxy(v("URI") ?: error("the config has no link"), lines, my)
     }
 
-    /** «بقیه‌ی برنامه‌ها اینترنت نداشته باشند» (فقط با IncludedApplications معنا دارد) */
-    private fun blockOthers(lines: List<String>): Boolean =
-        lines.any { it.startsWith("BlockOthers", ignoreCase = true) && it.substringAfter("=", "").trim() == "1" }
+    private fun appList(lines: List<String>, key: String): List<String> =
+        lines.firstOrNull { it.startsWith(key, ignoreCase = true) && it.contains("=") }?.substringAfter("=").orEmpty()
+            .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** برنامه‌هایی که کاربر از VPN بیرون گذاشته */
+    private fun excludedApps(lines: List<String>) = appList(lines, "ExcludedApplications")
+
+    private fun exclude(b: Builder, pkgs: List<String>) = pkgs.forEach { pkg ->
+        // برنامه‌ای که کاربر بعد از انتخاب پاک کرده: بقیه‌ی فهرست سر جایش می‌ماند
+        try { b.addDisallowedApplication(pkg) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { android.util.Log.i("KankiVPN", "excluded app is not installed: $pkg") }
+    }
 
     /** «فقط بازی» گیمینگ: برنامه‌هایی که اینترنت دارند؛ null یعنی این حالت خاموش است یا اندروید ۹ و قدیمی‌تر */
     private fun gameOnly(lines: List<String>): List<String>? =
-        (lines.firstOrNull { it.startsWith("GameOnly", ignoreCase = true) && it.contains("=") }?.substringAfter("=") ?: "")
-            .split(",").map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() && AppGate.supported }
+        appList(lines, "GameOnly").takeIf { it.isNotEmpty() && AppGate.supported }
 
     /**
      * دروازه‌ی گیمینگ (۱.۴۵): فقط بازی‌ها، سرویس‌های گوگل که ورود بازی به آن‌هاست (gms، gsf) و DNS سیستم؛ پلی‌استور، کروم و
      * هر برنامه‌ی دیگر بسته‌اند و TCP آن‌ها RST و UDP آن‌ها «پورت در دسترس نیست» می‌گیرد (تا فوری بفهمند و دوباره نفرستند).
      */
     private fun gameGate(fd: ParcelFileDescriptor, apps: List<String>): AppGate =
-        AppGate(this, fd, AppGate.uidsOf(this, GameApps.gatePackages(apps)) + android.os.Process.myUid(), reject = true, dnsServers = tunDns, strict = true)
+        AppGate(this, fd, AppGate.uidsOf(this, GameApps.gatePackages(apps)) + android.os.Process.myUid(), tunDns)
 
-    /** برنامه‌هایی که فقط آن‌ها از VPN رد می‌شوند (حالت «فقط بازی‌ها»)؛ خالی = همه */
-    private fun included(lines: List<String>): List<String> =
-        (lines.firstOrNull { it.startsWith("IncludedApplications", ignoreCase = true) && it.contains("=") }?.substringAfter("=") ?: "")
-            .split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
-    /**
-     * کارت شبکه‌ی VPN و tun2socks به پراکسی SOCKS محلی هسته (Hysteria2 و Xray).
-     * block: فقط برنامه‌های included اینترنت دارند و بقیه هیچ (با AppGate، اندروید ۱۰ به بالا).
-     */
-    private fun tunUp(session: String, ip: InetAddress, socksPort: Int, auth: SocksAuth, mtu: Int, dns: List<String>, excluded: List<String>, included: List<String>, block: Boolean, my: Int) {
-        val gateMode = block && included.isNotEmpty() && AppGate.supported
+    /** کارت شبکه‌ی VPN و tun2socks به پراکسی SOCKS محلی هسته (Hysteria2 و Xray)؛ excluded: برنامه‌هایی که از VPN رد نمی‌شوند */
+    private fun tunUp(session: String, ip: InetAddress, socksPort: Int, auth: SocksAuth, mtu: Int, dns: List<String>, excluded: List<String>, my: Int) {
         val b = Builder()
             .setSession(session)
             .setMtu(mtu)
@@ -249,12 +264,7 @@ class KankiHyService : VpnService() {
         serverRoutes(b, ip)
         tunDns = dns
         dns.forEach { d -> runCatching { b.addDnsServer(d) } }
-        // اندروید اجازه نمی‌دهد هر دو فهرست با هم باشند: «فقط این برنامه‌ها» بر «به‌جز این‌ها» مقدم است.
-        // در حالت دروازه همه‌ی برنامه‌ها داخل VPN می‌مانند تا AppGate بقیه را ببندد.
-        if (!gateMode) {
-            if (included.isNotEmpty()) included.forEach { pkg -> runCatching { b.addAllowedApplication(pkg) } }
-            else excluded.forEach { pkg -> runCatching { b.addDisallowedApplication(pkg) } }
-        }
+        exclude(b, excluded)
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
 
         val hevFile = writeHev(mtu, socksPort, auth)
@@ -265,15 +275,7 @@ class KankiHyService : VpnService() {
             if (cancelled(my)) error("cancelled")
             val fd = b.establish() ?: error("VPN permission is missing")
             tun = fd
-            if (gateMode) {
-                // خود برنامه (پینگ و بررسی سلامت تونل) هم مجاز است
-                val g = AppGate(this, fd, AppGate.uidsOf(this, included) + android.os.Process.myUid(), dnsServers = dns)
-                gate = g
-                if (!TProxyService.TProxyStartService(hevFile.path, g.innerFd)) error("tun2socks did not start")
-                g.start()
-            } else {
-                if (!TProxyService.TProxyStartService(hevFile.path, fd.fd)) error("tun2socks did not start")
-            }
+            if (!TProxyService.TProxyStartService(hevFile.path, fd.fd)) error("tun2socks did not start")
             HyEngine.state = HyEngine.UP
         }
         followNetwork(my)
@@ -382,7 +384,6 @@ class KankiHyService : VpnService() {
         fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
         val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
         val mtu = v("MTU")?.toIntOrNull()?.coerceIn(1280, 9000) ?: TUN_MTU
-        val excluded = (v("ExcludedApplications") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
         if (!TProxyService.loaded) error("xray: tun2socks library is missing in this build")
         val bin = File(applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) error("xray: core is missing in this build")
@@ -398,35 +399,26 @@ class KankiHyService : VpnService() {
         }
         launch()
         relaunch = launch
-        tunUp(if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray", ip, socksPort, auth, mtu, dns, excluded, included(lines), blockOthers(lines), my)
+        tunUp(if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray", ip, socksPort, auth, mtu, dns, excludedApps(lines), my)
     }
 
     // ---------------------------------------------------------------- WireGuard / AmneziaWG
 
     /**
      * WireGuard یا AmneziaWG: کارت VPN همین سرویس و هسته‌ی libawg.so (awg-core، همان amneziawg-go). در گیمینگ (خط GameOnly) دروازه
-     * جلوی کارت می‌نشیند (فقط بازی‌های انتخابی، سرویس‌های گوگل و DNS). تنظیم دستگاه (UAPI) را کتابخانه‌ی امنزیا از کانفیگ می‌سازد و
-     * از stdin به هسته می‌رسد. آدرس سرور بیرون از مسیرهای VPN است تا سوکت هسته دور خودش نچرخد.
+     * جلوی کارت می‌نشیند (فقط بازی‌های انتخابی، سرویس‌های گوگل و DNS). تنظیم دستگاه (UAPI) را [WgConf] از کانفیگ می‌سازد و از
+     * stdin به هسته می‌رسد. آدرس سرور بیرون از مسیرهای VPN است تا سوکت هسته دور خودش نچرخد.
      */
     private fun startAwg(text: String, my: Int) {
         val lines = text.lines().map { it.trim() }
         val games = gameOnly(lines)
         val bin = File(applicationInfo.nativeLibraryDir, "libawg.so")
         if (!bin.exists()) error("wireguard: the core is missing in this build")
-        // خط‌های خود کانکی (GameOnly و فهرست برنامه‌ها) را کتابخانه نمی‌شناسد
-        val clean = text.lines().filterNot { l -> val t = l.trim(); t.startsWith("GameOnly", true) || t.startsWith("IncludedApplications", true) || t.startsWith("ExcludedApplications", true) }.joinToString("\n")
-        val cfg = org.amnezia.awg.config.Config.parse(clean.byteInputStream())
-        val peer = cfg.peers.firstOrNull() ?: error("wireguard: the config has no server")
-        val ep = peer.endpoint.orElse(null) ?: error("wireguard: the config has no server address")
-        val ip = resolve(ep.host, my)
-        val mtu = cfg.`interface`.mtu.orElse(1280).coerceIn(1280, 1500)
-        val dns = cfg.`interface`.dnsServers.mapNotNull { it.hostAddress }.filter { !it.contains(':') }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
-        // سرور با آی‌پی (هسته‌ی جدا DNS نمی‌پرسد)
-        val withIp = clean.lines().joinToString("\n") { l ->
-            if (l.trim().startsWith("Endpoint", true) && l.contains("=")) "Endpoint = " + (if (ip is Inet4Address) ip.hostAddress else "[${ip.hostAddress}]") + ":" + ep.port else l
-        }
-        val c2 = org.amnezia.awg.config.Config.parse(withIp.byteInputStream())
-        val uapi = c2.`interface`.toAwgUserspaceString() + c2.peers.joinToString("") { it.toAwgUserspaceString(true, this) }
+        val cfg = WgConf.parse(text)
+        val ip = resolve(cfg.host, my)
+        val uapi = cfg.uapi(ip)
+        val mtu = (cfg.mtu ?: 1280).coerceIn(1280, 1500)
+        val dns = cfg.dns.filter { ':' !in it }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
         val sock = File(filesDir, "awg.sock")
         HyEngine.coreRx = 0
         HyEngine.coreTx = 0
@@ -440,10 +432,9 @@ class KankiHyService : VpnService() {
         }
 
         val b = Builder().setSession("Kanki · WireGuard").setMtu(mtu)
-        val excluded = lines.firstOrNull { it.startsWith("ExcludedApplications", true) && it.contains("=") }?.substringAfter("=")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        if (games == null) excluded.forEach { pkg -> runCatching { b.addDisallowedApplication(pkg) } }
+        if (games == null) exclude(b, excludedApps(lines))
         // دروازه فقط IPv4 را می‌شناسد: IPv6 بی آدرس (برنامه‌ها فوری IPv4 می‌گیرند)، مسیر ::/0 در serverRoutes تا بیرون نرود
-        cfg.`interface`.addresses.filter { it.address is Inet4Address }.forEach { a -> b.addAddress(a.address, a.mask) }
+        cfg.addresses.filter { it.ip is Inet4Address }.forEach { a -> b.addAddress(a.ip, a.len) }
         serverRoutes(b, ip)
         tunDns = dns
         dns.forEach { d -> runCatching { b.addDnsServer(d) } }
@@ -501,9 +492,9 @@ class KankiHyService : VpnService() {
 
     /** کارت VPN را از راه سوکت یونیکس (SCM_RIGHTS) به هسته می‌دهد؛ هسته سوکت را کمی بعد از شروع باز می‌کند */
     private fun sendTun(sock: File, fd: ParcelFileDescriptor, p: Process, my: Int) {
-        val end = System.currentTimeMillis() + 5_000
+        val end = System.nanoTime() + 5_000 * 1_000_000L
         var last: Exception? = null
-        while (System.currentTimeMillis() < end && !cancelled(my)) {
+        while (System.nanoTime() < end && !cancelled(my)) {
             // the core already exited: no one will ever take the VPN, its own words are the error
             if (!p.isAlive) error("wireguard: " + lastLog().ifBlank { "the core exited" })
             try {
@@ -533,7 +524,7 @@ class KankiHyService : VpnService() {
     }
 
     private fun lastLog(): String = synchronized(log) {
-        log.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(3).joinToString(" | ").take(400)
+        log.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(3).joinToString(" | ").takeLast(400)
     }
 
     /**

@@ -21,13 +21,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -64,7 +62,11 @@ object Sfx {
     }
 
     private fun loaded(sp: SoundPool, id: Int, status: Int) {
-        if (status != 0) return
+        if (status != 0) {
+            android.util.Log.w("KankiSfx", "sound $id: status $status")
+            synchronized(this) { pending.remove(id) }
+            return
+        }
         val wanted = synchronized(this) {
             ready.add(id)
             pending.remove(id)
@@ -128,9 +130,8 @@ fun UnlockScreen(onDone: () -> Unit) {
         }
     }
     val p = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        scope.launch { p.animateTo(1f, tween(2800, easing = LinearEasing)) }.join()
+        p.animateTo(1f, tween(2800, easing = LinearEasing))
         delay(150)
         onDone()
     }

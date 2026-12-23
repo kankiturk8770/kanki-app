@@ -1,21 +1,13 @@
 package cafe.kankipro.vpn
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 /**
- * تست پینگ سرورها.
- * AmneziaWG، WireGuard و Hysteria2 روی UDP کار می‌کنند و پورتشان به اتصال TCP جواب نمی‌دهد؛
- * پس برای آن‌ها اول پینگ ICMP، بعد isReachable و در آخر اتصال TCP به یک پورت TCP شناخته‌شده‌ی
- * همان سرور سنجیده می‌شود. Xray (روی TCP) با زمان اتصال TCP به پورت خودش سنجیده می‌شود.
+ * پینگ ICMP خود سرور؛ فقط برای Xray روی mKCP (UDP)، که بی کلید هیچ جوابی نمی‌دهد. بقیه پینگ واقعی پروتکل خودشان را دارند ([Probe])
  */
 object Pinger {
     private fun pingBin(): String =
@@ -143,5 +135,4 @@ object RealPing {
     }.getOrNull()
 
 }
-
 

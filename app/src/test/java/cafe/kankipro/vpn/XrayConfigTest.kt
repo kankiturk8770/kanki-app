@@ -47,6 +47,37 @@ class XrayConfigTest {
         assertEquals("""[{"type":"udphop","settings":{"mode":"intervalRemote","remotePorts":"5000-6000"}}]""", p.getJSONObject("finalmask").getJSONArray("udp").toString())
         assertFalse(out("hy2://k@de.example.com/").getJSONObject("streamSettings").getJSONObject("finalmask").has("udp"))
         assertNull(XrayCfg.fragment("hy2://k@de.example.com/?fragment=tlshello,1-2,3-4"))
+        // gecko is the salamander mask with a packet size; as plain salamander such a server never answers
+        val g = out("hy2://k@de.example.com:443/?insecure=1&pinSHA256=$pin&obfs=gecko&obfs-password=p").getJSONObject("streamSettings")
+        assertEquals("""[{"type":"salamander","settings":{"password":"p","packetSize":"512-1200"}}]""", g.getJSONObject("finalmask").getJSONArray("udp").toString())
+    }
+
+    /** the panel's inbounds as its links tell them (4.4: `into_link` and `link_with`): each of these left out means no connection */
+    @Test
+    fun what_both_sides_must_know_reaches_the_core() {
+        fun st(link: String) = out(link).getJSONObject("streamSettings")
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val u = "11111111-2222-3333-4444-555555555555@de.example.com:443"
+        // mKCP of a server of today has no cipher and no header around it
+        assertFalse(st("vless://$u?type=kcp&security=none&encryption=x").has("finalmask"))
+        // the inbound's own disguise, as it is
+        val mask = """{"udp":[{"type":"salamander","settings":{"password":"ma sk"}}]}"""
+        assertEquals(mask, st("vless://$u?type=kcp&headerType=dtls&fm=${enc(mask)}").getJSONObject("finalmask").toString())
+        assertEquals("LIST+/=", st("trojan://$u?security=tls&ech=${enc("LIST+/=")}").getJSONObject("tlsSettings").getString("echConfigList"))
+        val x = st("vless://$u?type=xhttp&security=tls&mode=packet-up&path=%2Fp&extra=${enc("""{"xPaddingBytes":"50-90"}""")}").getJSONObject("xhttpSettings")
+        assertEquals("packet-up" to "50-90", x.getString("mode") to x.getJSONObject("extra").getString("xPaddingBytes"))
+        for (k in listOf("extra", "fm"))
+            try { out("vless://$u?type=xhttp&security=tls&$k=%7Bbroken"); fail("a broken $k was left out in silence") } catch (e: IllegalStateException) { }
+
+        fun vmess(vararg f: Pair<String, String>) = "vmess://" + b64(JSONObject(mapOf("add" to "de.example.com", "port" to "443", "id" to "11111111-2222-3333-4444-555555555555") + f).toString())
+        val g = st(vmess("net" to "grpc", "type" to "multi", "host" to "front.example", "path" to "svc", "tls" to "tls", "ech" to "LIST"))
+        assertEquals("""{"serviceName":"svc","multiMode":true,"authority":"front.example"}""", g.getJSONObject("grpcSettings").toString())
+        assertEquals("de.example.com" to "LIST", g.getJSONObject("tlsSettings").let { it.getString("serverName") to it.getString("echConfigList") })
+        // the panel leaves «/» in the path of an mKCP inbound: that is no seed
+        assertFalse(st(vmess("net" to "kcp", "type" to "none", "path" to "/")).has("finalmask"))
+        assertEquals(mask, st(vmess("net" to "kcp", "type" to "none", "path" to "/", "fm" to mask)).getJSONObject("finalmask").toString())
+        val e = st(vmess("net" to "xhttp", "type" to "none", "path" to "/p", "mode" to "stream-up", "extra" to """{"xPaddingBytes":"1-2"}""")).getJSONObject("xhttpSettings")
+        assertEquals("stream-up" to "1-2", e.getString("mode") to e.getJSONObject("extra").getString("xPaddingBytes"))
     }
 
     /** SIP002 (plain or base64 user part) and the old link with everything in one base64 give the same server */

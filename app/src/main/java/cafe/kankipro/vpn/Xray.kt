@@ -36,14 +36,16 @@ object XrayCfg {
         "vless" -> "VLESS"; "vmess" -> "VMess"; "trojan" -> "Trojan"; else -> "Shadowsocks"
     }
 
-    /** ترنسپورت و امنیت برای نمایش، مثل «REALITY · TCP» */
-    fun detail(link: String): String = runCatching {
-        val o = outbound(link)
-        val st = o.optJSONObject("streamSettings")
-        val net = st?.optString("network")?.ifBlank { "tcp" } ?: "tcp"
-        val sec = st?.optString("security")?.takeIf { it.isNotBlank() && it != "none" }
-        listOfNotNull(sec?.uppercase(), net.uppercase(), fragment(link)?.let { "Fragment" }).joinToString(" · ")
-    }.getOrDefault("")
+    /** mKCP روی UDP است؛ بقیه‌ی ترنسپورت‌های Xray روی TCP (لینکی که باز نمی‌شود هم TCP حساب می‌شود و هسته دلیلش را می‌گوید) */
+    fun overUdp(link: String): Boolean = try {
+        outbound(link).optJSONObject("streamSettings")?.optString("network").orEmpty().contains("kcp", ignoreCase = true)
+    } catch (e: IllegalStateException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false
+    } catch (e: org.json.JSONException) {
+        false
+    }
 
     private fun b64(s: String): ByteArray? {
         var t = s.trim().replace('-', '+').replace('_', '/').replace("\n", "")
@@ -119,13 +121,16 @@ object XrayCfg {
 
     private fun csv(s: String) = JSONArray(s.split(",").map { it.trim() }.filter { it.isNotEmpty() })
 
-    /** JSON داخل پارامتر لینک (مثل extra در XHTTP)؛ اگر معتبر نبود null */
-    private fun jsonOrNull(s: String): JSONObject? = if (s.isBlank()) null else runCatching { JSONObject(s) }.getOrNull()
+    /** JSON داخل پارامتر لینک (extra، fm)؛ نیامده null. خرابش خطاست: سرور همان را انتظار دارد و بی آن هیچ‌وقت وصل نمی‌شود */
+    private fun json(q: Map<String, String>, key: String): JSONObject? = q[key]?.takeIf { it.isNotBlank() }?.let {
+        try { JSONObject(it) } catch (_: org.json.JSONException) { error("xray: bad $key in the link") }
+    }
 
     /**
      * تنظیمات ترنسپورت و امنیت سمت کلاینت از پارامترهای لینک. host = آدرس سرور (برای SNI پیش‌فرض)
      * ترنسپورت‌ها: TCP (با هدر HTTP)، WebSocket، gRPC، HTTPUpgrade، XHTTP، mKCP
-     * امنیت: TLS (SNI، ALPN، fingerprint) و REALITY (pbk، sid، spx، pqv)
+     * امنیت: TLS (SNI، ALPN، fingerprint، pcs، vcn، ech) و REALITY (pbk، sid، spx، pqv)
+     * fm: پوشش (finalmask) همان اینباند، همان‌طور که سرور دارد
      */
     private fun stream(q: Map<String, String>, host: String, defaultSecurity: String = ""): JSONObject {
         fun g(k: String) = q[k].orEmpty()
@@ -141,7 +146,7 @@ object XrayCfg {
             "httpupgrade" -> st.put("httpupgradeSettings", JSONObject().put("path", path).put("host", hh))
             "xhttp" -> {
                 val x = JSONObject().put("path", path).put("host", hh).put("mode", g("mode").ifBlank { "auto" })
-                jsonOrNull(g("extra"))?.let { x.put("extra", it) }
+                json(q, "extra")?.let { x.put("extra", it) }
                 st.put("xhttpSettings", x)
             }
             "grpc" -> {
@@ -153,11 +158,14 @@ object XrayCfg {
             }
             "kcp" -> {
                 st.put("kcpSettings", JSONObject().put("mtu", 1350).put("tti", 20).put("uplinkCapacity", 12).put("downlinkCapacity", 100))
-                // Xray 26: what kcpSettings.header and .seed were are now masks: the cipher first (with no seed, mKCP's
-                // original one), then the header around it; checked against a server of Xray 25
-                val masks = JSONArray().put(mask("mkcp-legacy", JSONObject().apply { if (g("seed").isNotBlank()) put("value", g("seed")) }))
-                g("headerType").lowercase().takeIf { it.isNotBlank() && it != "none" }?.let { masks.put(mask("mkcp-legacy", JSONObject().put("header", it.removeSuffix("-video")))) }
-                st.put("finalmask", JSONObject().put("udp", masks))
+                // a server of Xray 26 speaks mKCP as it is. The seed and header of old servers are masks now: the cipher
+                // first (with no seed, mKCP's original one), then the header around it
+                val head = g("headerType").lowercase().takeIf { it.isNotBlank() && it != "none" }
+                if (g("seed").isNotBlank() || head != null) {
+                    val masks = JSONArray().put(mask("mkcp-legacy", JSONObject().apply { if (g("seed").isNotBlank()) put("value", g("seed")) }))
+                    head?.let { masks.put(mask("mkcp-legacy", JSONObject().put("header", it.removeSuffix("-video")))) }
+                    st.put("finalmask", JSONObject().put("udp", masks))
+                }
             }
             else -> if (g("headerType") == "http") st.put(
                 "tcpSettings",
@@ -171,6 +179,7 @@ object XrayCfg {
                 if (g("alpn").isNotBlank()) t.put("alpn", csv(g("alpn")))
                 g("pcs").takeIf { it.isNotBlank() }?.let { p -> t.put("pinnedPeerCertSha256", p.split(",").filter { it.isNotBlank() }.joinToString(",") { HyUri.certPin(it) }) }
                 g("vcn").takeIf { it.isNotBlank() }?.let { t.put("verifyPeerCertByName", it) }
+                g("ech").takeIf { it.isNotBlank() }?.let { t.put("echConfigList", it) }
                 st.put("security", "tls").put("tlsSettings", t)
             }
             "reality" -> {
@@ -180,20 +189,23 @@ object XrayCfg {
                 st.put("security", "reality").put("realitySettings", r)
             }
         }
+        json(q, "fm")?.let { st.put("finalmask", it) }
         return st
     }
 
     private fun mask(type: String, settings: JSONObject) = JSONObject().put("type", type).put("settings", settings)
 
     /**
-     * Hysteria2 با هسته‌ی Xray. رمز obfs فقط در finalmask.udp و فقط با obfs=salamander؛ نگه‌داشتن راه NAT هر ۱۰ ثانیه؛ سرعت
+     * Hysteria2 با هسته‌ی Xray. رمز obfs فقط در finalmask.udp (gecko همان ماسک است با اندازه‌ی بسته)؛ نگه‌داشتن راه NAT هر ۱۰ ثانیه؛ سرعت
      * Brutal تعیین نمی‌شود (هسته خودش با BBR اندازه می‌گیرد). port-hopping اگر لینک پورت‌هایش را داده باشد.
      */
     private fun hysteria(h: HyUri, serverIp: String?): JSONObject {
         val tls = JSONObject().put("serverName", h.sni).put("alpn", JSONArray().put("h3"))
         h.pin?.let { tls.put("pinnedPeerCertSha256", it) }
         val masks = JSONArray()
-        h.obfsPassword?.let { masks.put(mask("salamander", JSONObject().put("password", it))) }
+        h.obfs?.let { o ->
+            masks.put(mask("salamander", JSONObject().put("password", o.password).apply { if (o.gecko) put("packetSize", "${QuicPing.MIN_PACKET}-${QuicPing.MAX_PACKET}") }))
+        }
         h.ports?.let { masks.put(mask("udphop", JSONObject().put("mode", "intervalRemote").put("remotePorts", it))) }
         val fm = JSONObject().put("quicParams", JSONObject().put("keepAlivePeriod", 10))
         if (masks.length() > 0) fm.put("udp", masks)
@@ -217,13 +229,16 @@ object XrayCfg {
         if (scheme == "vmess") {
             val j = vmessJson(l)
             fun s(k: String) = j.opt(k)?.toString().orEmpty()
-            val q = mutableMapOf(
-                "type" to s("net"), "security" to s("tls").lowercase().takeIf { it == "tls" || it == "reality" }.orEmpty(), "sni" to s("sni"), "fp" to s("fp"),
-                "alpn" to s("alpn"), "host" to s("host"), "mode" to s("mode"), "headerType" to s("type"),
-                "pbk" to s("pbk"), "sid" to s("sid"), "spx" to s("spx"), "pcs" to s("pcs"), "vcn" to s("vcn"),
-            )
-            if (s("net") == "grpc") q["serviceName"] = s("path") else q["path"] = s("path")
-            if (s("net") == "kcp" || s("net") == "mkcp") q["seed"] = s("path")
+            val net = s("net").lowercase()
+            val q = mutableMapOf("type" to net, "security" to s("tls").lowercase().takeIf { it == "tls" || it == "reality" }.orEmpty())
+            for (k in listOf("sni", "fp", "alpn", "host", "path", "mode", "pbk", "sid", "spx", "pqv", "pcs", "vcn", "ech", "extra", "fm")) q[k] = s(k)
+            when (net) {
+                // gRPC: the service is in path, the mode in type and the authority in host
+                "grpc" -> { q["serviceName"] = s("path"); q["mode"] = s("mode").ifBlank { s("type") }; q["authority"] = s("host"); q["host"] = "" }
+                // mKCP: path is the old seed; the panel leaves the «/» of the other transports there
+                "kcp", "mkcp" -> { q["seed"] = s("path").takeUnless { it.startsWith("/") }.orEmpty(); q["headerType"] = s("type") }
+                else -> q["headerType"] = s("type")
+            }
             val set = JSONObject().put("address", serverIp ?: s("add")).put("port", s("port").toIntOrNull() ?: j.optInt("port"))
                 .put("id", s("id")).put("security", s("scy").ifBlank { "auto" })
             return JSONObject().put("protocol", "vmess").put("settings", set).put("streamSettings", stream(q, s("add")))
@@ -311,7 +326,7 @@ class SocksAuth(val user: String, val pass: String, val host: String = "127.0.0.
 
     companion object {
         private val rnd = java.security.SecureRandom()
-        private fun hex(n: Int) = ByteArray(n).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        private fun hex(n: Int) = ByteArray(n).also { rnd.nextBytes(it) }.hex()
         /**
          * ۱.۳۷ (بررسی امنیتی): رمز SOCKS فقط TCP را می‌بندد؛ Xray اجازه‌ی UDP را با IP فرستنده می‌دهد و همه‌ی برنامه‌های گوشی از
          * 127.0.0.1 می‌آیند. پس پراکسی روی یک آدرس تصادفی 127.x.y.z (حدود ۱۶ میلیون حالت × پورت تصادفی) گوش می‌دهد که برنامه‌ی

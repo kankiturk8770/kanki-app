@@ -140,8 +140,6 @@ class UpgradeTest {
         LangState.lang = "en"
         val at = java.time.ZonedDateTime.of(2026, 11, 30, 14, 5, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         assertEquals("30 Nov 2026 · 14:05", PanelTime.dateShown(at))
-        val left = PanelTime.remainingShown(System.currentTimeMillis() + 3 * 86_400_000L + 4 * 3_600_000L + 60_000L)
-        assertEquals("3 days 4 h", left)
         assertFalse(Regex("[\\u0600-\\u06FF]").containsMatchIn(tr("پروتکل‌های کانکی") + tr("تمدید و خرید") + tr("دریافت تست رایگان در ربات")))
         LangState.lang = "fa"
         // شمسی با رقم لاتین و بی ویرگول فارسی (دیگر «18:31 ,1405 ۹ دی» در متن راست‌به‌چپ نمی‌شود)

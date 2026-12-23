@@ -27,6 +27,33 @@ object TapGate {
     }
 }
 
+/** فاصله‌ی دو تلاش وقتی شبکه جواب نداده: ۲، ۴، ۸ … تا ۶۰ ثانیه، هر بار ۲۵٪ کمتر یا بیشتر (همه‌ی گوشی‌ها با هم نپرسند) */
+object Backoff {
+    private const val FIRST_MS = 2_000L
+    private const val MAX_MS = 60_000L
+
+    /** attempt: از ۰؛ random: ۰ تا ۱ */
+    fun ms(attempt: Int, random: Double = kotlin.random.Random.nextDouble()): Long {
+        val base = (FIRST_MS shl attempt.coerceIn(0, 10)).coerceAtMost(MAX_MS)
+        return (base * (.75 + .5 * random)).toLong()
+    }
+}
+
+/**
+ * چرا وصل نشد، به زبان کاربر؛ [why] پیام خود موتور یا هسته است (در «جزئیات» دیده می‌شود)
+ */
+fun connectError(why: String?): String = when {
+    why == GAME_NONE -> "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن."
+    why == null -> CONNECT_FAILED
+    // the config asks for something this version does not know (HyUri, WgConf)
+    "(update the app)" in why -> "این کانفیگ با این نسخه‌ی برنامه باز نمی‌شود؛ برنامه را به‌روز کنید."
+    // Xray refuses VLESS and Trojan without encryption to a public address
+    "is prohibited unless the server address" in why -> "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید."
+    else -> CONNECT_FAILED
+}
+
+const val CONNECT_FAILED = "اتصال برقرار نشد. سرور یا پروتکل دیگری را امتحان کنید."
+
 /**
  * ضد فیلتر خودکار در سه مرحله، به این ترتیب: Xray، Amnezia، Hysteria2 (WireGuard ساده فقط در گیمینگ است).
  */

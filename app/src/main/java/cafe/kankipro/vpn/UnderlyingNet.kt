@@ -52,7 +52,12 @@ internal class UnderlyingNet(private val cm: ConnectivityManager, private val on
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
-        cm.registerNetworkCallback(req, callback)
+        try {
+            cm.registerNetworkCallback(req, callback)
+        } catch (e: RuntimeException) {
+            synchronized(this) { running = false }   // nothing to unregister
+            throw e
+        }
     }
 
     fun stop() {

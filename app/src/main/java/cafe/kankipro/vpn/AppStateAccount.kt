@@ -22,32 +22,63 @@ internal fun AppState.watchSync() {
             kotlinx.coroutines.delay(left.coerceIn(60_000L, syncIntervalMs))
             if (!loggedIn || loading || vstate == VState.CONNECTING) continue
             if (System.currentTimeMillis() - prefs.getLong("last_sync", 0L) < syncIntervalMs) continue
-            silentSync()
+            trySync()
             if (System.currentTimeMillis() - prefs.getLong("last_sync", 0L) >= syncIntervalMs) kotlinx.coroutines.delay(10 * 60_000L)
         }
+    }
+}
+
+/** [silentSync]؛ خطایش فقط ثبت می‌شود (صفحه همان اشتراک ذخیره‌شده را نشان می‌دهد و دور بعد دوباره) */
+private suspend fun AppState.trySync() {
+    try {
+        silentSync()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("Kanki", "background sync: ${PanelError.of(e).kind}")
     }
 }
 
 private suspend fun AppState.silentSync() {
     val b = base ?: return
     val c = code ?: return
-    // بروزرسانی دستی در جریان است: این دور رد می‌شود (نیم ساعت بعد دوباره)
+    // بروزرسانی دستی در جریان است: این دور رد می‌شود (۱۰ دقیقه بعد دوباره)
     if (!syncLock.tryLock()) return
-    try { runCatching {
+    try {
         val a = augment(withContext(Dispatchers.IO) { loadAccount(b, c) })
-        if (lastFromCache) return@runCatching   // پنل جواب نداد؛ ساعت ثبت نمی‌شود تا بعداً دوباره تلاش شود
+        if (lastFromCache) return   // پنل جواب نداد؛ ساعت ثبت نمی‌شود تا بعداً دوباره تلاش شود
         loadInfos(a, force = true)
-        account = a
-        if (node == null || a.configs.none { it.node == node }) node = a.configs.firstOrNull()?.node
+        adopt(a)
         if (vstate == VState.OFF) fixProto()
-        prefs.edit().putLong("last_sync", System.currentTimeMillis()).putLong("last_usage", System.currentTimeMillis()).apply()
+        prefs.edit().putLong("last_sync", System.currentTimeMillis()).apply()
         pruneOld(a)
         locate()
-    } } finally { syncLock.unlock() }
+    } finally { syncLock.unlock() }
+}
+
+/** اشتراک تازه جای قبلی می‌نشیند؛ انتخاب کاربر روی یک لینک Xray عوض‌شده به لینک تازه‌ی همان اینباند می‌رود ([movedXray]) */
+internal fun AppState.adopt(a: Account) {
+    account?.xrayById?.let { old ->
+        node?.takeIf { it.startsWith("xray-") }?.let { n -> movedXray(old, a.xrayById, n)?.let { node = it } }
+        if (!filterAuto && filterProto.startsWith("xray-")) movedXray(old, a.xrayById, filterProto)?.takeIf { it != filterProto }?.let { setFilter(false, it, null) }
+    }
+    account = a
+    if (node == null || a.configs.none { it.node == node }) node = a.configs.firstOrNull()?.node
+}
+
+/** صفحه‌ی اشتراک ذخیره‌شده‌ی این کد؛ null اگر نیست یا خوانده نمی‌شود */
+private fun AppState.savedAccount(b: String, c: String): Account? {
+    val html = prefs.getString("subhtml_$c", null) ?: return null
+    return try {
+        SubscriptionApi.parse(html, prefs.getString("subhost_$c", null) ?: b)
+    } catch (e: Exception) {
+        android.util.Log.w("Kanki", "saved subscription: ${PanelError.of(e).kind}")
+        null
+    }
 }
 
 /**
- * هنگام باز شدن برنامه: اگر کمتر از ۳ ساعت از آخرین بروزرسانی گذشته باشد، همه‌چیز از حافظه‌ی گوشی
+ * هنگام باز شدن برنامه: اگر کمتر از ۴ ساعت از آخرین بروزرسانی گذشته باشد، همه‌چیز از حافظه‌ی گوشی
  * خوانده می‌شود و به پنل درخواستی نمی‌رود. وگرنه (یا بار اول) یک بروزرسانی کامل انجام می‌شود.
  */
 suspend fun AppState.startupLoad() {
@@ -55,9 +86,7 @@ suspend fun AppState.startupLoad() {
     val c = code ?: return
     val fresh = System.currentTimeMillis() - prefs.getLong("last_sync", 0L) < syncIntervalMs
     // نسخه‌ی ذخیره‌شده همیشه اول نشان داده می‌شود (حتی اگر قدیمی باشد): صفحه هیچ‌وقت خالی نمی‌ماند تا اینترنت جواب بدهد
-    val html = prefs.getString("subhtml_$c", null)
-    val cached = if (html != null) runCatching { augment(SubscriptionApi.parse(html, prefs.getString("subhost_$c", null) ?: b)) }.getOrNull()
-        ?.takeIf { it.configs.isNotEmpty() } else null
+    val cached = savedAccount(b, c)?.let { augment(it) }?.takeIf { it.configs.isNotEmpty() }
     if (cached == null) {
         refresh()
         if (pingAfterLoad && account != null) { pingAfterLoad = false; startPingAll() }
@@ -76,11 +105,11 @@ suspend fun AppState.startupLoad() {
         android.util.Log.w("Kanki", "cached configs: ${PanelError.of(e).kind}")
     }
     locateNodes()
-    bg.launch { runCatching { locate() } }   // مکان خود کاربر از شبکه؛ اتصال خودکار منتظرش نمی‌ماند
+    side("location") { locate() }   // مکان خود کاربر از شبکه؛ اتصال خودکار منتظرش نمی‌ماند
     if (!fresh) {
         // بیش از ۴ ساعت گذشته: بروزرسانی پشت صحنه (اتصال خودکار منتظرش نمی‌ماند)؛ تا جواب پنل نیامده همین کانفیگ‌ها
         // نشان داده می‌شوند و اگر پنل جواب نداد یا جواب ناقص داد، همین‌ها می‌مانند
-        bg.launch { runCatching { silentSync() } }
+        bg.launch { trySync() }
     }
     if (pingAfterLoad && account != null) { pingAfterLoad = false; startPingAll() }
 }
@@ -100,7 +129,7 @@ fun AppState.hasCfg(nodeId: String?, protocol: String): Boolean {
  * فقط Endpoint آن با دامنه‌ی مستقیم کشورِ همان سرور عوض می‌شود (در fetchConfig).
  * سرور تازه (مثلاً فرانسه یا هلند) که بعداً به پنل اضافه شود، خودکار تشخیص داده می‌شود.
  */
-private fun AppState.augment(a: Account): Account {
+internal fun augment(a: Account): Account {
     val all = a.configs.filter { !it.protocol.startsWith("openvpn") && !it.protocol.startsWith("ikev2") }
     // پنل ۳.۹.۱ به بعد خودش می‌گوید کانفیگ AmneziaWG هر سرور از تانل است یا مستقیم، و آدرس مستقیم
     // درست کدام است. کانفیگی که خودش مستقیم است «مستقیم» نام می‌گیرد و نسخه‌ی دوم ندارد.
@@ -115,7 +144,7 @@ private fun AppState.augment(a: Account): Account {
     val xrayExits = mutableMapOf<String, ExitInfo>()
     val xrayById = mutableMapOf<String, XrayLink>()
     val xray = a.xray.mapIndexed { i, x ->
-        val id = "xray-" + java.security.MessageDigest.getInstance("SHA-256").digest(x.link.toByteArray()).joinToString("") { "%02x".format(it) }.take(8)
+        val id = "xray-" + java.security.MessageDigest.getInstance("SHA-256").digest(x.link.toByteArray()).hex().take(8)
         x.exit?.let { xrayExits[id] = it }
         xrayById[id] = x
         ConfigLink(protocol = "xray", node = id, nodeName = x.name.ifBlank { XrayCfg.protoName(x.link) + " " + (i + 1) }, url = "xray:" + x.link)
@@ -130,7 +159,7 @@ internal fun AppState.fetchConfig(l: ConfigLink, forceNet: Boolean = false): Str
     val host = l.url.substringAfter("#direct=", "")
     val cacheKey = "cfg_${l.node}_${l.protocol.substringBefore("-direct")}"
     val cached = prefs.getString(cacheKey, null)
-    // کانفیگ یک بار گرفته و ذخیره می‌شود؛ فقط در بروزرسانی (دستی یا ۳ ساعته) دوباره از پنل خوانده می‌شود.
+    // کانفیگ یک بار گرفته و ذخیره می‌شود؛ فقط در بروزرسانی (دستی یا ۴ ساعته) دوباره از پنل خوانده می‌شود.
     // اگر پنل در دسترس نبود (فیلتر/قطعی)، آخرین کانفیگ سالم استفاده می‌شود
     val txt = if (!forceNet && cached != null) cached else
         runCatching {
@@ -163,7 +192,7 @@ private fun AppState.loadAccount(b: String, c: String): Account {
         // جواب ناقص (لگ، صفحه‌ی خطای یک واسطه) جای اشتراک سالم ذخیره‌شده نمی‌نشیند: اگر حساب تمام یا بسته نشده ولی هیچ
         // کانفیگی نیامد و نسخه‌ی قبلی کانفیگ داشت، همان نسخه‌ی قبلی خوانده می‌شود
         if (acc.configs.isEmpty() && acc.status.lowercase() !in setOf("expired", "disabled", "limited", "frozen", "inactive", "suspended")) {
-            val old = prefs.getString("subhtml_$c", null)?.let { runCatching { SubscriptionApi.parse(it, prefs.getString("subhost_$c", null) ?: b) }.getOrNull() }
+            val old = savedAccount(b, c)
             if (old != null && old.configs.isNotEmpty()) throw java.io.IOException("subscription page came back without configs")
         }
         prefs.edit().putString("subhtml_$c", html).putString("subhost_$c", h)
@@ -207,7 +236,7 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
         val aug = augment(a)
         unlocking = true
         base = h; code = c
-        prefs.edit().putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()).putLong("last_usage", System.currentTimeMillis()).apply()
+        prefs.edit().putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()).apply()
         account = aug
         pruneOld(aug)   // کانفیگ‌های ذخیره‌شده‌ی اشتراک قبلی جای این یکی را نمی‌گیرند
         node = aug.configs.firstOrNull()?.node
@@ -227,14 +256,18 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
     }
 }
 
+/** مکان ذخیره‌شده‌ی خروجی هر سرور (locateExit) */
+private val PLACE_KEYS = listOf("ngeo_", "niso_", "ncity_")
+
 /**
  * بعد از یک بروزرسانی کامل و سالم: کانفیگ‌های ذخیره‌شده‌ی سرورها و پروتکل‌هایی که دیگر در اشتراک نیستند پاک
  * می‌شوند تا نسخه‌ی قدیمی هیچ‌وقت جای تازه را نگیرد و حافظه پر نشود.
  */
 private fun AppState.pruneOld(a: Account) {
-    val keep = a.configs.map { "cfg_${it.node}_${it.protocol.substringBefore("-direct")}" }.toSet()
+    val keep = a.configs.map { "cfg_${it.node}_${it.protocol.substringBefore("-direct")}" }.toSet() +
+        a.configs.flatMap { c -> PLACE_KEYS.map { it + c.node } }
     val e = prefs.edit()
-    prefs.all.keys.filter { it.startsWith("cfg_") && it !in keep }.forEach { e.remove(it) }
+    prefs.all.keys.filter { k -> (k.startsWith("cfg_") || PLACE_KEYS.any { k.startsWith(it) }) && k !in keep }.forEach { e.remove(it) }
     e.apply()
     val live = a.configs.map { "${it.node}/${it.protocol}" }.toSet()
     infos.keys.filter { it !in live }.forEach { infos.remove(it) }
@@ -261,15 +294,13 @@ private suspend fun AppState.refreshLocked() {
             withContext(Dispatchers.IO) { loadAccount(b, c) }
         }
         val aug = augment(a)
-        account = aug
-        // گره‌های Xray فقط در فهرست کامل (augment) هستند؛ پس با همان مقایسه شود
-        if (node == null || aug.configs.none { it.node == node }) node = aug.configs.firstOrNull()?.node
+        adopt(aug)
         // بروزرسانی کامل: همه‌ی کانفیگ‌ها دوباره از پنل خوانده می‌شود، تا عوض‌شدن دامنه‌ی تانل جا نماند
         loadInfos(aug, force = true)
         // پنل جواب نداد و نسخه‌ی ذخیره‌شده نشان داده می‌شود: دلیلش هم گفته شود (هیچ‌وقت بی‌صدا)
-        if (lastFromCache) lastError?.let { error = it.persian + " (اطلاعات ذخیره‌شده نمایش داده می‌شود)" }
+        if (lastFromCache) lastError?.let { error = tr(it.persian) + tr(" (اطلاعات ذخیره‌شده نمایش داده می‌شود)") }
         if (!lastFromCache) {
-            prefs.edit().putLong("last_sync", System.currentTimeMillis()).putLong("last_usage", System.currentTimeMillis()).apply()
+            prefs.edit().putLong("last_sync", System.currentTimeMillis()).apply()
             pruneOld(aug)
         }
         if (vstate == VState.OFF) fixProto()
@@ -311,7 +342,7 @@ private suspend fun AppState.loadInfos(a: Account, force: Boolean = false) {
 private fun AppState.readInfo(l: ConfigLink, force: Boolean): ConfigInfo? = try {
     fetchConfig(l, forceNet = force).takeIf { validCfg(l.protocol, it) }?.let { ConfigInfo.parse(it) }
 } catch (e: Exception) {
-    android.util.Log.w("Kanki", "config ${l.protocol}: ${e.javaClass.simpleName}")
+    android.util.Log.w("Kanki", "config ${l.protocol}: ${PanelError.of(e).kind}")
     null
 }
 
@@ -409,12 +440,12 @@ suspend fun AppState.logout() {
     userDisconnect().join()
     // ۱.۵۳: تمدید در انتظار مال همین حساب بود
     renewWatch?.cancel(); renewWatch = null; purchaseDone = null
-    val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("last_usage").remove("ugeo").remove("uiso").remove("sub_base")
+    val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("ugeo").remove("uiso").remove("sub_base")
         .remove(PendingRenew.KEY)
     // ۱.۳۷: آدرس‌هایی که از پنل این حساب آمده‌اند با خروج پاک می‌شوند (به حساب بعدی نمی‌رسند)
     SubscriptionApi.panelSubBase = null; SubscriptionApi.preferred = null
     prefs.all.keys
-        .filter { it.startsWith("cfg_") || it.startsWith("subhtml_") || it.startsWith("subhost_") || it.startsWith("ngeo_") || it.startsWith("niso_") || it.startsWith("ncity_") }
+        .filter { k -> (PLACE_KEYS + listOf("cfg_", "subhtml_", "subhost_", "op_")).any { k.startsWith(it) } }
         .forEach { e.remove(it) }
     e.apply()
     LastConfig.clear(ctx)
@@ -423,7 +454,8 @@ suspend fun AppState.logout() {
     dismissed.clear()
     base = null; code = null; account = null; node = null
     infos.clear(); badCfg.clear()
-    pings.clear(); pinging.clear(); 
+    pings.clear(); pinging.clear(); gameQ.clear(); gameSeries.clear(); familyMeasured.clear()
+    resetPicks()
     nodeGeo.clear(); nodeIso.clear(); nodeCity.clear(); exitIso = null; userGeo = null; userIso = null
     pingHist.clear(); pingAllUi = PingAllUi()
     gameSheet = false; filterSheet = false; tab = KTab.HOME

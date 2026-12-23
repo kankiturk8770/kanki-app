@@ -27,7 +27,7 @@ class ParserHardeningTest {
         assertEquals("de.example.com", h.host)
         assertEquals(8443, h.port)
         assertEquals("x.example", h.sni)
-        assertEquals("a+b+c", h.obfsPassword)
+        assertEquals("a+b+c", h.obfs?.password)
         // no port: 443; no sni: the host
         val d = HyUri.parse("hy2://k@203.0.113.5/#x")
         assertEquals(443, d.port)
@@ -57,9 +57,12 @@ class ParserHardeningTest {
         assertNull(HyUri.parse("hy2://k@a.example/?insecure=1").pin)
         // a broken pin is never read as «no pin»: that would connect to any server
         for (bad in listOf("ab", hex + "00", "zz".repeat(32))) refused("pin «$bad»") { HyUri.parse("hy2://k@a.example/?pinSHA256=$bad") }
-        // obfs without salamander, or without its password, is no obfs
-        assertNull(HyUri.parse("hy2://k@a.example/?obfs=other&obfs-password=p").obfsPassword)
-        assertNull(HyUri.parse("hy2://k@a.example/?obfs=salamander").obfsPassword)
+        fun obfs(q: String) = HyUri.parse("hy2://k@a.example/?$q").obfs
+        assertEquals(HyUri.Obfs("p"), obfs("obfs=salamander&obfs-password=p"))
+        assertEquals(HyUri.Obfs("p", gecko = true), obfs("obfs=gecko&obfs-password=p"))
+        for (none in listOf("obfs=salamander", "obfs=none&obfs-password=p", "obfs-password=p")) assertNull(none, obfs(none))
+        // a disguise this app does not know is said, never dialled bare (the server would stay silent)
+        refused("an unknown obfs") { obfs("obfs=other&obfs-password=p") }
     }
 
     @Test
@@ -81,23 +84,6 @@ class ParserHardeningTest {
         refused("vmess with a bad address") { XrayCfg.endpoint("vmess://$vm") }
         val vp = android.util.Base64.encodeToString("""{"add":"a.example","port":"70000","id":"x"}""".toByteArray(), android.util.Base64.NO_WRAP)
         refused("vmess with a bad port") { XrayCfg.endpoint("vmess://$vp") }
-    }
-
-    @Test
-    fun wireguard_hello_ranges_stay_inside_32_bits() {
-        assertEquals(1L..1L, WgHello.range(null, 1))
-        assertEquals(5L..9L, WgHello.range("5-9", 1))
-        assertEquals(0xffffffffL..0xffffffffL, WgHello.range("99999999999", 1))
-        assertEquals(0L..0xffffffffL, WgHello.range("0-99999999999999", 1))
-        // reversed or garbage: the plain WireGuard type
-        assertEquals(3L..3L, WgHello.range("9-5", 3))
-        assertEquals(3L..3L, WgHello.range("a-b-c", 3))
-        // a config with absurd junk sizes and header spans still gives a hello (sizes clamped, no division by zero)
-        val k = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 7 })
-        val cfg = "[Interface]\nPrivateKey = $k\nJc = 9999\nJmin = 5000\nJmax = 99999999\nS1 = 99999\nS2 = -5\nH1 = 0-99999999999999\nH2 = 4294967295\n" +
-            "H3 = 1-4294967296\n[Peer]\nPublicKey = $k\nEndpoint = 203.0.113.5:51820\n"
-        assertNotNull(WgHello.of(cfg))
-        assertNull(WgHello.of(cfg.replace(":51820", ":70000")))
     }
 
     @Test

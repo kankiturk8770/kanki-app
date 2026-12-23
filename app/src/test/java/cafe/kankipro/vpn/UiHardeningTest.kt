@@ -93,7 +93,7 @@ class UiHardeningTest {
     fun the_status_pill_says_what_the_panel_says() {
         val now = 1_900_000_000_000L
         fun ui(status: String) = subTabUi(
-            Account("u", status, "", "", "", "", "", emptyList(), expiresAt = now + 86_400_000L, limitGb = 2.0, usedGb = 1.0), now,
+            Account("u", status, "", "", "", emptyList(), expiresAt = now + 86_400_000L, limitGb = 2.0, usedGb = 1.0), now,
         )
         assertEquals("فعال", ui("Active").statusText)
         assertEquals("حجم تمام شده", ui("Limited").statusText)

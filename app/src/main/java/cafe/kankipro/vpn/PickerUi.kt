@@ -83,11 +83,12 @@ fun KSheet(visible: Boolean, title: String, onClose: () -> Unit, content: @Compo
 fun ServerPickerSheet(state: AppState) {
     if (!state.pickerOpen && state.account == null) return
     val rows = if (state.pickerOpen) state.pickerRows() else emptyList()
+    val now = state.shownPick()
     KSheet(state.pickerOpen, trf("سرورهای %s", protoTitle(state.pickerProto.ifEmpty { state.proto })), onClose = { state.pickerOpen = false }) {
         if (rows.isEmpty()) T("سرور دیگری با این پروتکل نیست.", size = 13.sp, color = K.Sub)
         rows.forEach { (n, p) ->
             val iso = state.isoOfNode(n)
-            val cur = n == state.node || (state.vstate == VState.OFF && n == state.filterProto)
+            val cur = n == now.first && p == now.second
             val ping = state.protoPing(n, p)
             val shape = RoundedCornerShape(D.RM)
             Row(

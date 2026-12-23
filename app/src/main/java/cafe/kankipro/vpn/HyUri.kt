@@ -5,6 +5,8 @@ import java.net.URLDecoder
 /**
  * لینک hysteria2://رمز@دامنه:پورت/?sni=..&insecure=1&obfs=salamander&obfs-password=..#اسم
  *
+ * obfs: پوشش بسته‌ها: salamander یا gecko (همان salamander، با دست‌دادن خردشده در بسته‌های با اندازه‌ی تصادفی). پوششی که این
+ * نسخه نمی‌شناسد خطاست، چون سرور پشت آن به بسته‌ی بی‌پوشش هیچ جوابی نمی‌دهد.
  * ports: پورت‌های اضافه‌ی port-hopping («5000-6000,7000»)، از خود آدرس (host:443,5000-6000) یا پارامتر mport / ports.
  * pin: اثر انگشت SHA-256 گواهی سرور (pinSHA256)، ۶۴ رقم هگز. insecure فقط خوانده می‌شود: هسته‌ی Xray اتصال بی‌بررسی گواهی را
  * نمی‌پذیرد، پس سرور یا گواهی معتبر دارد یا لینکش pinSHA256.
@@ -15,10 +17,12 @@ data class HyUri(
     val port: Int,
     val sni: String,
     val insecure: Boolean,
-    val obfsPassword: String?,
+    val obfs: Obfs?,
     val ports: String? = null,
     val pin: String? = null,
 ) {
+    data class Obfs(val password: String, val gecko: Boolean = false)
+
     companion object {
         fun isLink(text: String): Boolean = text.trim().lowercase().let { it.startsWith("hysteria2://") || it.startsWith("hy2://") }
 
@@ -42,10 +46,17 @@ data class HyUri(
                 port = port,
                 sni = q["sni"]?.takeIf { it.isNotBlank() } ?: host,
                 insecure = q["insecure"] == "1" || q["insecure"] == "true",
-                obfsPassword = q["obfs-password"]?.takeIf { q["obfs"]?.lowercase() == "salamander" && it.isNotEmpty() },
+                obfs = obfs(q["obfs"].orEmpty().lowercase(), q["obfs-password"].orEmpty()),
                 ports = hop?.let { portList(it) },
                 pin = q["pinSHA256"]?.takeIf { it.isNotBlank() }?.let { certPin(it) },
             )
+        }
+
+        private fun obfs(kind: String, password: String): Obfs? = when {
+            kind.isEmpty() || kind == "none" || password.isEmpty() -> null
+            kind == "salamander" -> Obfs(password)
+            kind == "gecko" -> Obfs(password, gecko = true)
+            else -> error("hysteria2: this app does not know obfs «${kind.take(20)}» (update the app)")
         }
 
         /** (میزبان، بخش پورت)؛ IPv6 داخل کروشه */

@@ -11,16 +11,14 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 
 /*
- * دروازه‌ی برنامه‌ها («فقط بازی‌ها / برنامه‌های انتخابی اینترنت داشته باشند»)
+ * دروازه‌ی گیمینگ («فقط بازی‌ها اینترنت داشته باشند»)
  * -----------------------------------------------------------------------------
  * همه‌ی برنامه‌ها وارد VPN می‌شوند. این کلاس هر بسته را از کارت شبکه‌ی VPN می‌خواند، صاحب اتصال را
  * با ConnectivityManager.getConnectionOwnerUid (اندروید ۱۰ به بالا) پیدا می‌کند و:
- *   برنامه‌ی مجاز  ← بسته به tun2socks (hev) می‌رود، مثل همیشه
- *   برنامه‌ی دیگر ← بسته دور ریخته می‌شود (آن برنامه اینترنت ندارد)
- * بین این کلاس و hev یک جفت سوکت SEQPACKET است که مرز بسته‌ها را مثل کارت شبکه نگه می‌دارد.
- * سؤال‌های DNS (پورت ۵۳/۸۵۳) همیشه رد می‌شوند، چون از طرف سرویس DNS خود اندروید فرستاده می‌شوند.
- * فقط Hysteria2 و Xray با «فقط برنامه‌های انتخابی» و «فقط بازی» گیمینگ از این استفاده می‌کنند
- * (WireGuard/AmneziaWG گیمینگ، که هسته‌شان به‌جای کارت شبکه سر دیگر همین جفت سوکت را می‌گیرد).
+ *   بازی‌ها و سرویس‌های گوگل ← بسته به هسته‌ی WireGuard/AmneziaWG (libawg.so) می‌رود
+ *   هر برنامه‌ی دیگر        ← بسته دور ریخته می‌شود (آن برنامه اینترنت ندارد)
+ * بین این کلاس و هسته یک جفت سوکت SEQPACKET است که مرز بسته‌ها را مثل کارت شبکه نگه می‌دارد؛ هسته به‌جای کارت شبکه سر دیگر همین
+ * جفت را می‌گیرد. سؤال‌های DNS به سرورهای DNS خود VPN همیشه رد می‌شوند، چون از طرف سرویس DNS خود اندروید فرستاده می‌شوند.
  *
  * بی‌اثر روی پینگ بازی:
  *   - صاحب هر اتصال فقط بار اول پرسیده می‌شود و در حافظه می‌ماند (بسته‌های بعدی بازی فقط یک جست‌وجوی جدول‌اند)؛
@@ -28,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  *     TCP 60 s, and a TCP connection's entry goes with its FIN/RST): a local port the system hands to another app later is
  *     asked again, so a closed app never rides on a game's old entry and a game is never refused for a closed app's.
  *   - بسته‌ی برنامه‌ی بسته‌شده همان‌جا دور ریخته می‌شود و به هسته نمی‌رسد.
- *   - reject: به TCP برنامه‌ی بسته‌شده (فقط وقتی صاحبش معلوم است) فوری RST و به UDP آن «پورت در دسترس نیست» (ICMP) برمی‌گردد، تا برنامه
+ *   - به TCP برنامه‌ی بسته‌شده (فقط وقتی صاحبش معلوم است) فوری RST و به UDP آن «پورت در دسترس نیست» (ICMP) برمی‌گردد، تا برنامه
  *     بفهمد اینترنت ندارد و پشت سر هم دوباره نفرستد (پردازنده و صف کارت شبکه برای بازی خالی می‌ماند).
  *   - دو رشته‌ی دروازه اولویت بالا دارند.
  */
@@ -36,15 +34,8 @@ class AppGate(
     private val svc: VpnService,
     private val tun: ParcelFileDescriptor,
     allowedUids: Set<Int>,
-    /** به بسته‌های برنامه‌های بسته‌شده جواب «اینترنت نیست» داده شود (RST / ICMP) */
-    private val reject: Boolean = false,
     /** سرورهای DNS همین VPN (IPv4)؛ فقط DNS به این‌ها بی‌پرسیدن صاحب رد می‌شود */
-    dnsServers: Collection<String> = emptyList(),
-    /**
-     * گیمینگ (۱.۴۵): سرویس‌های خود اندروید (uid زیر ۱۰۰۰۰) هم فقط DNS (پورت ۵۳) دارند؛ جز بازی‌ها و سرویس‌های گوگل
-     * که ورود بازی لازمشان دارد، هیچ ترافیکی از تونل بازی رد نمی‌شود
-     */
-    private val strict: Boolean = false,
+    dnsServers: Collection<String>,
 ) {
     /**
      * ۱.۳۷ (بررسی امنیتی): قبلاً هر بسته به پورت ۵۳ یا ۸۵۳ به هر مقصدی رد می‌شد، پس برنامه‌ی بسته‌شده با سرور خودش روی همین پورت‌ها
@@ -74,8 +65,7 @@ class AppGate(
     private val allowed: Set<Int> = allowedUids
     private val pair: Array<ParcelFileDescriptor> = ParcelFileDescriptor.createReliableSocketPair()
 
-    /** سر دیگر جفت سوکت؛ به‌جای کارت شبکه به hev (یا هسته‌ی libawg) داده می‌شود */
-    val innerFd: Int get() = pair[1].fd
+    /** سر دیگر جفت سوکت؛ به‌جای کارت شبکه به هسته‌ی libawg داده می‌شود */
     val inner: ParcelFileDescriptor get() = pair[1]
 
     private val cm: ConnectivityManager? = svc.getSystemService(ConnectivityManager::class.java)
@@ -102,22 +92,27 @@ class AppGate(
         runCatching { pair[1].close() }
     }
 
+    /** a loop that ends while the gate should run leaves the games without internet: said once, and the health check brings it back */
+    private fun ended(what: String, e: Exception) {
+        if (running) android.util.Log.w("KankiGate", "$what: ${e.javaClass.simpleName}")
+    }
+
     /** برنامه‌ها ← اینترنت */
     private fun outbound() {
         val inp = FileInputStream(tun.fileDescriptor)
         val out = FileOutputStream(pair[0].fileDescriptor)
         val buf = ByteArray(65535)
         while (running) {
-            val n = try { inp.read(buf) } catch (e: Exception) { break }
+            val n = try { inp.read(buf) } catch (e: java.io.IOException) { ended("read", e); break }
             if (n < 0) break
             if (n == 0) continue
             if (!pass(buf, n)) {
                 // فقط برنامه‌ای که صاحبش معلوم است و مجاز نیست جواب «اینترنت نیست» می‌گیرد؛ اتصالی که صاحبش
                 // (لحظه‌ای) معلوم نشد بی‌صدا دور ریخته می‌شود، تا بازی با یک جواب اشتباه قطع نشود
-                if (reject && refusable) runCatching { refuse(buf, n) }
+                if (refusable) runCatching { refuse(buf, n) }
                 continue
             }
-            try { out.write(buf, 0, n) } catch (e: Exception) { if (!running) break }
+            try { out.write(buf, 0, n) } catch (e: java.io.IOException) { if (!running) break }
         }
     }
 
@@ -126,10 +121,10 @@ class AppGate(
         val inp = FileInputStream(pair[0].fileDescriptor)
         val buf = ByteArray(65535)
         while (running) {
-            val n = try { inp.read(buf) } catch (e: Exception) { break }
+            val n = try { inp.read(buf) } catch (e: java.io.IOException) { ended("read", e); break }
             if (n < 0) break
             if (n == 0) continue
-            try { synchronized(tunOut) { tunOut.write(buf, 0, n) } } catch (e: Exception) { if (!running) break }
+            try { synchronized(tunOut) { tunOut.write(buf, 0, n) } } catch (e: java.io.IOException) { if (!running) break }
         }
     }
 
@@ -178,9 +173,9 @@ class AppGate(
                 }
             }
         }
-        // سرویس‌های خود اندروید (uid زیر ۱۰۰۰۰: شبکه، زمان، دانلود سیستم) رد می‌شوند؛ در گیمینگ فقط DNS آن‌ها
+        // سرویس‌های خود اندروید (uid زیر ۱۰۰۰۰: شبکه، زمان، دانلود سیستم): فقط DNS آن‌ها رد می‌شود
         val system = uid in 0 until android.os.Process.FIRST_APPLICATION_UID
-        val allow = uid in allowed || (system && (!strict || dport == 53)) || (uid < 0 && dnsPort)
+        val allow = uid in allowed || (system && dport == 53) || (uid < 0 && dnsPort)
         refusable = !allow && uid >= 0
         // the connection ends with this segment: its local port may go to another app next
         if (proto == 6 && n >= hl + 14 && (b(p, hl + 13) and 0x05) != 0) map.remove(key)

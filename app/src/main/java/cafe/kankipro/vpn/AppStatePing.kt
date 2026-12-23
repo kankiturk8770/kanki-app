@@ -56,8 +56,8 @@ private suspend fun AppState.measureGames(
         val gate = kotlinx.coroutines.sync.Semaphore(PING_BATCH)
         list.groupBy { peerOf(it.first, it.second) }.values.toList().mapIndexed { gi, group ->
             async { kotlinx.coroutines.delay(gi * PING_GAP_MS); gate.acquire(); try { group.map { c ->
-                c to runCatching {
-                    val l = configs.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return@runCatching null
+                c to try {
+                    val l = configs.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return@map c to null
                     // کانفیگی که همین الان وصل است دوباره دست نمی‌دهد (سرور اتصال زنده را به سوکت آزمایش می‌برد)
                     val mine = live != null && liveOn && peerOf(c.first, c.second) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
                     val series = if (mine) null else when (c.second) {
@@ -69,7 +69,12 @@ private suspend fun AppState.measureGames(
                     if (series != null) gameSeries["${c.first}/${c.second}"] = series
                     if (q != null) synchronized(quality) { quality["${c.first}/${c.second}"] = q }
                     q?.score ?: pings["${c.first}/${c.second}"]?.takeIf { it > 0 }?.toDouble()
-                }.getOrNull()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("KankiPing", "game series ${c.second}: ${e.javaClass.simpleName}")
+                    null
+                }
             } } finally { gate.release() } }
         }.awaitAll().flatten().toMap()
     }
@@ -80,8 +85,8 @@ private suspend fun AppState.measureGames(
  * خانه «پایدار / متوسط / ضعیف» و درصد افت دیده شود. بعد از «تست پینگ همه» تا با هم دست ندهند؛ هر پروتکل حداکثر دقیقه‌ای یک بار.
  */
 fun AppState.measureFamily(f: String) {
-    val now = System.currentTimeMillis()
-    if (now - (familyMeasured[f] ?: 0L) < 60_000) return
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (familyMeasured[f]?.let { now - it < 60_000 } == true) return
     familyMeasured[f] = now
     bg.launch {
         kotlinx.coroutines.delay(600)
@@ -98,8 +103,7 @@ fun AppState.protoPing(nodeId: String?, p: String): Long? = pings["$nodeId/$p"]
 fun AppState.startPingAll() { bg.launch { pingAll() } }
 
 /**
- * پینگ همه‌ی کانفیگ‌ها (نه فقط یکی برای هر سرور)، حداکثر ۶ تا همزمان:
- * UDP (AmneziaWG، WireGuard، Hysteria2) با پینگ ICMP خود سرور، TCP (Xray) با زمان اتصال به پورتش.
+ * پینگ همه‌ی کانفیگ‌ها (نه فقط یکی برای هر سرور)، حداکثر [PING_BATCH] تا هم‌زمان، هر کدام با روش پروتکل خودش ([probe])
  */
 suspend fun AppState.pingAll() {
     val a = account ?: return
@@ -209,7 +213,7 @@ suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Lo
                     if (i.transport == "TCP" && i.port > 0) Probe.tcp(net, i.host, i.port) else Pinger.icmp(i.host)
                 }
             }
-        }.getOrNull()
+        }.onFailure { android.util.Log.w("KankiPing", "$p: ${it.javaClass.simpleName}") }.getOrNull()
     }
     // پینگی که این بار گرفته نشد (فقط از داخل تونل ممکن بود) «خراب» علامت نمی‌خورد
     if (store && !(skipped && r == null)) pings[k] = r ?: -1L
