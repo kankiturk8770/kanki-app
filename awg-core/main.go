@@ -31,6 +31,9 @@ import (
 // maxSettings: a device's settings are a few KB (keys, junk packets I1-I5)
 const maxSettings = 1 << 20
 
+// settingsWait: the app writes the settings right after it starts the core and closes the pipe
+const settingsWait = 10 * time.Second
+
 var out sync.Mutex
 
 func say(line string) {
@@ -233,6 +236,28 @@ func flags(args []string) map[string]string {
 	return m
 }
 
+// settingsWithin: readSettings with a deadline. A core whose app froze before it wrote (or never closed the pipe) ends
+// instead of waiting for ever; the read left behind ends with the process.
+func settingsWithin(r io.Reader, wait time.Duration) (string, error) {
+	type result struct {
+		text string
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		text, err := readSettings(r)
+		got <- result{text, err}
+	}()
+	late := time.NewTimer(wait)
+	defer late.Stop()
+	select {
+	case g := <-got:
+		return g.text, g.err
+	case <-late.C:
+		return "", fmt.Errorf("no settings from the app in %v", wait)
+	}
+}
+
 // readSettings: the whole input, never empty and never more than maxSettings
 func readSettings(r io.Reader) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(r, maxSettings+1))
@@ -252,7 +277,7 @@ func run(f map[string]string, settings io.Reader) error {
 	if f["sock"] == "" {
 		return errors.New("--sock is needed")
 	}
-	uapi, err := readSettings(settings)
+	uapi, err := settingsWithin(settings, settingsWait)
 	if err != nil {
 		return err
 	}

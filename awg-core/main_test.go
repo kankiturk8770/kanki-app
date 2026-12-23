@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -66,6 +67,56 @@ func TestReadSettings(t *testing.T) {
 		if _, err := readSettings(strings.NewReader(in)); err == nil {
 			t.Fatal(name + " settings accepted")
 		}
+	}
+}
+
+// an app that froze before it wrote its settings never leaves a core waiting for ever
+func TestSettingsHaveADeadline(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	start := time.Now()
+	if text, err := settingsWithin(r, 50*time.Millisecond); err == nil {
+		t.Fatal("settings from nowhere: " + text)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %v", d)
+	}
+	want := "private_key=ab\n"
+	if got, err := settingsWithin(strings.NewReader(want), 5*time.Second); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+}
+
+// a core killed with SIGKILL leaves its socket file behind: the next one still opens the same path
+func TestTakeOnePastAStaleSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "awg.sock")
+	dead, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead.SetUnlinkOnClose(false)
+	dead.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("no stale file to test with: ", err)
+	}
+	errc := make(chan error, 1)
+	go func() {
+		f, err := takeOne(path)
+		if f != nil {
+			f.Close()
+		}
+		errc <- err
+	}()
+	for i := 0; i < 200; i++ {
+		if c, err := net.Dial("unix", path); err == nil {
+			c.Close()
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	handOver(t, path).Close()
+	if err := <-errc; err != nil {
+		t.Fatal(err)
 	}
 }
 
