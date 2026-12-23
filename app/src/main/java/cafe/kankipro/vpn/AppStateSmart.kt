@@ -1,15 +1,19 @@
 package cafe.kankipro.vpn
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * بخشی از AppState (وضعیت در AppState.kt): اتصال هوشمند هر دو حالت.
  *
  * پنل برای هر اشتراک فقط یک دستگاه را هم‌زمان راه می‌دهد؛ پس هیچ‌وقت دو کانفیگ با هم امتحان نمی‌شوند و کار دو مرحله دارد:
- *   ۱. سنجش سبک ([preScore])  بی هیچ کلید و رمز کاربر (باز شدن پورت، جواب QUIC، پینگ سرور) یا پینگ تازه‌ی همین شبکه؛ هم‌زمان برای همه
+ *   ۱. سنجش                   پینگ تازه‌ی همین شبکه؛ وگرنه Xray و Hysteria2 با یک درخواست واقعی از داخل خودشان ([realScan])، و Amnezia
+ *                              و WireGuard فقط پینگ سرور، بی کلید کاربر ([preScore])
  *   ۲. اتصال یکی‌یکی          بهترین وصل و با جواب واقعی از داخل تونل تأیید می‌شود؛ اگر نشد، قطع کامل (تا رفتن خود هسته، VpnEngine.down)
  *                              و بعد نفر بعدی
  * اولین کانفیگی که وصل شد برای همین اینترنت به یاد می‌ماند و دفعه‌ی بعد اول از همه امتحان می‌شود.
@@ -25,7 +29,7 @@ internal class MeasuredAt(val at: Long, val net: String)
 
 private fun AppState.memKey(m: KMode) = "op_" + Modes.networkKey(ctx) + "_" + m.key
 
-private fun AppState.lastGood(m: KMode, among: List<Pair<String, String>>): Pair<String, String>? =
+internal fun AppState.lastGood(m: KMode, among: List<Pair<String, String>>): Pair<String, String>? =
     prefs.getString(memKey(m), null)?.split("|")?.takeIf { it.size == 2 }?.let { it[0] to it[1] }?.takeIf { it in among }
 
 private fun AppState.rememberGood(m: KMode, c: Pair<String, String>) = prefs.edit().putString(memKey(m), c.first + "|" + c.second).apply()
@@ -44,32 +48,45 @@ private fun AppState.isRecent(k: String): Boolean =
 /** همین تازگی و روی همین شبکه به دست‌دادن واقعی (پینگ پنل‌ها) جواب نداده */
 private fun AppState.isSilent(c: Pair<String, String>): Boolean = isRecent(keyOf(c)) && (pings[keyOf(c)] ?: 0L) < 0
 
-/** جواب این پروتکل بی کلید کاربر معلوم می‌شود؟ (WireGuard، AmneziaWG و mKCP به غریبه هیچ جوابی نمی‌دهند) */
-private fun AppState.tellable(c: Pair<String, String>): Boolean =
-    c.second == "hysteria2" || (c.second == "xray" && infos[keyOf(c)]?.let { it.transport == "TCP" && it.port > 0 } == true)
+/** پیش از وصل شدن معلوم می‌شود که این کانفیگ کار می‌کند؟ (WireGuard و AmneziaWG نه: دست‌دادن با کلید کاربر پیش از اتصال نمی‌رود) */
+private fun tellable(c: Pair<String, String>): Boolean = c.second in XrayProbe.PROTOS
+
+/** پینگ واقعی و سالم همین تازگی روی همین شبکه */
+private fun AppState.recentPing(c: Pair<String, String>): Long? = pings[keyOf(c)]?.takeIf { it > 0 && isRecent(keyOf(c)) }
+
+/** مهلت سنجش واقعی یک مرحله: شروع هسته، باز شدن راه تا سرور و جواب */
+private const val SCAN_MS = 3_500L
+/** در اتصال خودکار این تعداد با هم: با سه‌تا سه‌تا، چند سرور خاموش اول فهرست همه‌ی مهلت مرحله را می‌گرفتند */
+private const val SCAN_BATCH = 8
+private const val SCAN_GAP_MS = 50L
 
 /**
- * مرحله‌ی ۱ برای یک کانفیگ: پینگ تازه‌ی همین شبکه، وگرنه یک سنجش بی‌ورود. هرگز دست‌دادن با کلید کاربر، چون همان جای تک‌دستگاه اشتراک را
- * می‌گیرد و اتصال واقعی بعدش رد می‌شود. null: جوابی نیامد، یا این‌طور معلوم نمی‌شود ([tellable])
+ * مرحله‌ی ۱ برای Xray و Hysteria2: پینگ خوب تازه همان بس است، وگرنه پینگ واقعی ([realPings]) تا اولین جواب خوب (حداکثر [SCAN_MS]). رله‌ی
+ * زنده‌ی یک تانل مرده یا سرور مستقیمی که فیلتر شده این‌جا جوابی ندارد. جواب‌ها به ترتیب پینگ.
  */
-internal suspend fun AppState.preScore(c: Pair<String, String>): Long? {
-    val k = keyOf(c)
-    if (isRecent(k)) pings[k]?.takeIf { it > 0 }?.let { return it }
-    val link = account?.configs?.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return null
-    val info = infos[k]?.takeIf { it.host != "—" }
-    val ms = withContext(Dispatchers.IO) {
-        val net = Probe.underlying(ctx)
-        when {
-            c.second == "hysteria2" -> Probe.hysteria(net, fetchConfig(link))
-            info == null -> null
-            tellable(c) -> Probe.tcp(net, info.host, info.port)
-            net != null -> null   // a plain ping would go through the VPN that is on
-            else -> Pinger.icmp(info.host, 1)
+private suspend fun AppState.realScan(list: List<Pair<String, String>>): List<Pair<Pair<String, String>, Long>> {
+    val got = LinkedHashMap<Pair<String, String>, Long>()
+    list.forEach { c -> recentPing(c)?.let { got[c] = it } }
+    if (got.values.none { it <= AutoStages.GOOD_PING }) withTimeoutOrNull(SCAN_MS) {
+        launch {
+            realPings(list.filter { it !in got }, SCAN_BATCH, SCAN_GAP_MS) { c, ms ->
+                if (ms != null) got[c] = ms
+                if (ms != null && ms <= AutoStages.GOOD_PING) cancel()
+            }
         }
     }
-    // a plain ping of the server says nothing about the protocol itself: it orders the tries, but is not shown as its ping
-    if (ms != null && tellable(c)) keepPing(k, ms)
-    return ms
+    return got.toList().sortedBy { it.second }
+}
+
+/**
+ * مرحله‌ی ۱ برای یک کانفیگ AmneziaWG یا WireGuard: پینگ تازه‌ی همین شبکه، وگرنه پینگ ساده‌ی سرور که فقط ترتیب امتحان را می‌دهد (به کاربر
+ * نشان داده نمی‌شود). هرگز دست‌دادن با کلید کاربر، چون همان جای تک‌دستگاه اشتراک را می‌گیرد و اتصال واقعی بعدش رد می‌شود.
+ */
+internal suspend fun AppState.preScore(c: Pair<String, String>): Long? {
+    recentPing(c)?.let { return it }
+    val host = infos[keyOf(c)]?.host?.takeIf { it != "—" } ?: return null
+    // a plain ping would go through the VPN that is on
+    return withContext(Dispatchers.IO) { if (Probe.underlying(ctx) != null) null else Pinger.icmp(host, 1) }
 }
 
 /** حالت فعال را وصل می‌کند (دکمه‌ی اصلی، انتخاب تازه وقتی وصل است، کاشی، باز شدن برنامه) */
@@ -163,7 +180,7 @@ internal fun AppState.filterPool(): List<Pair<String, String>> =
 
 /**
  * ضد فیلتر خودکار: اول راهی که آخرین بار روی همین اینترنت وصل شد (مگر معلوم شود سرورش جواب نمی‌دهد). بعد سه مرحله ([AutoStages]):
- * Xray، Amnezia، Hysteria2؛ در هر مرحله همه‌ی کاندیداها با هم سنجش سبک می‌شوند (حداکثر ۱ ثانیه) و بهترین‌ها یکی‌یکی وصل
+ * Xray، Amnezia، Hysteria2؛ در هر مرحله همه‌ی کاندیداها با هم سنجیده می‌شوند ([realScan]، [preScore]) و بهترین‌ها یکی‌یکی وصل
  * ([AutoStages.plan]). وصل یعنی جواب واقعی از داخل تونل در ۶ ثانیه؛ وگرنه قطع کامل و کاندیدای بعدی، بعد مرحله‌ی بعد، و در پایان
  * سریع‌ترین جواب کل سنجش. تیک‌های پنل (Xray / Amnezia و Hysteria2) محترم‌اند.
  */
@@ -187,7 +204,8 @@ private suspend fun AppState.connectFilterAuto() {
         rememberGood(KMode.FILTER, c)
         return true
     }
-    suspend fun scan(list: List<Pair<String, String>>) = AutoStages.scan(list) { preScore(it) }
+    // a stage has one kind of protocol: the real ping for Xray and Hysteria2, the keyless one for Amnezia
+    suspend fun scan(list: List<Pair<String, String>>) = if (list.all { tellable(it) }) realScan(list) else AutoStages.scan(list) { preScore(it) }
     holdConnecting = true
     try {
         val known = lastGood(KMode.FILTER, pool)

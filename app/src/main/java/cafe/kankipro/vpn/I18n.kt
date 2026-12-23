@@ -216,6 +216,7 @@ private val EN = mapOf(
     "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید." to "This config has no encryption and the core refuses it; choose another one.",
     "تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید." to "The VPN settings of this phone did not open; open them from the Android settings.",
     // ---- نسخه‌ی ۱.۵۵: اشتراک من، انتخاب حالت بدون اتصال، DNS
+    "برای تست پینگ واقعی بقیه سرورها ابتدا اتصال را قطع کنید" to "Disconnect first to test real ping of other servers",
     "برای عوض کردن حالت، اول اتصال را قطع کنید" to "Disconnect first to change the mode",
     "انتخاب شد؛ برای وصل شدن دکمه‌ی وسط را بزنید" to "Selected; tap the centre button to connect",
     "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. روی «ضد فیلتر» بزنید و دوباره انتخاب کنید." to "Your anti-filter choice is not in your subscription. Tap «Anti-filter» and choose again.",

@@ -136,6 +136,43 @@ class WgConfTest {
         }
     }
 
+    /** 20 answered handshakes are a ping too (the row was left at «no answer»), and 20 lost ones are none (the row stayed green) */
+    @Test
+    fun a_measured_series_is_the_ping_of_its_row() {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val app: android.app.Application = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+        val s = AppState.from(app)
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { server ->
+            val text = conf(endpoint = "127.0.0.1:${server.localPort}")
+            val c = WgConf.parse(text)
+            thread(isDaemon = true) {
+                val p = DatagramPacket(ByteArray(2048), 2048)
+                while (!server.isClosed) {
+                    try { server.receive(p) } catch (e: java.io.IOException) { break }
+                    serve(p.data.copyOf(p.length), c)?.let { server.send(DatagramPacket(it, it.size, p.socketAddress)) }
+                }
+            }
+            val html = requireNotNull(javaClass.classLoader?.getResource("sub-panel-3.32.html")).readText()
+            s.account = augment(SubscriptionApi.parse(html, "https://panel.example.com")).copy(configs = listOf(ConfigLink("wireguard", "a", "a", "https://panel.example.com/a")))
+            SecurePrefs.get(app).edit().putString("cfg_a_wireguard", text).commit()
+            s.infos["a/wireguard"] = ConfigInfo.parse(text)
+            s.pings["a/wireguard"] = -1L
+            s.familyMeasured["wireguard"] = android.os.SystemClock.elapsedRealtime()
+            s.measureFamily("wireguard", force = true)
+            val end = System.nanoTime() + 20_000_000_000L
+            while (s.familyJobs["wireguard"]?.isCompleted != true && System.nanoTime() < end) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
+            }
+        }
+        assertTrue("${s.pings["a/wireguard"]}", (s.pings["a/wireguard"] ?: 0L) > 0L)
+        assertEquals(0, s.gameQ["a/wireguard"]?.loss)
+        // the next series: every packet lost
+        s.keepSeries("a/wireguard", List(20) { null })
+        assertEquals(-1L, s.pings["a/wireguard"])
+        assertNull("not «stable» any more", s.gameQ["a/wireguard"])
+    }
+
     @Test
     fun the_real_ping_speaks_every_generation() {
         for ((name, awg) in listOf("wireguard" to "", "generation 1" to gen1, "generation 2" to gen2, "generation 3" to gen3)) {

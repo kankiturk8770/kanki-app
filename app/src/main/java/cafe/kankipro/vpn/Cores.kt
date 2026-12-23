@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import android.content.Context
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -42,6 +43,13 @@ internal object Cores {
     private val leaving: MutableSet<Process> = ConcurrentHashMap.newKeySet()
     private val swept = AtomicBoolean(false)
 
+    /** فرمان اجرای یک هسته در پوشه‌ی خود برنامه (هسته‌ی Xray فایل‌های geo را هم همان‌جا می‌جوید) */
+    fun command(ctx: Context, cmd: List<String>): ProcessBuilder =
+        ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true).apply {
+            environment()["HOME"] = ctx.filesDir.path
+            environment()["XRAY_LOCATION_ASSET"] = ctx.filesDir.path
+        }
+
     /** بی‌انتظار (برای هر رشته‌ای) */
     fun stop(p: Process) {
         if (!p.isAlive) return
@@ -81,8 +89,10 @@ internal object Cores {
 
     /**
      * هسته‌ی یتیم از اجرای قبلی برنامه (وقتی خود برنامه ناگهانی کشته شده، مرجع پروسه هم با آن رفته): فقط یک بار در هر اجرا، پیش از
-     * اولین هسته. هسته‌های همین اجرا همیشه با مرجع خودشان بسته می‌شوند.
+     * اولین هسته. هسته‌های همین اجرا همیشه با مرجع خودشان بسته می‌شوند. صدازننده‌ی دوم (سنجش و اتصال هم‌زمان) تا پایان همان یک بار صبر
+     * می‌کند، تا هسته‌ی تازه‌ی خودش با یتیم‌ها کشته نشود.
      */
+    @Synchronized
     fun sweepOrphans() {
         if (!swept.compareAndSet(false, true)) return
         val me = android.os.Process.myPid()

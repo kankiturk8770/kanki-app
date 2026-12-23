@@ -63,7 +63,7 @@ fun ModeSheets(state: AppState) {
             },
             onClose = { state.gameSheet = false },
             pinging = state.pingingAll,
-            onRefresh = { f -> state.startPingAll(); state.measureFamily(f) },
+            onRefresh = { f -> state.startPingAll(force = true); state.measureFamily(f, force = true) },
             startInSettings = state.sheetSettings,
             mtu = state.mtuStore(),
         )
@@ -109,7 +109,7 @@ fun ModeSheets(state: AppState) {
             },
             onClose = { state.filterSheet = false },
             pinging = state.pingingAll,
-            onRefresh = { state.startPingAll() },
+            onRefresh = { state.startPingAll(force = true) },
             startInSettings = state.sheetSettings,
             mtu = state.mtuStore(),
         )
@@ -134,7 +134,7 @@ fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
         shown, c, trf("سرورهای %s", protoLabel(proto)), listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
         icon = { MiniIcon("dns", c, 16.dp) },
         actions = {
-            RefreshPings(state.pingingAll) { state.startPingAll() }
+            RefreshPings(state.pingingAll) { state.startPingAll(force = true) }
             SettingsButton {
                 state.pickerOpen = false
                 state.sheetSettings = true

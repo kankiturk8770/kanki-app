@@ -14,6 +14,10 @@ import java.net.URLDecoder
  * فرستاده نمی‌شود و سرور یا گواهی معتبر دارد یا لینک اثر انگشتش را (pcs / pinSHA256) یا نام گواهی را (vcn).
  */
 object XrayCfg {
+    /** اندازه‌ی بسته‌های gecko، پیش‌فرض خود Hysteria */
+    private const val GECKO_MIN = 512
+    private const val GECKO_MAX = 1200
+
     fun supported(link: String): Boolean {
         val l = link.trim().lowercase()
         return l.startsWith("vless://") || l.startsWith("vmess://") || l.startsWith("trojan://") || l.startsWith("ss://")
@@ -29,22 +33,15 @@ object XrayCfg {
         return "[Interface]\n[Xray]\nEndpoint = $host:$p\nURI = $l\n"
     }
 
+    /** لینک سرور در متن نگه‌داشته‌ی Xray یا Hysteria2 (خط URI)؛ null اگر ندارد */
+    fun linkOf(text: String): String? =
+        text.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) }?.substringAfter("=")?.trim()?.ifEmpty { null }
+
     fun isXray(text: String) = text.lines().any { it.trim().equals("[Xray]", ignoreCase = true) }
 
     /** اسم پروتکل برای نمایش: VLESS، VMess، Trojan، Shadowsocks */
     fun protoName(link: String): String = when (link.trim().substringBefore("://").lowercase()) {
         "vless" -> "VLESS"; "vmess" -> "VMess"; "trojan" -> "Trojan"; else -> "Shadowsocks"
-    }
-
-    /** mKCP روی UDP است؛ بقیه‌ی ترنسپورت‌های Xray روی TCP (لینکی که باز نمی‌شود هم TCP حساب می‌شود و هسته دلیلش را می‌گوید) */
-    fun overUdp(link: String): Boolean = try {
-        outbound(link).optJSONObject("streamSettings")?.optString("network").orEmpty().contains("kcp", ignoreCase = true)
-    } catch (e: IllegalStateException) {
-        false
-    } catch (e: IllegalArgumentException) {
-        false
-    } catch (e: org.json.JSONException) {
-        false
     }
 
     private fun b64(s: String): ByteArray? {
@@ -217,7 +214,7 @@ object XrayCfg {
         h.certName?.let { tls.put("verifyPeerCertByName", it) }
         val masks = JSONArray()
         h.obfs?.let { o ->
-            masks.put(mask("salamander", JSONObject().put("password", o.password).apply { if (o.gecko) put("packetSize", "${QuicPing.MIN_PACKET}-${QuicPing.MAX_PACKET}") }))
+            masks.put(mask("salamander", JSONObject().put("password", o.password).apply { if (o.gecko) put("packetSize", "$GECKO_MIN-$GECKO_MAX") }))
         }
         // the outermost mask: the core takes udphop only at the end of the list
         h.ports?.let { ports ->

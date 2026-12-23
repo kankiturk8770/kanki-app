@@ -50,7 +50,6 @@ class KankiHyService : VpnService() {
 
         /** a socket of the app that must not go into our own VPN (pings of the servers): protected while it runs */
         fun protectSocket(s: java.net.DatagramSocket): Boolean = running?.get()?.protect(s) ?: false
-        fun protectSocket(s: java.net.Socket): Boolean = running?.get()?.protect(s) ?: false
         /** our VPN has a tun up: an unprotected socket would go through it */
         fun tunUp(): Boolean = running?.get()?.tun != null
     }
@@ -373,9 +372,7 @@ class KankiHyService : VpnService() {
      * هسته‌ی قبلی کامل رفته است. اگر بعداً خودش مرد، تونل بسته و گزارش می‌شود.
      */
     private fun startCore(cmd: List<String>, tag: String, input: String, my: Int, onLine: (String) -> Unit): Process {
-        val pb = ProcessBuilder(cmd).directory(filesDir).redirectErrorStream(true)
-        pb.environment()["HOME"] = filesDir.path
-        pb.environment()["XRAY_LOCATION_ASSET"] = filesDir.path
+        val pb = Cores.command(this, cmd)
         Cores.sweepOrphans()
         Cores.awaitGone()
         val p = synchronized(this) {

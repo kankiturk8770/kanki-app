@@ -6,7 +6,8 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * پینگ ICMP خود سرور؛ فقط برای Xray روی mKCP (UDP)، که بی کلید هیچ جوابی نمی‌دهد. بقیه پینگ واقعی پروتکل خودشان را دارند ([Probe])
+ * پینگ ICMP خود سرور؛ فقط برای ترتیب امتحان AmneziaWG و WireGuard پیش از وصل شدن ([preScore])، که بی کلید هیچ جوابی نمی‌دهند. پینگی که
+ * به کاربر نشان داده می‌شود همیشه با خود کانفیگ است ([Probe]، [XrayProbe])
  */
 object Pinger {
     private fun pingBin(): String =
@@ -42,8 +43,8 @@ object Pinger {
 
 /** پینگ واقعی مثل v2rayNG: زمان پاسخ HTTP از مسیر فعلی (وقتی تونل بالاست، از داخل تونل) */
 object RealPing {
-    private const val URL_204 = "http://www.gstatic.com/generate_204"
-    private const val URL_CF = "http://cp.cloudflare.com/generate_204"
+    const val URL_204 = "http://www.gstatic.com/generate_204"
+    const val URL_CF = "http://cp.cloudflare.com/generate_204"
 
     /** یک مهلت برای کل یک سنجش (نام، وصل شدن، جواب): هیچ مرحله‌ای بیشتر از باقی‌مانده‌ی همان وقت نمی‌گیرد */
     private class Deadline(timeoutMs: Int) {
@@ -76,13 +77,13 @@ object RealPing {
     @Volatile private var answering = URL_204
 
     /**
-     * پینگ زنده‌ی اتصال فعلی، با روش درست همان تونل: پراکسی محلی هسته هست (Xray، Hysteria2) یا نیست (WireGuard، AmneziaWG). اگر یکی
-     * از دو آدرس از کشور سرور بسته باشد دیگری پرسیده می‌شود، و همان برای دفعه‌ی بعد می‌ماند.
+     * پینگ زنده‌ی اتصال فعلی، با روش درست همان تونل: پراکسی محلی هسته هست (Xray، Hysteria2) یا نیست (WireGuard، AmneziaWG: [once]،
+     * که عددش همان یک رفت‌وبرگشت وصل شدن است ولی فقط با جواب درست صفحه). اگر یکی از دو آدرس ([pages]) از کشور سرور بسته باشد
+     * دیگری پرسیده می‌شود، و همان برای دفعه‌ی بعد می‌ماند.
      */
-    fun live(): Long? {
-        val first = answering
-        for (url in listOf(first, if (first == URL_204) URL_CF else URL_204)) {
-            val ms = if (HyEngine.socks != null) proxied(url) else l3(url)
+    fun live(pages: List<String> = listOf(URL_204, URL_CF)): Long? {
+        for (url in pages.sortedByDescending { it == answering }) {
+            val ms = if (HyEngine.socks != null) proxied(url) else once(url)
             if (ms != null) { answering = url; return ms }
         }
         return null
@@ -106,24 +107,9 @@ object RealPing {
             val connectMs = (System.nanoTime() - t0) / 1_000_000
             val t1 = System.nanoTime()
             s.getOutputStream().apply { write(head(u, keep = false)); flush() }
-            if (!answered(s, end)) return@runCatching null
+            if (answered(s, end) != Reply.OK) return@runCatching null
             val replyMs = (System.nanoTime() - t1) / 1_000_000
             (if (connectMs >= 3) connectMs else replyMs).coerceAtLeast(1)
-        }
-    }.getOrNull()
-
-    /**
-     * پینگ لایه‌ی ۳ (WireGuard، AmneziaWG): بسته‌ی وصل شدن TCP واقعاً تا سرور می‌رود و برمی‌گردد،
-     * پس زمان وصل شدن خودش یک رفت‌وبرگشت است. DNS جدا و بیرون از زمان، ولی در همان مهلت.
-     */
-    fun l3(url: String = URL_204, timeoutMs: Int = 5000): Long? = runCatching {
-        val u = URL(url)
-        val end = Deadline(timeoutMs)
-        val ip = Lookup.one(u.host, end.left().toLong()) ?: return@runCatching null
-        Socket().use { s ->
-            val t0 = System.nanoTime()
-            s.connect(InetSocketAddress(ip, port(u)), end.left())
-            ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1)
         }
     }.getOrNull()
 
@@ -134,6 +120,7 @@ object RealPing {
      * اتصال مستقیم از پراکسی محلی هسته ([via]) باز می‌شود و نام مقصد همان‌طور به آن داده می‌شود (SOCKS5، نوع ۳): سرور خودش آن را
      * پیدا می‌کند و گوشی هیچ DNSی نمی‌پرسد که مهلت نداشته باشد. null: پراکسی‌ای در کار نیست یا جوابی نیامد.
      * [single]: فقط زنده بودن مهم است، نه عدد پینگ؛ همان جواب اول بس است.
+     * جواب اول درست بود ولی آن طرف اتصال را نگه نداشت (keep-alive ندارد): سرور سالم است و زمان همان جواب اول داده می‌شود.
      */
     fun proxied(url: String = URL_204, timeoutMs: Int = 5000, via: LocalSocks? = HyEngine.socks, single: Boolean = false): Long? = runCatching {
         if (via == null) return@runCatching null
@@ -146,31 +133,36 @@ object RealPing {
             socksConnect(s, via.auth, u.host, port(u), end)
             val out = s.getOutputStream()
             val req = head(u, keep = !single)
-            var t0 = System.nanoTime()
-            out.write(req); out.flush()
-            if (!answered(s, end)) return@runCatching null
-            if (!single) {
-                t0 = System.nanoTime()
+            var ms = 0L
+            fun ask(): Reply {
+                val t0 = System.nanoTime()
                 out.write(req); out.flush()
-                if (!answered(s, end)) return@runCatching null
+                return answered(s, end).also { ms = ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1) }
             }
-            ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1)
+            if (ask() != Reply.OK) return@runCatching null
+            if (single) return@runCatching ms
+            val first = ms
+            val again = try { ask() } catch (e: java.net.SocketException) { Reply.CLOSED }   // reset or broken pipe: closed after the first answer
+            when (again) { Reply.OK -> ms; Reply.CLOSED -> first; Reply.BAD -> null }
         }
     }.getOrNull()
 
-    /** سرآیندهای یک جواب HTTP را تا خط خالی می‌خواند؛ false اگر جواب سالم نبود */
-    private fun answered(s: Socket, end: Deadline): Boolean {
+    /** جواب یک درخواست: سالم (204 یا 200)، اتصال بسته شد پیش از هر جوابی، یا چیز دیگری (نیمه‌کاره، کد دیگر، تمام شدن مهلت) */
+    private enum class Reply { OK, CLOSED, BAD }
+
+    /** سرآیندهای یک جواب HTTP را تا خط خالی می‌خواند */
+    private fun answered(s: Socket, end: Deadline): Reply {
         val inp = s.getInputStream()
         val sb = StringBuilder()
         while (!sb.endsWith("\r\n\r\n")) {
-            if (sb.length > 8192) return false
-            s.soTimeout = end.leftOrNull() ?: return false
+            if (sb.length > 8192) return Reply.BAD
+            s.soTimeout = end.leftOrNull() ?: return Reply.BAD
             val c = inp.read()
-            if (c < 0) return false
+            if (c < 0) return if (sb.isEmpty()) Reply.CLOSED else Reply.BAD
             sb.append(c.toChar())
         }
         val first = sb.lineSequence().firstOrNull().orEmpty()
-        return first.startsWith("HTTP/") && (" 204" in first || " 200" in first)
+        return if (first.startsWith("HTTP/") && (" 204" in first || " 200" in first)) Reply.OK else Reply.BAD
     }
 
     /** SOCKS5 CONNECT (RFC 1928) با نام و رمز (RFC 1929) و خود نام مقصد؛ هر جوابی جز «باشد» خطاست */

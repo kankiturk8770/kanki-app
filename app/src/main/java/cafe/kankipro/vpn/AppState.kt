@@ -217,6 +217,10 @@ class AppState private constructor(context: Context) {
     /** پایداری هر کانفیگ گیمینگ («node/proto»): افت و لرزش آخرین سنجش، برای برچسب زیر هر خانه‌ی پنل گیمینگ */
     val gameQ = mutableStateMapOf<String, Modes.GameQ>()
     internal val familyMeasured = HashMap<String, Long>()
+    /** سنجش در جریان هر خانواده‌ی گیمینگ */
+    internal val familyJobs = HashMap<String, kotlinx.coroutines.Job>()
+    /** قفل هر کلید WireGuard/AmneziaWG برای سنجش‌ها */
+    internal val peerLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /** زمان و شبکه‌ی آخرین پینگ هر کانفیگ («node/proto»): پینگ تازه پیش از اتصال دوباره گرفته نمی‌شود */
     internal val measuredAt = HashMap<String, MeasuredAt>()

@@ -74,6 +74,7 @@ fun AppState.holdMode(m: KMode) {
 internal fun AppState.runExclusive(block: suspend (Int) -> Unit) {
     val prev = connectJob
     val my = ++attempt
+    XrayProbe.cancelAll()
     connectJob = bg.launch {
         if (prev != null && prev.isActive) {
             wantTry = false
@@ -99,6 +100,7 @@ private fun AppState.stale(my: Int) = my != attempt
 fun AppState.userDisconnect(): kotlinx.coroutines.Job {
     val prev = connectJob
     val my = ++attempt
+    XrayProbe.cancelAll()
     wantTry = false
     if (vstate != VState.OFF) vstate = VState.DISCONNECTING
     val job = bg.launch {
@@ -486,6 +488,7 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
         vstate = VState.ON
         wantOn = true
         startNotif()
+        side("exit location") { measurePing(); locateExit() }
     } catch (e: Exception) {
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { VpnEngine.down(ctx) }
         vstate = VState.OFF

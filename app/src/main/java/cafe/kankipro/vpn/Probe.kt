@@ -6,21 +6,16 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.SocketTimeoutException
 
 /*
- * پینگ واقعی هر کانفیگ، بیرون از VPN.
+ * پینگ واقعی AmneziaWG و WireGuard، بیرون از VPN (Xray و Hysteria2: [XrayProbe]).
  *
  * قبلاً فقط آدرس سرور پینگ (ICMP) می‌شد: برای کانفیگ‌های تانل آن آدرس سرور ایران است و همیشه جواب
- * می‌دهد، حتی وقتی کانفیگ از سرور پاک شده یا سرور خارج خاموش است (پینگ «الکی»). حالا با خود کانفیگ:
- *   AmneziaWG / WireGuard  اولین بسته‌ی دست‌دادن با کلید همین کانفیگ (WgHello)
- *   Hysteria2               بسته‌ی اول QUIC (با رمز obfs همین کانفیگ) که سرور باید جواب بدهد (QuicPing)
- *   Xray (TCP)              اتصال TCP به پورت همان اینباند
- * WireGuard و AmneziaWG فقط وقتی جواب می‌دهند که سرور این کاربر را بشناسد؛ جواب Hysteria2 و Xray یعنی خود سرور و پورتش زنده است.
+ * می‌دهد، حتی وقتی کانفیگ از سرور پاک شده یا سرور خارج خاموش است (پینگ «الکی»). حالا اولین بسته‌ی دست‌دادن با کلید همین کانفیگ
+ * (WgHello) می‌رود و سرور فقط وقتی جواب می‌دهد که این کاربر را بشناسد.
  *
  * وقتی VPN وصل است، این بسته‌ها از داخل تونل رد نمی‌شوند (پینگ بقیه‌ی سرورها بالا نشان داده نمی‌شود):
  * سوکت‌ها به شبکه‌ی واقعی گوشی (وای‌فای / دیتا) بسته می‌شوند. برنامه صاحب VPN است و اندروید این اجازه
@@ -39,11 +34,12 @@ object Probe {
         UnderlyingNet.current(ctx)
     }.getOrNull()
 
-    /** آدرس سرور، با DNS همان شبکه‌ی واقعی (نه DNS داخل VPN)؛ IPv4 اول */
-    private fun resolve(net: Network?, host: String): InetAddress? = runCatching {
-        val list = (if (net != null) runCatching { net.getAllByName(host) }.getOrNull() else null) ?: InetAddress.getAllByName(host)
-        list.firstOrNull { it is Inet4Address } ?: list.first()
-    }.getOrNull()
+    /** مهلت پیدا کردن آدرس سرور: DNS گیرکرده یکی از چند جای هم‌زمان سنجش را نیم دقیقه نمی‌گیرد */
+    private const val LOOKUP_MS = 3_000L
+
+    /** آدرس سرور، فقط با DNS همان شبکه‌ی واقعی (هرگز DNS داخل VPN)؛ IPv4 اول */
+    private fun resolve(net: Network?, host: String): InetAddress? =
+        (if (net != null) Lookup.all(host, LOOKUP_MS) { net.getAllByName(it) } else Lookup.all(host, LOOKUP_MS))?.let { Lookup.best(it) }
 
     /**
      * ۱.۴۵.۱: سوکت سنجش فقط وقتی به کار می‌رود که واقعاً بیرون از تونل باشد: protect شده، یا به شبکه‌ی واقعی گوشی
@@ -168,34 +164,6 @@ object Probe {
                     for (j in h.junk) runCatching { s.send(DatagramPacket(j, j.size, to)) }
                     h.packet to { p: ByteArray -> w.answers(p, h) }
                 }
-            }
-        }.getOrNull()
-    }
-
-    /** Xray روی TCP: زمان اتصال به پورت خود اینباند (کمترین از دو بار) */
-    fun tcp(net: Network?, host: String, port: Int): Long? {
-        val ip = resolve(net, host) ?: return null
-        return (1..TRIES).mapNotNull {
-            runCatching {
-                Socket().use { s ->
-                    outside(KankiHyService.protectSocket(s), net) { it.bindSocket(s) }
-                    val t0 = System.nanoTime()
-                    s.connect(InetSocketAddress(ip, port), WAIT_MS)
-                    ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1)
-                }
-            }.getOrNull()
-        }.minOrNull()
-    }
-
-    /** Hysteria2: رفت‌وبرگشت یک بسته‌ی QUIC تا خود پورت سرور (کمترین از دو بار) */
-    fun hysteria(net: Network?, cfg: String): Long? {
-        val link = cfg.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim() ?: cfg.trim()
-        val u = runCatching { HyUri.parse(link) }.getOrNull() ?: return null
-        val ip = resolve(net, u.host) ?: return null
-        return runCatching {
-            udp(net).use { s ->
-                var sent: QuicPing? = null
-                exchange(s, InetSocketAddress(ip, u.port), make = { QuicPing(u.obfs).also { sent = it }.packets }) { p -> sent?.answers(p) == true }
             }
         }.getOrNull()
     }

@@ -107,7 +107,8 @@ fun movedXray(old: Map<String, XrayLink>, now: Map<String, XrayLink>, id: String
 
 /**
  * سرور و پروتکلی که صفحه‌ی اول نشان می‌دهد. وصل یا در حال اتصال: همان اتصال. قطع: انتخاب دستی همین حالت؛ در حالت خودکار آخرین
- * سرور اگر مال همین حالت است، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت.
+ * سروری که همین حالت روی همین اینترنت با آن وصل شد، بعد آخرین سرور اگر پروتکلش فقط مال همین حالت است (Amnezia در هر دو هست: آخرین
+ * سرور گیمینگ سرور ضد فیلتر نیست)، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت.
  */
 fun AppState.shownPick(): Pair<String?, String> {
     val last = node to proto
@@ -115,7 +116,9 @@ fun AppState.shownPick(): Pair<String?, String> {
     if (mode == KMode.GAME && !gameAuto) return gameNode to gameProto
     if (mode == KMode.FILTER && !filterAuto) return if (filterProto.startsWith("xray-")) filterProto to "xray" else filterNode to filterProto.ifBlank { "amneziawg" }
     val pool = if (mode == KMode.GAME) gameConfigs(Modes.familyOf(gameProto) ?: "amnezia") else filterPool()
-    if (pool.any { it == last }) return last
+    lastGood(mode, pool)?.let { return it }
+    val both = if (mode == KMode.GAME) FILTER_PROTOS else Modes.GAME_FAMILIES.flatMap { it.second }
+    if (last in pool && proto !in both) return last
     return pool.minByOrNull { (n, p) -> protoPing(n, p)?.takeIf { it > 0 } ?: Long.MAX_VALUE } ?: last
 }
 
@@ -124,16 +127,19 @@ fun AppState.cityOf(id: String): String? = nodeCity[id] ?: nodeCity[parentOf(id)
 
 /**
  * بعد از اتصال: IP عمومی خروجی از داخل خود تونل (همان IP که سایت‌ها می‌بینند) = مکان واقعی مقصد.
- * برای دفعه‌های بعد هم ذخیره می‌شود (برای پنل‌های قدیمی که exit_cc نمی‌دهند).
+ * برای دفعه‌های بعد هم ذخیره می‌شود (برای پنل‌های قدیمی که exit_cc نمی‌دهند). [look]: خود پرسش
  */
-suspend fun AppState.locateExit() {
-    val n = node ?: return
+suspend fun AppState.locateExit(look: () -> GeoHit? = { GeoLookup.lookupExit(ctx) }) {
+    // نسخه‌ی ذخیره‌شده‌ی آخرین اتصال (activeKey ندارد) سرور هیچ انتخابی نیست: فقط پرچم خروجی، بی ثبت برای یک سرور
+    val n = node?.takeIf { activeKey != null }
+    val cut = newAttempt()
     exitIso = null
     kotlinx.coroutines.delay(800)
-    val hit = withContext(Dispatchers.IO) { GeoLookup.lookupExit(ctx) }
-        ?: run { kotlinx.coroutines.delay(1500); withContext(Dispatchers.IO) { GeoLookup.lookupExit(ctx) } } ?: return
-    if (vstate != VState.ON || node != n) return
+    val hit = withContext(Dispatchers.IO) { look() }
+        ?: run { kotlinx.coroutines.delay(1500); withContext(Dispatchers.IO) { look() } } ?: return
+    if (vstate != VState.ON || cut() || n != null && node != n) return
     exitIso = hit.iso
+    if (n == null) return
     // IP ایران از داخل تونل یعنی خروجی هنوز درست نیست (مثلاً فقط تا سرور ایران رسیده)؛ ذخیره نمی‌شود
     if (hit.iso == "IR") return
     nodeGeo[n] = hit.geo

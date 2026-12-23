@@ -4,6 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 // بخشی از AppState (وضعیت در AppState.kt): سنجش سرورها: پینگ تک، پینگ همه و امتیاز بازی
@@ -23,60 +26,73 @@ internal suspend fun AppState.gameScores(list: List<Pair<String, String>>): Map<
     val configs = account?.configs.orEmpty()
     val live = activeKey
     val liveOn = vstate != VState.OFF
-    val quality = HashMap<String, Modes.GameQ>()
-    val res = withContext(Dispatchers.IO) { measureGames(list, configs, live, liveOn, newAttempt(), quality) }
-    gameQ.putAll(quality)
+    val done = java.util.concurrent.ConcurrentHashMap<String, List<Long?>>()
+    val res = withContext(Dispatchers.IO) { measureGames(list, configs, live, liveOn, newAttempt(), done) }
+    for ((k, series) in done) keepSeries(k, series)
     return res
 }
 
+/**
+ * نتیجه‌ی یک سری کامل در ردیف همان کانفیگ: پایداری و پینگ با هم. نه «بی‌جواب» می‌ماند وقتی ۲۰ بار جواب داده، نه سبز و «پایدار» وقتی همه‌ی
+ * بسته‌ها گم شده‌اند
+ */
+internal fun AppState.keepSeries(k: String, series: List<Long?>) {
+    val q = Modes.gameQ(series)
+    if (q != null) gameQ[k] = q else gameQ.remove(k)
+    keepPing(k, seriesPing(series))
+}
+
+/** پینگ یک سری کامل: میانه‌ی جواب‌ها (یک بسته‌ی کند عدد را عوض نمی‌کند)؛ -1 اگر هیچ بسته‌ای جواب نگرفت */
+internal fun seriesPing(series: List<Long?>): Long = series.filterNotNull().sorted().let { if (it.isEmpty()) -1L else it[(it.size - 1) / 2] }
+
 /** true از وقتی که پس از همین لحظه وصل یا قطع تازه‌ای شروع شود: سنجش نیمه‌کاره کنار می‌رود و نتیجه‌ای ثبت نمی‌کند */
-private fun AppState.newAttempt(): () -> Boolean {
+internal fun AppState.newAttempt(): () -> Boolean {
     val now = attempt
     return { attempt != now }
 }
 
 private suspend fun AppState.measureGames(
     list: List<Pair<String, String>>, configs: List<ConfigLink>, live: String?, liveOn: Boolean, stop: () -> Boolean,
-    quality: MutableMap<String, Modes.GameQ>,
+    done: MutableMap<String, List<Long?>>,
 ): Map<Pair<String, String>, Double?> {
     val net = Probe.underlying(ctx)
     return kotlinx.coroutines.coroutineScope {
         // ۱.۴۲: کانفیگ‌های یک کلید (مستقیم و تانل همان سرور) پشت هم سنجیده می‌شوند، نه هم‌زمان: دست‌دادن‌های هم‌زمان یک کلید از دو
         // راه، سرور WireGuard را به «تکرار» و «سیل» می‌انداخت (جواب نمی‌داد یا دیر می‌داد) و پایداری و پینگ غلط درمی‌آمد
         // ۱.۴۵: پله‌پله، هر ۲۰۰ میلی‌ثانیه یک گروه و حداکثر ۳ گروه با هم
-        val gate = kotlinx.coroutines.sync.Semaphore(PING_BATCH)
+        val gate = Semaphore(PING_BATCH)
         list.groupBy { peerOf(it.first, it.second) }.values.toList().mapIndexed { gi, group ->
-            async { kotlinx.coroutines.delay(gi * PING_GAP_MS); gate.acquire(); try { group.map { c ->
+            val lock = peerLock(group.first().first, group.first().second)
+            async { kotlinx.coroutines.delay(gi * PING_GAP_MS); lock.withLock { gate.withPermit { group.map { c ->
                 c to try {
                     val l = configs.firstOrNull { it.node == c.first && it.protocol == c.second } ?: return@map c to null
                     // کانفیگی که همین الان وصل است دوباره دست نمی‌دهد (سرور اتصال زنده را به سوکت آزمایش می‌برد)
                     val mine = live != null && liveOn && peerOf(c.first, c.second) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
                     // ۲۰ بسته: یک بسته‌ی گم‌شده ۵٪ است، نه ۱۳٪ (با ۸ بسته یک بسته‌ی شانسی «ضعیف» نشان می‌داد)
                     val series = if (!mine && !busy && !stop() && c.second in KEYED) Probe.wgSeries(net, fetchConfig(l), 20, 60, stop) else null
-                    val q = series?.let { Modes.gameQ(it) }
-                    if (series != null) gameSeries["${c.first}/${c.second}"] = series
-                    if (q != null) synchronized(quality) { quality["${c.first}/${c.second}"] = q }
-                    q?.score ?: pings["${c.first}/${c.second}"]?.takeIf { it > 0 }?.toDouble()
+                    if (series != null) { gameSeries["${c.first}/${c.second}"] = series; done["${c.first}/${c.second}"] = series }
+                    series?.let { Modes.gameQ(it) }?.score ?: pings["${c.first}/${c.second}"]?.takeIf { it > 0 }?.toDouble()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     android.util.Log.w("KankiPing", "game series ${c.second}: ${e.javaClass.simpleName}")
                     null
                 }
-            } } finally { gate.release() } }
+            } } } }
         }.awaitAll().flatten().toMap()
     }
 }
 
 /**
  * با باز شدن یک پروتکل در پنل گیمینگ، همه‌ی کانفیگ‌هایش (تانل و مستقیم) با یک سری بسته‌ی واقعی سنجیده می‌شوند تا زیر هر
- * خانه «پایدار / متوسط / ضعیف» و درصد افت دیده شود. بعد از «تست پینگ همه» تا با هم دست ندهند؛ هر پروتکل حداکثر دقیقه‌ای یک بار.
+ * خانه «پایدار / متوسط / ضعیف» و درصد افت دیده شود. بعد از «تست پینگ همه» تا با هم دست ندهند؛ هر پروتکل حداکثر دقیقه‌ای یک بار،
+ * مگر کاربر خودش تازه کردن را زده باشد ([force]). سنجشی که هنوز در جریان است خودش تازه است و دوباره شروع نمی‌شود.
  */
-fun AppState.measureFamily(f: String) {
+fun AppState.measureFamily(f: String, force: Boolean = false) {
     val now = android.os.SystemClock.elapsedRealtime()
-    if (familyMeasured[f]?.let { now - it < 60_000 } == true) return
+    if (familyJobs[f]?.isActive == true || !force && familyMeasured[f]?.let { now - it < 60_000 } == true) return
     familyMeasured[f] = now
-    bg.launch {
+    familyJobs[f] = bg.launch {
         kotlinx.coroutines.delay(600)
         while (pingingAll) kotlinx.coroutines.delay(200)
         val list = gameConfigs(f)
@@ -91,44 +107,72 @@ fun AppState.measureFamily(f: String) {
 fun AppState.protoPing(nodeId: String?, p: String): Long? = pings["$nodeId/$p"]
 
 /** پینگ همه در محدوده‌ی خود برنامه (با عوض کردن تب قطع نمی‌شود) */
-fun AppState.startPingAll() { bg.launch { pingAll() } }
+fun AppState.startPingAll(force: Boolean = false) { bg.launch { pingAll(force) } }
+
+/** پینگ واقعی بقیه‌ی سرورها فقط بیرون از تونل معنی دارد */
+private const val PING_NEEDS_OFF = "برای تست پینگ واقعی بقیه سرورها ابتدا اتصال را قطع کنید"
 
 /**
- * پینگ همه‌ی کانفیگ‌ها (نه فقط یکی برای هر سرور)، حداکثر [PING_BATCH] تا هم‌زمان، هر کدام با روش پروتکل خودش ([probe])
+ * پینگ همه‌ی کانفیگ‌ها (نه فقط یکی برای هر سرور)، حداکثر [PING_BATCH] تا هم‌زمان: AmneziaWG و WireGuard با دست‌دادن خودشان ([probe])،
+ * Xray و Hysteria2 با یک درخواست واقعی از داخل خودشان ([realPings]). [force]: کاربر خودش «پینگ دوباره» را زده؛ عدد سرور وصل هم از نو
+ * گرفته می‌شود. تا وقتی اتصالی هست (یا در راه است) پینگ قبلی بقیه‌ی سرورهای Xray و Hysteria2 دست نمی‌خورد و کاربر دلیلش را می‌بیند.
  */
-suspend fun AppState.pingAll() {
+suspend fun AppState.pingAll(force: Boolean = false) {
     val a = account ?: return
     if (pingingAll) return
-    val targets = a.configs.map { "${it.node}/${it.protocol}" }.distinct()
-        .filter { k -> badCfg[k] != true && infos[k]?.let { it.host != "—" } == true }
-        .sortedBy { k -> PROTO_ORDER.indexOf(k.substringAfterLast("/")).let { if (it < 0) 99 else it } }
+    val targets = a.configs.map { it.node to it.protocol }.distinct()
+        .filter { (n, p) -> badCfg["$n/$p"] != true && infos["$n/$p"]?.let { it.host != "—" } == true }
+        .sortedBy { (_, p) -> PROTO_ORDER.indexOf(p).let { if (it < 0) 99 else it } }
+    val off = vstate == VState.OFF && !XrayProbe.vpnOn()
+    val (real, keyed) = targets.partition { it.second in XrayProbe.PROTOS }
+    if (force && !off && real.any { !isLive(it) }) toast = tr(PING_NEEDS_OFF)
     pingingAll = true
-    val gate = kotlinx.coroutines.sync.Semaphore(PING_BATCH)
-    // کانفیگ‌های یک کلید (مستقیم و تانل همان سرور) پشت هم، نه هم‌زمان (دست‌دادن هم‌زمان یک کلید از دو راه را سرور رد می‌کرد)
-    val locks = HashMap<String, kotlinx.coroutines.sync.Mutex>()
-    targets.forEach { k -> locks.getOrPut(peerOf(k.substringBeforeLast("/"), k.substringAfterLast("/"))) { kotlinx.coroutines.sync.Mutex() } }
+    val gate = Semaphore(PING_BATCH)
     try {
         kotlinx.coroutines.coroutineScope {
-            targets.mapIndexed { i, k ->
-                async {
+            if (off) launch { realPings(real) }
+            (if (off) keyed else keyed + real.filter { isLive(it) }).forEachIndexed { i, (n, p) ->
+                launch {
                     // ۱.۴۵: پله‌پله، هر ۲۰۰ میلی‌ثانیه یکی و حداکثر ۳ با هم (سیل بسته‌ی هم‌زمان خط موبایل را پر می‌کرد)
                     kotlinx.coroutines.delay(i * PING_GAP_MS)
-                    val (nd, pr) = k.substringBeforeLast("/") to k.substringAfterLast("/")
-                    locks.getValue(peerOf(nd, pr)).lock()
-                    gate.acquire()
-                    try {
-                        probe(nd, pr)
-                    } finally {
-                        gate.release()
-                        locks.getValue(peerOf(nd, pr)).unlock()
-                    }
-                    Unit
+                    peerLock(n, p).withLock { gate.withPermit { probe(n, p, force = force) } }
                 }
-            }.awaitAll()
+            }
         }
     } finally {
         pingingAll = false
     }
+}
+
+/** همین کانفیگ الان وصل است (یا دارد وصل می‌شود) */
+private fun AppState.isLive(c: Pair<String, String>): Boolean = vstate != VState.OFF && activeKey == c.first + "|" + c.second
+
+/**
+ * پینگ واقعی چند کانفیگ Xray و Hysteria2 ([XrayProbe]): هر نتیجه همان لحظه در [AppState.pings] می‌نشیند و به [onEach] می‌رسد (رشته‌ی
+ * اصلی؛ null = جواب نداد). فقط با VPN خاموش؛ با وصل یا قطع تازه همان‌جا تمام می‌شود و برای سنجیده‌نشده‌ها چیزی ثبت نمی‌کند.
+ */
+internal suspend fun AppState.realPings(
+    list: List<Pair<String, String>>, parallel: Int = PING_BATCH, gapMs: Long = PING_GAP_MS, onEach: (Pair<String, String>, Long?) -> Unit = { _, _ -> },
+) {
+    val configs = account?.configs.orEmpty()
+    val cut = newAttempt()
+    val byKey = list.associateBy { it.first + "/" + it.second }
+    val targets = withContext(Dispatchers.IO) {
+        byKey.mapNotNull { (k, c) -> configs.firstOrNull { it.node == c.first && it.protocol == c.second }?.let { XrayProbe.Target(k, linkOf(it)) } }
+    }
+    XrayProbe.run(ctx, targets, cut, parallel, gapMs) { k, ms ->
+        withContext(Dispatchers.Main) {
+            if (!cut()) { keepPing(k, ms ?: -1L); byKey[k]?.let { onEach(it, ms) } }
+        }
+    }
+}
+
+/** لینک خود سرور؛ خالی (= کانفیگ خراب، «جواب نداد») اگر متن کانفیگ گرفته نشد یا لینکی ندارد */
+private fun AppState.linkOf(l: ConfigLink): String = try {
+    XrayCfg.linkOf(fetchConfig(l)).orEmpty()
+} catch (e: Exception) {
+    android.util.Log.w("KankiPing", "config ${l.protocol}: ${e.javaClass.simpleName}")
+    ""
 }
 
 /** یک نمونه‌ی سبک پینگ (یک درخواست HTTP کوچک از داخل تونل) برای نمودار زنده */
@@ -150,45 +194,39 @@ private fun livePingBest(tries: Int = 3): Long? {
 /** خانواده‌ی کانفیگ برای «همان کلید»: تانل و مستقیم یک سرور یک کاربرند */
 private fun AppState.peerOf(nodeId: String, p: String) = parentOf(nodeId) + "|" + p.removeSuffix("-direct")
 
+/** کانفیگ‌های یک کلید همیشه پشت هم سنجیده می‌شوند، نه هم‌زمان (دست‌دادن هم‌زمان یک کلید از دو راه را سرور رد می‌کرد) */
+private fun AppState.peerLock(nodeId: String, p: String) = peerLocks.computeIfAbsent(peerOf(nodeId, p)) { kotlinx.coroutines.sync.Mutex() }
+
 /**
- * پینگ واقعی یک کانفیگ (Probe): سرور فقط وقتی جواب می‌دهد که این کاربر را واقعاً داشته باشد، و وقتی VPN
- * وصل است از تونل رد نمی‌شود. کانفیگی که الان به آن وصل است دست‌دادن تازه نمی‌گیرد (سرور آدرس اتصال
- * زنده را به سوکت پینگ عوض می‌کرد)؛ پینگ زنده‌ی داخل تونل برای آن است. کانفیگی که در حال وصل شدن است
- * هم دست نمی‌خورد: دو دست‌دادن هم‌زمان با یک کلید، اولی (همان اتصال) را باطل می‌کرد و اتصال چند ثانیه
- * عقب می‌افتاد یا وصل نمی‌شد. store: نتیجه در pings هم برود.
+ * پینگ یک کانفیگ AmneziaWG یا WireGuard ([Probe.wg])، یا همان کانفیگی که وصل است: سرور فقط وقتی جواب می‌دهد که این کاربر را واقعاً
+ * داشته باشد، و وقتی VPN وصل است از تونل رد نمی‌شود. کانفیگ وصل دست‌دادن تازه نمی‌گیرد (سرور آدرس اتصال زنده را به سوکت پینگ عوض
+ * می‌کرد؛ خواهر هم‌کلیدش هم همین‌طور)؛ پینگ زنده‌ی داخل تونل برای آن است، و با [force] همیشه از نو. کانفیگی که در حال وصل شدن است
+ * هم دست نمی‌خورد: دو دست‌دادن هم‌زمان با یک کلید، اولی (همان اتصال) را باطل می‌کرد و اتصال چند ثانیه عقب می‌افتاد یا وصل نمی‌شد.
+ * Xray و Hysteria2 دسته‌ای سنجیده می‌شوند ([realPings])؛ این‌جا فقط آخرین پینگشان برمی‌گردد.
  */
-suspend fun AppState.probe(nodeId: String, p: String, store: Boolean = true): Long? {
+suspend fun AppState.probe(nodeId: String, p: String, force: Boolean = false): Long? {
     val k = "$nodeId/$p"
+    val last = pings[k]?.takeIf { it > 0 }
     val live = activeKey
-    val mine = live != null && vstate != VState.OFF && peerOf(nodeId, p) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
-    if (mine && vstate == VState.CONNECTING || busy && p in KEYED) return pings[k]?.takeIf { it > 0 }
-    var skipped = false
+    val mine = isLive(nodeId to p)
+    val sibling = !mine && live != null && vstate != VState.OFF && p in KEYED && peerOf(nodeId, p) == peerOf(live.substringBefore("|"), live.substringAfter("|"))
+    if (mine && vstate == VState.CONNECTING || busy && p in KEYED || sibling || !mine && p !in KEYED) return last
     val cut = newAttempt()
     val r = if (mine) {
-        ping ?: withContext(Dispatchers.IO) { livePingBest() }
+        (if (force) null else ping) ?: withContext(Dispatchers.IO) { livePingBest() }
     } else withContext(Dispatchers.IO) {
-        runCatching {
-            val l = account?.configs?.firstOrNull { it.node == nodeId && it.protocol == p } ?: return@runCatching null
-            val text = fetchConfig(l)
-            val net = Probe.underlying(ctx)
-            // وقتی VPN بالاست، پینگ‌هایی که نمی‌شود بیرون از تونل فرستاد (پینگ ICMP) از داخل
-            // تونل می‌رفتند و عدد غلط می‌دادند: آخرین پینگ درست همان کانفیگ (پیش از اتصال) نشان داده می‌شود
-            val viaTunnelOnly = net != null && ((p != "hysteria2" && p !in KEYED &&
-                infos[k]?.let { it.transport != "TCP" || it.port <= 0 } != false))
-            if (viaTunnelOnly) { skipped = true; return@runCatching pings[k]?.takeIf { it > 0 } }
-            when (p) {
-                in KEYED -> Probe.wg(net, text, cut)
-                "hysteria2" -> Probe.hysteria(net, text)
-                else -> infos[k]?.takeIf { it.host != "—" }?.let { i ->
-                    // Xray روی TCP: اتصال به پورت خودش؛ mKCP (UDP) پاسخی بدون کلید ندارد: پینگ ساده‌ی آدرس
-                    if (i.transport == "TCP" && i.port > 0) Probe.tcp(net, i.host, i.port) else Pinger.icmp(i.host)
-                }
-            }
-        }.onFailure { android.util.Log.w("KankiPing", "$p: ${it.javaClass.simpleName}") }.getOrNull()
+        val l = account?.configs?.firstOrNull { it.node == nodeId && it.protocol == p } ?: return@withContext null
+        try {
+            Probe.wg(Probe.underlying(ctx), fetchConfig(l), cut)
+        } catch (e: Exception) {
+            android.util.Log.w("KankiPing", "$p: ${e.javaClass.simpleName}")
+            null
+        }
     }
-    // پینگی که این بار گرفته نشد (فقط از داخل تونل ممکن بود، یا اتصال وسطش وصل یا قطع شد) «خراب» علامت نمی‌خورد
-    if (cut() || mine && vstate != VState.ON) skipped = true
-    if (store && !(skipped && r == null)) keepPing(k, r ?: -1L)
+    // پینگی که این بار تمام نشد (اتصال وسطش وصل یا قطع شد) «خراب» علامت نمی‌خورد
+    val skipped = cut() || mine && vstate != VState.ON
+    if (mine && !skipped && r != null) ping = r
+    if (!(skipped && r == null)) keepPing(k, r ?: -1L)
     return r
 }
 

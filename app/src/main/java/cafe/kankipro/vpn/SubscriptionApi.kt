@@ -425,11 +425,10 @@ object SubscriptionApi {
     }
 }
 
-/** آدرس، MTU و راه (UDP یا TCP) یک کانفیگ، برای پینگ و جزئیات (بدون کلیدها) */
+/** آدرس و MTU یک کانفیگ، برای پینگ و جزئیات (بدون کلیدها) */
 data class ConfigInfo(
     val endpoint: String,
     val mtu: String,
-    val transport: String = "UDP",
 ) {
     val host: String get() = endpoint.substringBeforeLast(":").removePrefix("[").removeSuffix("]")
     val port: Int get() = endpoint.substringAfterLast(":", "").toIntOrNull() ?: 0
@@ -437,9 +436,9 @@ data class ConfigInfo(
     companion object {
         fun parse(text: String): ConfigInfo {
             if (XrayCfg.isXray(text)) {
-                val link = text.lines().firstOrNull { it.trim().startsWith("URI", ignoreCase = true) }?.substringAfter("=")?.trim().orEmpty()
+                val link = XrayCfg.linkOf(text).orEmpty()
                 val (h, p) = runCatching { XrayCfg.endpoint(link) }.getOrDefault("—" to 0)
-                return ConfigInfo(endpoint = "$h:$p", mtu = "خودکار", transport = if (XrayCfg.overUdp(link)) "UDP" else "TCP")
+                return ConfigInfo(endpoint = "$h:$p", mtu = "خودکار")
             }
             val m = mutableMapOf<String, String>()
             text.lines().forEach { line ->
