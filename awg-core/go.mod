@@ -2,7 +2,7 @@ module awgcore
 
 go 1.26.12
 
-require github.com/amnezia-vpn/amneziawg-go v0.2.16
+require github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116
 
 require (
 	golang.org/x/crypto v0.62.0 // indirect
