@@ -67,6 +67,26 @@ class EngineTest {
         Cores.awaitGone()
     }
 
+    /** the core before leaves in the very moment the next one looks whether it is gone: that never fails the new connection */
+    @Test
+    fun a_core_leaving_at_that_very_moment_never_fails_the_next_one() {
+        class Quick : Process() {
+            private val gone = java.util.concurrent.CountDownLatch(1)
+            override fun getOutputStream() = java.io.ByteArrayOutputStream()
+            override fun getInputStream() = java.io.ByteArrayInputStream(ByteArray(0))
+            override fun getErrorStream() = java.io.ByteArrayInputStream(ByteArray(0))
+            override fun waitFor(): Int { gone.await(); return 0 }
+            override fun waitFor(t: Long, u: java.util.concurrent.TimeUnit) = gone.await(t, u)
+            override fun exitValue(): Int = if (gone.count == 0L) 0 else throw IllegalThreadStateException()
+            override fun destroy() = gone.countDown()
+            override fun isAlive() = gone.count > 0L
+        }
+        repeat(20_000) {
+            Cores.stop(Quick())
+            Cores.awaitGone()
+        }
+    }
+
     @Test
     fun the_vpn_sits_on_the_network_that_really_has_internet() {
         val wifi = NetFacts(true, 1)

@@ -220,9 +220,9 @@ class KankiHyService : VpnService() {
         alive(my)
     }
 
-    /** هسته‌ای که مرده جوابی ندارد: بی صبر برای مهلت سنجش‌ها همان لحظه از نو اجرا می‌شود */
+    /** هسته‌ای که مرده جوابی ندارد: بی صبر برای مهلت سنجش همان لحظه از نو اجرا می‌شود */
     private fun alive(my: Int): Boolean =
-        !cancelled(my) && HyEngine.state == HyEngine.UP && proc?.isAlive == true && (RealPing.quick(0) != null || RealPing.quick(1) != null)
+        RealPing.alive { cancelled(my) || HyEngine.state != HyEngine.UP || proc?.isAlive != true }
 
     /**
      * هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند. آدرس سرور اول روی شبکه‌ی فعلی گوشی از نو پرسیده می‌شود:

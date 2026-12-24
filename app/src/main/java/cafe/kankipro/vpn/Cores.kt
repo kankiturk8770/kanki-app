@@ -72,7 +72,8 @@ internal object Cores {
      * کشته می‌شود. هسته‌ای که با آن هم نرود هرگز نادیده گرفته نمی‌شود: خطا، و هسته‌ی تازه شروع نمی‌شود.
      */
     fun awaitGone() {
-        for (p in leaving.toList()) {
+        // the set itself, never a copy of it: a core that leaves while the copy is made fails the copy, and with it the new connection
+        for (p in leaving) {
             if (!gone(p)) {
                 android.util.Log.w("KankiVPN", "the previous core did not end")
                 throw IllegalStateException("the previous core is still running")

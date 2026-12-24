@@ -48,6 +48,10 @@ private fun AppState.isRecent(k: String): Boolean =
 /** همین تازگی و روی همین شبکه به دست‌دادن واقعی (پینگ پنل‌ها) جواب نداده */
 private fun AppState.isSilent(c: Pair<String, String>): Boolean = isRecent(keyOf(c)) && (pings[keyOf(c)] ?: 0L) < 0
 
+/** سنجشی که در همین تلاش (از [since]) تمام شد و جوابی نگرفت؛ سنجش نیمه‌کاره چیزی را ثابت نمی‌کند */
+private fun AppState.provenDead(c: Pair<String, String>, since: Long): Boolean =
+    (measuredAt[keyOf(c)]?.at ?: 0L) >= since && (pings[keyOf(c)] ?: 0L) < 0
+
 /** پیش از وصل شدن معلوم می‌شود که این کانفیگ کار می‌کند؟ (WireGuard و AmneziaWG نه: دست‌دادن با کلید کاربر پیش از اتصال نمی‌رود) */
 private fun tellable(c: Pair<String, String>): Boolean = c.second in XrayProbe.PROTOS
 
@@ -56,22 +60,26 @@ private fun AppState.recentPing(c: Pair<String, String>): Long? = pings[keyOf(c)
 
 /** مهلت سنجش واقعی یک مرحله: شروع هسته، باز شدن راه تا سرور و جواب */
 private const val SCAN_MS = 3_500L
+/** سنجش آخر، پیش از «هیچ سروری جواب نداد»: روی اینترنت خیلی کند فقط باز شدن راه تا سرور از [SCAN_MS] بیشتر است */
+private const val PATIENT_MS = 8_000L
 /** در اتصال خودکار این تعداد با هم: با سه‌تا سه‌تا، چند سرور خاموش اول فهرست همه‌ی مهلت مرحله را می‌گرفتند */
 private const val SCAN_BATCH = 8
 private const val SCAN_GAP_MS = 50L
 
 /**
- * مرحله‌ی ۱ برای Xray و Hysteria2: پینگ خوب تازه همان بس است، وگرنه پینگ واقعی ([realPings]) تا اولین جواب خوب (حداکثر [SCAN_MS]). رله‌ی
+ * مرحله‌ی ۱ برای Xray و Hysteria2: پینگ خوب تازه همان بس است، وگرنه پینگ واقعی ([realPings]) تا اولین جواب خوب ([good]، حداکثر [limitMs]). رله‌ی
  * زنده‌ی یک تانل مرده یا سرور مستقیمی که فیلتر شده این‌جا جوابی ندارد. جواب‌ها به ترتیب پینگ.
  */
-private suspend fun AppState.realScan(list: List<Pair<String, String>>): List<Pair<Pair<String, String>, Long>> {
+private suspend fun AppState.realScan(
+    list: List<Pair<String, String>>, limitMs: Long = SCAN_MS, good: Long = AutoStages.GOOD_PING,
+): List<Pair<Pair<String, String>, Long>> {
     val got = LinkedHashMap<Pair<String, String>, Long>()
     list.forEach { c -> recentPing(c)?.let { got[c] = it } }
-    if (got.values.none { it <= AutoStages.GOOD_PING }) withTimeoutOrNull(SCAN_MS) {
+    if (got.values.none { it <= good }) withTimeoutOrNull(limitMs) {
         launch {
             realPings(list.filter { it !in got }, SCAN_BATCH, SCAN_GAP_MS) { c, ms ->
                 if (ms != null) got[c] = ms
-                if (ms != null && ms <= AutoStages.GOOD_PING) cancel()
+                if (ms != null && ms <= good) cancel()
             }
         }
     }
@@ -182,7 +190,8 @@ internal fun AppState.filterPool(): List<Pair<String, String>> =
  * ضد فیلتر خودکار: اول راهی که آخرین بار روی همین اینترنت وصل شد (مگر معلوم شود سرورش جواب نمی‌دهد). بعد سه مرحله ([AutoStages]):
  * Xray، Amnezia، Hysteria2؛ در هر مرحله همه‌ی کاندیداها با هم سنجیده می‌شوند ([realScan]، [preScore]) و بهترین‌ها یکی‌یکی وصل
  * ([AutoStages.plan]). وصل یعنی جواب واقعی از داخل تونل در ۶ ثانیه؛ وگرنه قطع کامل و کاندیدای بعدی، بعد مرحله‌ی بعد، و در پایان
- * سریع‌ترین جواب کل سنجش. تیک‌های پنل (Xray / Amnezia و Hysteria2) محترم‌اند.
+ * سریع‌ترین جواب‌های دور کل سنجش. اگر اصلاً جوابی نبود، آن‌ها که سنجششان نیمه‌کاره ماند یک بار با مهلت بلند ([PATIENT_MS]): سروری که
+ * فقط کند است هرگز «جواب نداد» گزارش نمی‌شود. تیک‌های پنل (Xray / Amnezia و Hysteria2) محترم‌اند.
  */
 private suspend fun AppState.connectFilterAuto() {
     val pool = filterPool()
@@ -194,18 +203,19 @@ private suspend fun AppState.connectFilterAuto() {
     val tried = LinkedHashSet<Pair<String, String>>()
     lastWhy = null
     var certBad = false
-    suspend fun tryOne(c: Pair<String, String>): Boolean {
+    suspend fun tryOne(c: Pair<String, String>, handshakeMs: Long = AUTO_HANDSHAKE_MS): Boolean {
         // cancelled (the user's tap, or a newer attempt): the chain ends here, and wantTry is never turned back on
         if (!wantTry || !currentCoroutineContext().isActive || !tried.add(c)) return false
         node = c.first
         selectProto(c.second)
-        connect(quiet = true, chained = true, handshakeMs = AUTO_HANDSHAKE_MS)
+        connect(quiet = true, chained = true, handshakeMs = handshakeMs)
         if (vstate != VState.ON) { certBad = certBad || connectError(lastWhy) == CERT_FAILED; return false }
         rememberGood(KMode.FILTER, c)
         return true
     }
     // a stage has one kind of protocol: the real ping for Xray and Hysteria2, the keyless one for Amnezia
     suspend fun scan(list: List<Pair<String, String>>) = if (list.all { tellable(it) }) realScan(list) else AutoStages.scan(list) { preScore(it) }
+    val since = android.os.SystemClock.elapsedRealtime()
     holdConnecting = true
     try {
         val known = lastGood(KMode.FILTER, pool)
@@ -218,9 +228,11 @@ private suspend fun AppState.connectFilterAuto() {
             slow.addAll(res.filter { it.second > AutoStages.GOOD_PING })
             for (c in AutoStages.plan(list, res) { !tellable(it) && !isSilent(it) }) if (tryOne(c)) return
         }
-        // هیچ‌کدام وصل نشد: سریع‌ترین جواب دور؛ اگر هیچ سنجشی جواب نداد (شبکه‌ای که پینگ را می‌بندد)، اولین هر مرحله
-        val last = slow.minByOrNull { it.second }?.let { listOf(it.first) } ?: if (tried.isEmpty()) stages.map { it.second.first() } else emptyList()
-        for (c in last) if (tryOne(c)) return
+        val unsure = pool.filter { tellable(it) && it !in tried && !provenDead(it, since) }
+        if (wantTry && slow.isEmpty() && unsure.isNotEmpty()) slow.addAll(realScan(unsure, PATIENT_MS, good = Long.MAX_VALUE))
+        // هیچ‌کدام وصل نشد: سریع‌ترین جواب‌های دور؛ اگر هیچ سنجشی جواب نداد (شبکه‌ای که پینگ را می‌بندد)، اولین هر مرحله
+        val far = slow.sortedBy { it.second }.map { it.first }.distinct().take(AutoStages.PER_STAGE)
+        for (c in far.ifEmpty { if (tried.isEmpty()) stages.map { it.second.first() } else emptyList() }) if (tryOne(c, HANDSHAKE_MS)) return
         if (wantTry) error = if (certBad) CERT_FAILED else "هیچ سروری جواب نداد. اینترنت را بررسی کنید."
     } finally {
         holdConnecting = false

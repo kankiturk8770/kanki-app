@@ -3,6 +3,8 @@ package cafe.kankipro.vpn
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
@@ -58,17 +60,56 @@ object RealPing {
     private fun head(u: URL, keep: Boolean) =
         "HEAD ${u.path.ifEmpty { "/" }} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: ${if (keep) "keep-alive" else "close"}\r\n\r\n".toByteArray()
 
-    /** برای نظارت بر سلامت تونل: اگر یکی از دو آدرس جواب داد، تونل زنده است */
-    fun alive(): Boolean = answer(URL_204) != null || answer(URL_CF) != null
+    /** مهلت این‌که معلوم شود تونلی که وصل است هنوز جواب می‌دهد */
+    const val ALIVE_MS = 8_000L
+    /** … و حداکثر با این تعداد درخواست: تونلی که همه را همان لحظه رد می‌کند تا آخر مهلت منتظر نمی‌ماند */
+    private const val ALIVE_TRIES = 4
+    /** درخواستی که تا این مدت جواب نداد یک همراه می‌گیرد؛ درخواستی که همان لحظه رد شد بعد از [RETRY_MS] تکرار می‌شود */
+    private const val NEXT_MS = 2_000L
+    private const val RETRY_MS = 400L
+    /** [first] هر چند وقت یک بار «دیگر لازم نیست» را می‌بیند */
+    private const val LOOK_MS = 200L
+    private const val NOTHING = -1L
 
-    /** یک درخواست کوتاه برای بررسی اتصال تازه: دو آدرس به نوبت، هر کدام با مهلت کوتاه */
-    fun quick(attempt: Int, timeoutMs: Int = QUICK_MS): Long? = answer(if (attempt % 2 == 0) URL_204 else URL_CF, timeoutMs)
+    private val askers = Executors.newCachedThreadPool { r -> Thread(r, "kanki-ask").apply { isDaemon = true } }
+
+    /** تونل فعلی تا [limitMs] واقعاً جوابی از اینترنت آورد؟ (تأیید اتصال تازه و نظارت بر سلامت آن) */
+    fun alive(limitMs: Long = ALIVE_MS, tries: Int = ALIVE_TRIES, stop: () -> Boolean = { false }): Boolean =
+        first(limitMs, tries, stop, ::answer) != null
+
+    /**
+     * اولین جواب [ask]، از دو آدرس به نوبت، تا [limitMs]؛ null: جوابی نیامد (یا هر [tries] درخواست رد شد، یا [stop]).
+     * درخواستی که دیر کرده هرگز بریده نمی‌شود: تا آخر مهلت زنده می‌ماند و بعدی کنارش می‌رود. روی اینترنت کند یا پرافت، فقط باز شدن راه
+     * تا سرور چند ثانیه است؛ با بریدن و از صفر شروع کردن، سرور سالم هیچ‌وقت به جواب نمی‌رسید.
+     */
+    fun first(limitMs: Long, tries: Int = Int.MAX_VALUE, stop: () -> Boolean = { false }, ask: (url: String, leftMs: Int) -> Long?): Long? {
+        val end = System.nanoTime() + limitMs * 1_000_000L
+        val answers = LinkedBlockingQueue<Long>()
+        var next = System.nanoTime()
+        var sent = 0
+        var failed = 0
+        while (failed < tries && !stop()) {
+            val now = System.nanoTime()
+            val left = (end - now) / 1_000_000L
+            if (left <= 0) return null
+            if (sent < tries && now - next >= 0) {
+                val url = if (sent++ % 2 == 0) URL_204 else URL_CF
+                askers.execute { answers.add(ask(url, left.toInt()) ?: NOTHING) }
+                next = now + NEXT_MS * 1_000_000L
+            }
+            val ms = answers.poll(minOf(left, LOOK_MS), TimeUnit.MILLISECONDS) ?: continue
+            if (ms != NOTHING) return ms
+            failed++
+            next = minOf(next, System.nanoTime() + RETRY_MS * 1_000_000L)
+        }
+        return null
+    }
 
     /**
      * یک جواب از سرور کافی است. Xray و Hysteria2: از پراکسی محلی هسته، پس نام را سرور پیدا می‌کند و هیچ رشته‌ی [Lookup] گرفته
      * نمی‌شود؛ WireGuard و AmneziaWG پراکسی ندارند: از خود تونل.
      */
-    private fun answer(url: String, timeoutMs: Int = 5000): Long? {
+    private fun answer(url: String, timeoutMs: Int): Long? {
         val via = HyEngine.socks ?: return once(url, timeoutMs)
         return proxied(url, timeoutMs, via, single = true)
     }
@@ -88,9 +129,6 @@ object RealPing {
         }
         return null
     }
-
-    /** مهلت یک بررسی کوتاه (نام داخل تونل هم جزو همین است) */
-    const val QUICK_MS = 4000
 
     /**
      * یک پینگ از داخل تونل، در کل حداکثر [timeoutMs] (نام هم: [Lookup]). زمان DNS در عدد پینگ حساب نمی‌شود (قبلاً حساب می‌شد و

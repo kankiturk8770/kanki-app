@@ -202,7 +202,7 @@ fun AppState.autoConnectNow() {
  * قطع و وصل دوباره‌ی تونل (همان سرور و پروتکل)؛ همزمان فقط یک بار، و مثل بقیه‌ی اتصال‌ها از runExclusive،
  * پس اگر کاربر وسطش سرور یا حالت دیگری زد یا قطع کرد، فوراً کنار می‌رود.
  */
-private fun AppState.revive() {
+internal fun AppState.revive() {
     val now = android.os.SystemClock.elapsedRealtime()
     if ((reviving && now - revivedAt < 120_000) || vstate != VState.ON) return
     reviving = true
@@ -235,7 +235,7 @@ internal suspend fun AppState.reconnect(my: Int, fromLast: Boolean, quiet: Boole
 }
 
 /**
- * «همیشه روشن»: اندروید خودش سرویس را بالا آورده (مثلاً بعد از روشن شدن گوشی). اول تا آمدن شبکه‌ی واقعی صبر می‌شود (بی مهلت، فقط
+ * «همیشه روشن»: اندروید خودش سرویس را بالا آورده (مثلاً بعد از روشن شدن گوشی). تا آمدن شبکه‌ی واقعی صبر می‌شود (بی مهلت، فقط
  * گوش دادن)، بعد آخرین کانفیگ وصل می‌شود؛ اگر سرور جواب نداد تا [ALWAYS_ON_TRIES] بار با فاصله. true: اتصالی هست یا در راه است.
  * false: چیزی برای وصل شدن نیست (کانفیگی نیست، یا یک قطع دارد تمام می‌شود) و سرویس باید کنار برود. رشته‌ی اصلی.
  */
@@ -244,7 +244,6 @@ internal fun AppState.alwaysOnStart(): Boolean {
     val cfg = LastConfig.cfg(ctx) ?: return false
     runExclusive { my ->
         wantTry = true
-        awaitUnderlying()
         tries(ALWAYS_ON_TRIES, my) { quiet -> connectLast(cfg, my, quiet) }
     }
     return true
@@ -252,10 +251,14 @@ internal fun AppState.alwaysOnStart(): Boolean {
 
 private const val ALWAYS_ON_TRIES = 6
 
-/** تا [n] بار با فاصله‌ی [Backoff]؛ وصل شد، کاربر قطع کرد (پیش یا وسط صبر) یا تلاش تازه‌تری آمد: تمام. quiet: این تلاش آخر نیست */
+/**
+ * تا [n] بار با فاصله‌ی [Backoff]، هر بار فقط وقتی گوشی خودش شبکه دارد ([awaitUnderlying]: تلاش بی شبکه هدر می‌رفت و VPN خاموش می‌ماند)؛
+ * وصل شد، کاربر قطع کرد (پیش یا وسط صبر) یا تلاش تازه‌تری آمد: تمام. quiet: این تلاش آخر نیست
+ */
 private suspend fun AppState.tries(n: Int, my: Int, once: suspend (quiet: Boolean) -> Unit) {
     for (k in 0 until n) {
         if (k > 0) kotlinx.coroutines.delay(Backoff.ms(k - 1))
+        awaitUnderlying()
         if (vstate == VState.ON || !wantTry || stale(my)) return
         once(k < n - 1)
     }
@@ -405,19 +408,9 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     }
 }
 
-/** چند بار از داخل تونل درخواست می‌فرستد؛ اگر جواب آمد یعنی هندشیک واقعی انجام شده */
-// هر تلاش مهلت کوتاه دارد و دو آدرس به نوبت امتحان می‌شوند، تا یک درخواست کند (مثلاً اولین بسته
-// که پیش از تمام شدن هندشیک امنزیا رفته) کل زمان را نخورد و اتصال سالم «ناموفق» حساب نشود
+/** جواب واقعی از داخل تونل آمد (یعنی هندشیک واقعی انجام شده)؛ «قطع» کاربر یا تلاش تازه‌تر همان لحظه تمامش می‌کند */
 private suspend fun AppState.awaitHandshake(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
-    val end = android.os.SystemClock.elapsedRealtime() + timeoutMs
-    var i = 0
-    while (android.os.SystemClock.elapsedRealtime() < end) {
-        if (!wantTry) return@withContext false
-        val left = (end - android.os.SystemClock.elapsedRealtime()).toInt()
-        if (left > 0 && RealPing.quick(i++, minOf(left, RealPing.QUICK_MS)) != null) return@withContext true
-        kotlinx.coroutines.delay(400)
-    }
-    false
+    RealPing.alive(timeoutMs, tries = Int.MAX_VALUE) { !wantTry || !isActive }
 }
 
 /** انتخاب پروتکل؛ «Amnezia Direct» یعنی مسیر مستقیم، بقیه یعنی تانل */

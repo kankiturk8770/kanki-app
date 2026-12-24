@@ -285,6 +285,41 @@ class PickFlowTest {
         HyEngine.socks = null
     }
 
+    /** a very slow line: the servers are healthy, but none can answer within a stage's time. They are tried before «no server answered» */
+    @Test
+    fun a_slow_line_is_not_reported_as_no_server() {
+        val all = account(link("Germany · VLESS", "203.0.113.5", "direct", "de:1"))
+        val amnezia = all.configs.first { it.protocol == "amneziawg" }
+        val a = all.copy(configs = all.configs.filter { it.protocol == "xray" } + amnezia)
+        s.account = a
+        SecurePrefs.get(app).edit().putString("cfg_${amnezia.node}_amneziawg", "[Interface]\nPrivateKey = x\n[Peer]\nEndpoint = 203.0.113.9:51820\n").commit()
+        val main = shadowOf(Looper.getMainLooper())
+        // the clock of the app moves only where the test says so
+        fun waitFor(what: String, done: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000L
+            while (!done()) {
+                assertTrue("waited too long: $what", System.nanoTime() < end)
+                main.idle()
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L)
+            }
+        }
+        lateinit var core: FakeCore
+        core = FakeCore(app) { if (core.configs.size < 2) Page.SILENT else Page.ANSWERS }
+        core.use {
+            s.launchConnect { s.connectMode() }
+            waitFor("the stage's measurement") { core.asked > 0 }
+            main.idleFor(3_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            waitFor("Amnezia is tried") { HyEngine.state == HyEngine.STARTING }
+            assertEquals(amnezia.node + "|amneziawg", s.activeKey)
+            HyEngine.state = HyEngine.FAILED
+            until("the engine is free again") { HyEngine.state == HyEngine.IDLE }
+            waitFor("the slow server is tried, or given up") { HyEngine.state == HyEngine.STARTING || s.vstate == VState.OFF }
+            assertNull(s.error)
+            assertEquals(id(a, "203.0.113.5") + "|xray", s.activeKey)
+            onMain { s.userDisconnect().join() }
+        }
+    }
+
     /** the core died for good: nothing of the connection that is gone stays on the screen */
     @Test
     fun a_crash_leaves_no_old_ping_or_exit_country() {
@@ -343,8 +378,10 @@ class PickFlowTest {
         val caps = ShadowNetworkCapabilities.newInstance()
         shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
         shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        shadowOf(cm).networkCallbacks.toList().forEach { it.onCapabilitiesChanged(ShadowNetwork.newInstance(7), caps) }
         repeat(2) { k ->
+            // a phone names its networks to each new listener at once, the shadow only when told
+            until("try ${k + 1} listens for a network") { shadowOf(cm).networkCallbacks.isNotEmpty() }
+            shadowOf(cm).networkCallbacks.toList().forEach { it.onCapabilitiesChanged(ShadowNetwork.newInstance(7), caps) }
             until("start number ${k + 1}") { HyEngine.state == HyEngine.STARTING && starts() == 1 }
             HyEngine.lastError = "the core exited"
             HyEngine.state = HyEngine.FAILED
@@ -355,6 +392,25 @@ class PickFlowTest {
         onMain { s.userDisconnect().join() }
         shadowOf(Looper.getMainLooper()).idleFor(3, java.util.concurrent.TimeUnit.MINUTES)
         assertEquals(0, starts())
+        assertEquals(VState.OFF, s.vstate)
+    }
+
+    /** the phone lost its network (a lift, the metro) while a dead tunnel was being brought back: no try is spent before the network is there again */
+    @Test
+    fun a_dropped_connection_waits_for_the_phones_network() {
+        val starts = { generateSequence { shadowOf(app).nextStartedService }.count { it.action == KankiHyService.START } }
+        LastConfig.save(app, HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x"), "x", KMode.FILTER)
+        onMain { s.vstate = VState.ON; s.revive() }
+        until("the dead tunnel is closed") { s.vstate == VState.OFF }
+        shadowOf(Looper.getMainLooper()).idleFor(5, java.util.concurrent.TimeUnit.MINUTES)
+        assertEquals("no network: nothing is tried", 0, starts())
+        assertNull(s.error)
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        shadowOf(cm).networkCallbacks.toList().forEach { it.onCapabilitiesChanged(ShadowNetwork.newInstance(7), caps) }
+        until("the network is back: connecting again") { HyEngine.state == HyEngine.STARTING && starts() == 1 }
+        onMain { s.userDisconnect().join() }
         assertEquals(VState.OFF, s.vstate)
     }
 
