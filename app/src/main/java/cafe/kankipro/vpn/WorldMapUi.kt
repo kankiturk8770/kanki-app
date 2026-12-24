@@ -2,9 +2,11 @@ package cafe.kankipro.vpn
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,9 +70,9 @@ private const val POLE_ON = 15f
 private const val DOT = 1.7f
 
 /** حرکت دوربین نقشه: نزدیک شدن به سرور با اتصال، برگشتن با قطع، و رفتن از یک سرور به سرور دیگر */
-private const val ZOOM_IN_MS = 700
-private const val ZOOM_OUT_MS = 280
-private const val MOVE_MS = 450
+private const val ZOOM_IN_MS = 450
+private const val ZOOM_OUT_MS = 380
+private const val MOVE_MS = 420
 
 /** کمان اتصال: کشیده شدن از شما تا سرور (بسته‌های نور فقط بعد از آن راه می‌افتند)، و محو شدنش با قطع */
 private const val TRACE_MS = 450
@@ -79,8 +81,11 @@ private const val ROUTE_OUT_MS = 200
 /** کمترین خمیدگی کمان، برای کشورهای نزدیک هم */
 private val MIN_LIFT = 40.dp
 
-/** یک نمای کامل نقشه، همه با طول و عرض جغرافیایی؛ دوربین، سنجاق و «شما» با هم از یک صحنه به صحنه‌ی بعدی می‌روند */
-private data class MapScene(val view: MapView, val pin: MapPin?, val you: Geo?, val userIso: String?, val live: Boolean)
+/**
+ * یک نمای کامل نقشه، همه با طول و عرض جغرافیایی؛ دوربین، سنجاق، نقطه‌های سرورهای دیگر ([dots]) و «شما» با هم از یک صحنه به صحنه‌ی بعدی
+ * می‌روند. همه‌ی لایه‌ها فقط همین را می‌خوانند، پس هیچ فریمی نیست که نیمی از سرور تازه و نیمی از سرور قبلی باشد.
+ */
+private data class MapScene(val view: MapView, val pin: MapPin?, val dots: List<Geo>, val you: Geo?, val userIso: String?, val live: Boolean)
 
 private fun glide(a: Geo?, b: Geo?, t: Float): Geo? = when {
     a == null -> b
@@ -102,10 +107,16 @@ private class MapStage(first: MapScene, private var size: IntSize) {
     val you: Geo? get() = glide(from.you, scene.you, t)
     val pinGeo: Geo? get() = glide(from.pin?.geo, scene.pin?.geo, t)
 
-    /** رفتن به صحنه‌ی تازه از همان جایی که الان روی صفحه است، حتی وسط حرکت قبلی. با عوض شدن اندازه‌ی قاب حرکتی نیست */
-    suspend fun go(next: MapScene, frame: IntSize) {
-        val resized = frame != size
-        if (next == scene && !resized) return
+    /** پیدایی چیزی که در صحنه‌ی قبلی بود ([before]) یا در این صحنه هست ([now])؛ آنچه تازه آمده یا رفته نرم پیدا و محو می‌شود */
+    fun seen(before: Boolean, now: Boolean): Float = if (before && now) 1f else if (now) t else if (before) 1f - t else 0f
+
+    /**
+     * رفتن به صحنه‌ی تازه از همان جایی که الان روی صفحه است، حتی وسط حرکت قبلی. با عوض شدن اندازه‌ی قاب، یا وقتی خود صفحه هنوز دارد پیدا می‌شود
+     * ([jump])، حرکتی نیست.
+     */
+    suspend fun go(next: MapScene, frame: IntSize, jump: Boolean) {
+        if (next == scene && frame == size) return
+        val resized = jump || frame != size
         val ms = when {
             next.live && !scene.live -> ZOOM_IN_MS
             !next.live && scene.live -> ZOOM_OUT_MS
@@ -137,11 +148,16 @@ fun WorldMap(countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso:
         val live = route == RouteMode.LIVE
         val next = remember(size, density, cover, pins, user, userIso, live) { mapScene(size, density, cover, pins, user, userIso, live) }
         val stage = remember { MapStage(next, size) }
-        LaunchedEffect(next, size) { stage.go(next, size) }
+        val settled = LocalSettled.current
+        LaunchedEffect(next, size) { stage.go(next, size, jump = !settled()) }
 
-        LandLayer(countries, stage)
-        RouteLayer(stage, route, live, next.pin?.geo)
-        MarkLayer(stage, pins, cover)
+        // نقشه‌ای که هنوز خوانده نشده: خشکی‌ها، سنجاق‌ها و «شما» یک‌جا و با هم پیدا می‌شوند، نه سنجاق‌ها تنها روی سیاهی
+        val shown by animateFloatAsState(if (countries != null) 1f else 0f, tween(400, easing = LinearOutSlowInEasing), label = "map")
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) {
+            LandLayer(countries, stage)
+            RouteLayer(stage, route, live, next.pin?.geo)
+            MarkLayer(stage, cover)
+        }
     }
 }
 
@@ -168,7 +184,7 @@ private fun mapScene(size: IntSize, density: Density, cover: Float, pins: List<M
             else -> MapData.label(userIso)?.takeIf { clear(it) } ?: sel?.geo?.let { Geo(it.lat - apart / h * (view.lat0 - view.lat1), it.lon) }
         }
     }
-    MapScene(view, sel, you, userIso, live)
+    MapScene(view, sel, pins.filter { !it.selected }.map { it.geo }, you, userIso, live)
 }
 
 // ------------------------------------------------------------------ لایه‌ی ثابت: خشکی‌ها
@@ -238,10 +254,9 @@ private fun drawLand(countries: List<Country>, px: IntSize, s: MapScene, density
 
 @Composable
 private fun LandLayer(countries: List<Country>?, stage: MapStage) {
-    val shown by animateFloatAsState(if (countries != null) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "land")
     val cache = remember { LandCache() }
     Spacer(
-        Modifier.fillMaxSize().graphicsLayer { alpha = shown; compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+        Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
             val now = cache.at(countries, IntSize(size.width.toInt(), size.height.toInt()), stage.scene, this)
             onDrawBehind {
                 if (now == null) return@onDrawBehind
@@ -363,7 +378,7 @@ private fun RouteLayer(stage: MapStage, route: RouteMode, live: Boolean, server:
                 val ring = 4.dp.toPx()
                 for (k in 0 until 2) {
                     val p = (clock.value / 2f + k * .5f) % 1f
-                    drawCircle(K.UserCountry.copy(alpha = (1 - p) * .6f), ring * (1f + p * 2.2f), you, style = Stroke(1.dp.toPx()))
+                    drawCircle(K.UserCountry.copy(alpha = (1 - p) * .6f * stage.seen(stage.from.you != null, stage.scene.you != null)), ring * (1f + p * 2.2f), you, style = Stroke(1.dp.toPx()))
                 }
             }
             val pinPt = stage.pinGeo?.let { v.project(it, w, h) }
@@ -423,7 +438,7 @@ private fun DrawScope.glowDot(o: Offset, halo: Float, core: Float, alpha: Float)
 // ------------------------------------------------------------------ لایه‌ی نشان‌ها: سنجاق سرور، سرورهای دیگر و «شما»
 
 @Composable
-private fun MarkLayer(stage: MapStage, pins: List<MapPin>, cover: Float) {
+private fun MarkLayer(stage: MapStage, cover: Float) {
     val tm = rememberTextMeasurer(cacheSize = 24)
     val font = if (LangState.en) Poppins else Vazir
     Spacer(
@@ -437,14 +452,15 @@ private fun MarkLayer(stage: MapStage, pins: List<MapPin>, cover: Float) {
             val server = stage.pinGeo?.let { v.project(it, w, h) }
             // سرورهای دیگر فقط یک نقطه‌ی کوچک کم‌رنگ‌اند، بی پرچم و میله؛ نزدیک لبه، زیر هشدار و زیر سنجاق سرور فعال محو می‌شوند
             val dot = DOT.dp.toPx()
-            for (p in pins) {
-                if (p.selected) continue
-                val g = v.project(p.geo, w, h)
+            val before = stage.from.dots
+            val now = stage.scene.dots
+            for (p in if (before == now) now else (now + before).distinct()) {
+                val g = v.project(p, w, h)
                 val m = inset + dot
                 val room = minOf(minOf(g.x, w - g.x), minOf(g.y - cover, h - g.y)) - m
                 if (room <= 0f) continue
                 if (server != null && abs(g.x - server.x) < r * 1.3f && g.y in server.y - pole - r * 2..server.y + r) continue
-                val a = (room / 10.dp.toPx()).coerceIn(0f, 1f)
+                val a = (room / 10.dp.toPx()).coerceIn(0f, 1f) * stage.seen(p in before, p in now)
                 drawCircle(K.Gold.copy(alpha = .16f * a), dot * 2f, g)
                 drawCircle(K.Gold.copy(alpha = .60f * a), dot, g)
             }
@@ -466,10 +482,11 @@ private fun MarkLayer(stage: MapStage, pins: List<MapPin>, cover: Float) {
             }
             // شما: نقطه‌ی نورانی روی زمین با «شما» زیرش (همیشه داخل قاب)
             stage.you?.let { v.project(it, w, h) }?.let { o ->
-                neonDot(K.UserCountry, o, 2.6.dp.toPx())
+                val a = stage.seen(stage.from.you != null, stage.scene.you != null)
+                neonDot(K.UserCountry.copy(alpha = a), o, 2.6.dp.toPx())
                 val layout = tm.measure(tr("شما"), TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.dp.toSp(), color = K.Sub))
                 val x = (o.x - layout.size.width / 2f).coerceIn(inset, (w - layout.size.width - inset).coerceAtLeast(inset))
-                drawText(layout, topLeft = Offset(x, (o.y + 7.dp.toPx()).coerceAtMost(h - layout.size.height - inset)))
+                drawText(layout, topLeft = Offset(x, (o.y + 7.dp.toPx()).coerceAtMost(h - layout.size.height - inset)), alpha = a)
             }
         },
     )

@@ -22,6 +22,8 @@ object MapData {
     /** مختصات کشوری که در جدول شهرها نیست (هر کشور جهان)؛ null تا داده‌ی نقشه خوانده نشده یا کد ناشناخته است */
     fun label(iso: String?): Geo? = iso?.uppercase()?.let { labels[it] }
 
+    /** یک بار از فایل خوانده می‌شود؛ صفحه‌ی شروع آن را پیش از رسیدن به خانه آماده می‌کند و دومی منتظر همان می‌ماند. رشته‌ی پس‌زمینه */
+    @Synchronized
     fun load(ctx: Context): List<Country> {
         countries?.let { return it }
         val out = ArrayList<Country>()

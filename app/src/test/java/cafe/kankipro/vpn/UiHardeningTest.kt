@@ -204,14 +204,13 @@ class UiHardeningTest {
         assertEquals("inside the map", 12f, arcControl(Offset(0f, 20f), Offset(300f, 20f), 40f, 12f).y, 0f)
     }
 
-    /** two servers of one city with the same words on their cards get a number that stays theirs; a direct one and its tunnel share it */
+    /** a country's configs are 1, 2, 3, … with no gap: the straight ones first, then the CDN's, then the tunnel's; a tunnel that goes changes no straight one's number */
     @Test
-    fun servers_that_look_the_same_are_numbered() {
-        fun sv(node: String, name: String, side: String = "direct", proto: String = "wireguard", ping: Long? = null) = SheetServer(node, proto, "", name, "WireGuard", ping, side)
-        val list = listOf(sv("se-10", "سوئد · استکهلم", ping = 40), sv("se-2", "سوئد · استکهلم", ping = 90), sv("de", "آلمان · فرانکفورت"), sv("de-tun", "آلمان · فرانکفورت", "tunnel"))
-        val names = numberedNames(list)
-        assertEquals(mapOf("se-2|wireguard" to "سوئد · استکهلم 1", "se-10|wireguard" to "سوئد · استکهلم 2"), names)
-        assertEquals("the order of the pings changes nothing", names, numberedNames(list.reversed()))
+    fun the_configs_of_a_country_are_numbered_in_order() {
+        val way = mapOf("t1" to 2, "a" to 0, "c" to 1, "b" to 0, "t2" to 2, "tr" to 2)
+        fun numbers(vararg all: String) = numberConfigs(all.toList(), { if (it == "tr") "TR" else "SE" }) { way.getValue(it) }
+        assertEquals(mapOf("a" to 1, "b" to 2, "c" to 3, "t1" to 4, "t2" to 5, "tr" to 1), numbers("t1", "a", "c", "tr", "b", "t2"))
+        assertEquals(mapOf("a" to 1, "b" to 2, "c" to 3), numbers("a", "c", "b"))
     }
 
     @Test
@@ -241,13 +240,12 @@ class UiHardeningTest {
     @Test
     fun the_subscription_code_goes_to_the_clipboard_only() {
         val cm = app.getSystemService(android.content.ClipboardManager::class.java)
-        copyCode(app, "kanki-1-75693f2a9c1e")
+        assertEquals("کد اشتراک کپی شد", copyCode(app, "kanki-1-75693f2a9c1e"))
         assertEquals("kanki-1-75693f2a9c1e", cm.primaryClip!!.getItemAt(0).text.toString())
         assertTrue(cm.primaryClipDescription!!.extras!!.getBoolean("android.content.extra.IS_SENSITIVE"))
-        assertEquals("کد اشتراک کپی شد", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        copyCode(app, " ")
+        assertEquals("کدی برای کپی نیست", copyCode(app, " "))
         assertEquals("nothing to copy: the clipboard stays", "kanki-1-75693f2a9c1e", cm.primaryClip!!.getItemAt(0).text.toString())
-        assertEquals("کدی برای کپی نیست", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals("the app's own message, never a system toast over the bottom bar", 0, org.robolectric.shadows.ShadowToast.shownToastCount())
     }
 
     /** the home row on every phone and window: both mode buttons beside Connect inside the width, the map and row inside the height */

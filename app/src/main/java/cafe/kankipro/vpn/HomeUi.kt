@@ -3,18 +3,20 @@ package cafe.kankipro.vpn
 import kotlin.math.sin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -104,10 +108,14 @@ data class HomeUi(
     val server: ServerChipUi? = null,
     /** پروتکل فعال برای کارت «سرور انتخابی» (Sweden · Xray) */
     val cardProto: String? = null,
+    /** اسم سرور انتخابی پیش از اتصال («سوئد 2»)؛ null: فقط کشورش */
+    val cardName: String? = null,
     /** نوع لینک Xray سرور انتخابی پیش از اتصال («VLESS») */
     val cardRoute: String? = null,
     /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
     val cardTunnel: Boolean? = null,
+    /** پیام کوتاهی ([GlassToast]) همین حالا سر جای هشدار ربات است؛ هشدار تا رفتنش کنار می‌رود */
+    val noted: Boolean = false,
 ) {
     /** وسط وصل یا قطع: حالت و سرور عوض نمی‌شوند */
     val busy: Boolean get() = vstate == VState.CONNECTING || vstate == VState.DISCONNECTING
@@ -183,7 +191,8 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                 ) {
                     LocationChip(ui.locationIso, ui.locationIsExit, Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(D.S2))
-                    ui.sub?.let { QuotaChip(it, act.openSub) }
+                    val sub = rememberLast(ui.sub)
+                    Appear(ui.sub != null) { sub?.let { QuotaChip(it, act.openSub) } }
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                     val sz = homeSizes(maxWidth - ROW_PAD * 2, maxHeight)
@@ -199,10 +208,16 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     ServerStrip(ui, act.openPicker)
-                    if (!ui.hasAccount) {
-                        if (ui.loading) Spinner(28.dp) else GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
+                    // حساب هنوز خوانده نشده: چرخنده یا «تلاش دوباره»، وگرنه پینگ و سرعت؛ هر سه در یک قاب، تا چیزی از خانه جابه‌جا نشود
+                    Swap(if (ui.hasAccount) null else ui.loading, Modifier.fillMaxWidth(), "account") { loading ->
+                        Box(Modifier.fillMaxWidth().height(if (compact) D.StatRowS else D.StatRow), contentAlignment = Alignment.Center) {
+                            when (loading) {
+                                null -> StatsCard(ui)
+                                true -> Spinner(28.dp)
+                                false -> GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
+                            }
+                        }
                     }
-                    if (ui.hasAccount) StatsCard(ui)
                 }
             }
         }
@@ -214,19 +229,32 @@ fun HomeContent(ui: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
 private fun HomeMap(ui: HomeUi, act: HomeActions, height: Dp) {
     // بلندی هشدار (بازشده، حتی وسط ظاهر شدنش): پرچم و برچسب‌ها زیر آن قاب می‌شوند، نه پشتش
     var banner by remember { mutableIntStateOf(0) }
-    val covered = if (ui.alert == null) 0.dp else with(androidx.compose.ui.platform.LocalDensity.current) { banner.toDp() } + D.S2
+    val covered = if (ui.alert == null) 0.dp else with(androidx.compose.ui.platform.LocalDensity.current) { banner.toDp() } + D.S3
     Box(Modifier.fillMaxWidth().height(height)) {
         WorldMap(
             ui.countries, ui.pins, ui.userGeo, ui.userIso, ui.link.route, Modifier.fillMaxSize().guideTarget("map"),
             topInset = covered,
         )
-        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = D.PagePad, vertical = D.S1)) {
-            AnimatedVisibility(visible = ui.alert != null) {
-                ui.alert?.let { al -> RobotBanner(al, Modifier.onSizeChanged { banner = it.height }, onAction = act.alertAction, onClose = act.dismissAlert) }
-            }
+        // کارت کامل از بالا سر می‌خورد و با محو شدن می‌آید و می‌رود؛ هیچ‌وقت از وسط بریده نمی‌شود، پس خط اولش همیشه خواناست. پیام کوتاه و
+        // هشدار نوبتی همین جا را می‌گیرند
+        AnimatedContent(
+            ui.alert.takeIf { !ui.noted }, Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = D.PagePad, vertical = D.S1),
+            transitionSpec = { bannerSwap() }, contentAlignment = Alignment.TopCenter, contentKey = { it?.id }, label = "banner",
+        ) { al ->
+            if (al != null) RobotBanner(al, Modifier.onSizeChanged { banner = it.height }, onAction = act.alertAction, onClose = act.dismissAlert)
+            else Spacer(Modifier.fillMaxWidth())
         }
     }
 }
+
+/** اول قبلی می‌رود، بعد تازه می‌آید. کارت وقتی پیداست که از روی چیپ‌های بالا رد شده، پس نوشته‌ها روی هم نمی‌افتند */
+private fun bannerSwap(): ContentTransform = ContentTransform(
+    slideInVertically(tween(280, BANNER_OUT_MS, LinearOutSlowInEasing)) { -it } + fadeIn(tween(200, BANNER_OUT_MS + 80, LinearOutSlowInEasing)),
+    slideOutVertically(tween(BANNER_OUT_MS + 80, easing = FastOutLinearInEasing)) { -it } + fadeOut(tween(BANNER_OUT_MS, easing = LinearEasing)),
+    sizeTransform = SizeTransform(clip = false),
+)
+
+private const val BANNER_OUT_MS = 120
 
 /**
  * ردیف سه‌تایی قرینه، مرکز هر سه روی یک خط: اول ضد فیلتر (حالت پیش‌فرض)، وسط اتصال، آخر گیمینگ. فارسی: ضد فیلتر راست و گیمینگ
@@ -250,7 +278,7 @@ private fun ConnectRow(ui: HomeUi, act: HomeActions, sz: HomeSizes) {
 @Composable
 private fun RowScope.ModeSide(ui: HomeUi, act: HomeActions, m: KMode, target: String, sz: HomeSizes, clear: Modifier) {
     Box(Modifier.weight(1f).then(clear), contentAlignment = Alignment.Center) {
-        if (ui.hasAccount) ModeSlot(m, ui.mode == m, enabled = !ui.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode)
+        Appear(ui.hasAccount) { ModeSlot(m, ui.mode == m, enabled = !ui.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode) }
     }
 }
 
@@ -272,9 +300,13 @@ private fun LocationChip(iso: String?, exit: Boolean, modifier: Modifier) {
     Row(modifier.hudChip(tint).padding(horizontal = D.S3), verticalAlignment = Alignment.CenterVertically) {
         LiveDot(dot) { if (exit) .72f + .28f * sin(clock.value * 2.4f) else 1f }
         Spacer(Modifier.width(7.dp))
-        T(tr(if (exit) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
-        Spacer(Modifier.width(5.dp))
-        T(countryName(iso) ?: iso ?: "—", size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
+        AnimatedContent(exit to iso, transitionSpec = { stateSwap() }, contentAlignment = Alignment.CenterStart, label = "ip") { (out, cc) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(tr(if (out) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
+                Spacer(Modifier.width(5.dp))
+                T(countryName(cc) ?: cc ?: "—", size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
+            }
+        }
     }
 }
 
@@ -310,51 +342,62 @@ private fun QuotaChip(s: SubUi, onClick: () -> Unit) {
 internal const val STATE_MS = 240
 internal fun <T> stateTween() = tween<T>(STATE_MS, easing = LinearOutSlowInEasing)
 
-/** کارت سرور زیر دکمه‌ی اتصال: سرور تونل زنده، وگرنه سرور انتخابی؛ برچسب وضعیتش همیشه همان وضعیت دکمه است ([LinkView]) */
+/**
+ * کارت سرور زیر دکمه‌ی اتصال: سرور تونل زنده، وگرنه سرور انتخابی؛ برچسب وضعیتش همیشه همان وضعیت دکمه است ([LinkView]). تا سروری نیست جایش خالی
+ * می‌ماند و بقیه‌ی خانه سر جایش است.
+ */
 @Composable
 private fun ServerStrip(ui: HomeUi, onPick: () -> Unit) {
-    val pick = ui.pins.firstOrNull { it.selected }
-    val live = ui.server
-    val open = onPick.takeIf { ui.cardProto != null && !ui.busy }
-    if (live != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) {
-        StripCard(
-            live.flag, live.country + " · " + if (live.tunnel != null) protoLabel(live.proto) else protoTitle(live.proto),
-            live.city ?: tr("سرور انتخابی"), ui.link, open, live.tunnel,
-        )
-    } else if (ui.hasAccount && pick != null) Box(Modifier.fillMaxWidth().guideTarget("server_card")) {
-        StripCard(
-            flagEmoji(pick.iso) ?: "🌐",
-            listOfNotNull(countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { if (ui.cardTunnel != null) protoLabel(it) else protoTitle(it) }).joinToString(" · "),
-            listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
-            ui.link, open, ui.cardTunnel,
-        )
+    val now = stripText(ui)
+    val card = rememberLast(now)
+    Box(Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow).guideTarget("server_card")) {
+        Appear(now != null) { card?.let { StripCard(it, ui.link, onPick.takeIf { now != null && ui.cardProto != null && !ui.busy }) } }
     }
 }
 
+/** نوشته‌های کارت سرور؛ [tunnel]: برچسب «مستقیم» / «تانل»، null یعنی بی برچسب */
+private data class StripText(val flag: String, val title: String, val sub: String, val tunnel: Boolean?)
+
+/** وصل: سرور همان اتصال؛ قطع: سرور انتخابی */
+private fun stripText(ui: HomeUi): StripText? {
+    fun name(proto: String, tunnel: Boolean?) = if (tunnel != null) protoLabel(proto) else protoTitle(proto)
+    ui.server?.let { return StripText(it.flag, it.country + " · " + name(it.proto, it.tunnel), it.city ?: tr("سرور انتخابی"), it.tunnel) }
+    val pick = ui.pins.firstOrNull { it.selected }
+    if (!ui.hasAccount || pick == null) return null
+    return StripText(
+        flagEmoji(pick.iso) ?: "🌐",
+        listOfNotNull(ui.cardName ?: countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { name(it, ui.cardTunnel) }).joinToString(" · "),
+        listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
+        ui.cardTunnel,
+    )
+}
+
 /**
- * کارت باریک: پرچم گرد، کشور، یک خط توضیح، برچسب وضعیت و فلش. جای فلش همیشه هست و وقتی لمس کاری نمی‌کند (وسط وصل یا قطع) فقط کم‌رنگ
+ * کارت باریک: پرچم گرد، اسم کانفیگ، یک خط توضیح، برچسب وضعیت و فلش. جای فلش همیشه هست و وقتی لمس کاری نمی‌کند (وسط وصل یا قطع) فقط کم‌رنگ
  * می‌شود، پس هیچ نوشته‌ای جابه‌جا نمی‌شود. وصل: نقطه و لبه به رنگ تم.
  */
 @Composable
-private fun StripCard(flag: String, country: String, sub: String, link: LinkView, onClick: (() -> Unit)?, tunnel: Boolean?) {
+private fun StripCard(text: StripText, link: LinkView, onClick: (() -> Unit)?) {
     val shape = RoundedCornerShape(D.RL)
     val state by animateColorAsState(when (link) { LinkView.CONNECTED -> K.Gold; LinkView.READY -> K.Sub; else -> K.Warn }, tween(STATE_MS), label = "linkDot")
     val lit by animateFloatAsState(if (link.live) 1f else 0f, tween(STATE_MS), label = "linkLit")
     val arrow by animateFloatAsState(if (onClick != null) 1f else .25f, tween(STATE_MS), label = "arrow")
     Row(
-        Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow).softGlass(shape, lit)
+        Modifier.fillMaxSize().softGlass(shape, lit)
             .then(if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = tr("انتخاب سرور"), onClick = onClick) else Modifier)
             .padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FlagBadge(flag, 30.dp, Color.White.copy(alpha = .22f))
+        Swap(text.flag, label = "stripFlag") { FlagBadge(it, 30.dp, Color.White.copy(alpha = .22f)) }
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
-            T(country, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true)
+            Swap(text.title, Modifier.fillMaxWidth(), "stripTitle") { T(it, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true) }
             // راه کانفیگ با همان برچسب رنگی فهرست‌ها («مستقیم» / «تانل»)، کنار شهر یا نوع لینک
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tunnel != null) { SideTag(tunnel); Spacer(Modifier.width(6.dp)) }
-                AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, fit = true)
+            Swap(text.tunnel to text.sub, Modifier.fillMaxWidth(), "stripSub") { (tunnel, sub) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (tunnel != null) { SideTag(tunnel); Spacer(Modifier.width(6.dp)) }
+                    AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, fit = true)
+                }
             }
         }
         Spacer(Modifier.width(D.S2))
@@ -380,17 +423,15 @@ internal fun stateSwap(): ContentTransform =
 /** تیک انتخاب (دایره به رنگ تم) */
 @Composable
 fun CheckMark(on: Boolean, size: Dp = 22.dp, color: Color = K.Gold) {
-    Box(
-        Modifier.size(size).clip(CircleShape)
-            .background(if (on) color else Color.Transparent)
-            .border(1.5.dp, if (on) color else K.Sub.copy(alpha = .4f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val ink = K.OnPrimary
-        if (on) Canvas(Modifier.size(size * .55f)) {
-            val w = this.size.width
-            drawLine(ink, Offset(w * .12f, w * .52f), Offset(w * .40f, w * .80f), w * .16f, StrokeCap.Round)
-            drawLine(ink, Offset(w * .40f, w * .80f), Offset(w * .90f, w * .22f), w * .16f, StrokeCap.Round)
-        }
+    val lit by animateFloatAsState(if (on) 1f else 0f, tween(160), label = "check")
+    val ink = K.OnPrimary
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        drawCircle(color, r, alpha = lit)
+        drawCircle(lerp(K.Sub.copy(alpha = .4f), color, lit), r - .75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+        val w = r * 1.1f
+        val at = Offset(center.x - w / 2, center.y - w / 2)
+        drawLine(ink, at + Offset(w * .12f, w * .52f), at + Offset(w * .40f, w * .80f), w * .16f, StrokeCap.Round, alpha = lit)
+        drawLine(ink, at + Offset(w * .40f, w * .80f), at + Offset(w * .90f, w * .22f), w * .16f, StrokeCap.Round, alpha = lit)
     }
 }

@@ -8,22 +8,17 @@ import androidx.compose.ui.unit.dp
 
 // اتصال سه پنل سرور (گیمینگ، ضد فیلتر، فهرست سریع کارت «سرور انتخابی») به وضعیت برنامه؛ ظاهرشان در SheetsUi و SheetKit
 
-/** یک کانفیگ به شکل ردیف پنل‌ها: پرچم و اسم از روی مکان واقعی خروجی‌اش، نوع، پینگ، راه و پایداری */
-fun AppState.serverRow(id: String, p: String): SheetServer =
-    SheetServer(id, p, flagEmoji(isoOfNode(id)) ?: "🌐", placeName(id), rowKind(id, p), protoPing(id, p), cfgSide(id, p), gameQ["$id/$p"], if (p == "xray") xrayGroup(id) else "")
-
-/** نوع یک ردیف: برای Xray همان که پنل نوشته («VLESS XHTTP»، «Trojan · CDN») اگر واقعاً نوع لینک است، وگرنه پروتکل خود لینک */
-private fun AppState.rowKind(id: String, p: String): String {
-    if (p != "xray") return protoLabel(p)
-    val url = account?.configs?.firstOrNull { it.node == id && it.protocol == "xray" }?.url ?: return protoLabel(p)
-    val name = XrayCfg.protoName(url.removePrefix("xray:"))
-    return xrayKind(id, p)?.takeIf { name in it } ?: name
+/** کانفیگ‌های یک خانواده‌ی پروتکل به شکل ردیف پنل‌ها: پرچم، کشور، شهر و شماره، نوع، پینگ، راه و پایداری */
+private fun AppState.serverRows(configs: List<Pair<String, String>>): List<SheetServer> {
+    val numbers = configNumbers(configs.firstOrNull()?.second ?: return emptyList())
+    return configs.map { (n, p) ->
+        SheetServer(n, p, flagEmoji(isoOfNode(n)) ?: "🌐", placeName(n), xrayKind(n, p) ?: protoLabel(p), protoPing(n, p), cfgSide(n, p), gameQ["$n/$p"], placeCity(n), numbers[n to p] ?: 0)
+    }
 }
 
-/** ردیف‌های یک یا چند پروتکل، بهترین پینگ اول */
-private fun AppState.serverRows(protos: List<String>): List<SheetServer> =
+/** کانفیگ‌هایی از [protos] (یک خانواده) که در این اشتراک هستند */
+private fun AppState.configsOf(vararg protos: String): List<Pair<String, String>> =
     account?.configs.orEmpty().map { it.node to it.protocol }.distinct().filter { (n, p) -> p in protos && hasCfg(n, p) }
-        .map { (n, p) -> serverRow(n, p) }.sortedBy { it.ping?.takeIf { v -> v > 0 } ?: 99_999L }
 
 private fun AppState.mtuStore() = MtuStore(
     get = { mtuFor(it) }, set = { p, v -> setMtu(p, v) },
@@ -39,7 +34,7 @@ fun ModeSheets(state: AppState) {
         // پینگ همه‌ی کانفیگ‌ها با باز شدن پنل
         LaunchedEffect(Unit) { state.startPingAll() }
         // only the protocols this subscription really has
-        val families = Modes.GAME_FAMILIES.map { (key, protos) -> GameFamilyUi(key, state.familyTitle(key), state.serverRows(protos)) }.filter { it.servers.isNotEmpty() }
+        val families = Modes.GAME_FAMILIES.map { (key, protos) -> GameFamilyUi(key, state.familyTitle(key), state.serverRows(state.configsOf(*protos.toTypedArray()))) }.filter { it.servers.isNotEmpty() }
         GameSheet(
             shown,
             families = families,
@@ -74,9 +69,9 @@ fun ModeSheets(state: AppState) {
         // هر لینک Xray درست همان‌جایی که پنل گفته: تانل در خانه‌ی تانل، مستقیم در خانه‌ی مستقیم (state.cfgSide). برنامه هیچ کپی
         // تانلی خودش نمی‌سازد
         val families = listOf(
-            GameFamilyUi("xray", "Xray", state.serverRows(listOf("xray"))),
-            GameFamilyUi("amnezia", "Amnezia", state.serverRows(listOf("amneziawg-direct", "amneziawg"))),
-            GameFamilyUi("hysteria2", "Hysteria2", state.serverRows(listOf("hysteria2"))),
+            GameFamilyUi("xray", "Xray", state.serverRows(state.configsOf("xray"))),
+            GameFamilyUi("amnezia", "Amnezia", state.serverRows(state.configsOf("amneziawg-direct", "amneziawg"))),
+            GameFamilyUi("hysteria2", "Hysteria2", state.serverRows(state.configsOf("hysteria2"))),
         ).filter { it.servers.isNotEmpty() }
         FilterSheet(
             shown,
@@ -124,13 +119,13 @@ fun ModeSheets(state: AppState) {
 fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
     if (state.account == null) return@Lingering
     val proto = state.pickerProto.ifEmpty { state.proto }
-    val rows = state.pickerRows(proto).map { (n, p) -> state.serverRow(n, p) }
+    val rows = state.serverRows(state.pickerRows(proto))
     val now by remember(state) { derivedStateOf { state.shownPick() } }
     val gaming = state.mode == KMode.GAME
     var side by remember { mutableStateOf("all") }
     LaunchedEffect(Unit) { state.startPingAll() }
     GlassSheet(
-        shown, K.Gold, trf("سرورهای %s", protoLabel(proto)), listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
+        shown, K.Gold, { trf("سرورهای %s", protoLabel(proto)) }, listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
         icon = { MiniIcon("dns", K.Gold, 16.dp) },
         actions = {
             RefreshPings(state.pingingAll) { state.startPingAll(force = true) }

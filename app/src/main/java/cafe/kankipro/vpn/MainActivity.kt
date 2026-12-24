@@ -1,10 +1,6 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import android.app.Activity
 import android.net.VpnService
 import android.os.Bundle
@@ -20,12 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -185,27 +183,26 @@ fun App() {
         }
     }
 
-    // گذر نرم بین صفحه‌ی شروع، ورود کد، باز شدن قفل و صفحه‌ی اصلی: فقط محو متقاطع روی یک پس‌زمینه‌ی ثابت (۱.۴۱: بی تار شدن، که پرش دیده
-    // می‌شد). صفحه‌ی اصلی تا پایان «باز شدن قفل» ساخته نمی‌شود، پس از پشت آن یا از پشت صفحه‌ی ورود دیده نمی‌شود
-    val screen = when { splash -> 0; state.unlocking -> 1; else -> 2 }
-    val inside = state.loggedIn && !state.unlocking
-    val fade = tween<Float>(SCREEN_FADE_MS, easing = FastOutSlowInEasing)
-    Box(Modifier.fillMaxSize().background(K.Ink)) {
-        Crossfade(targetState = screen, animationSpec = fade, label = "screen") { sc ->
-            when (sc) {
-                0 -> SplashScreen { splash = false }
-                1 -> UnlockScreen { state.unlocking = false }
-                else -> KankiBackground(calm = !inside) {
-                    Box(Modifier.systemBarsPadding()) {
-                        Crossfade(targetState = inside, animationSpec = fade, label = "login") { home ->
-                            if (!home) LoginScreen(state) else MainScreen(state) { toggle() }
-                        }
-                    }
-                }
+    // یک صفحه در هر لحظه، روی یک زمینه‌ی مات ثابت: قبلی کامل محو می‌شود، بعد تازه می‌آید ([StageFade])
+    val stage = when {
+        splash -> Stage.SPLASH
+        state.unlocking -> Stage.UNLOCK
+        state.leaving -> Stage.LEAVING
+        state.loggedIn -> Stage.HOME
+        else -> Stage.LOGIN
+    }
+    KankiBackground(calm = stage != Stage.HOME) {
+        StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
+            when (s) {
+                Stage.SPLASH -> SplashScreen { splash = false }
+                Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
+                Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                Stage.HOME -> Box(Modifier.systemBarsPadding()) { MainScreen(state) { toggle() } }
+                Stage.LOGIN -> Box(Modifier.systemBarsPadding()) { LoginScreen(state) }
             }
         }
     }
 }
 
-/** محو متقاطع بین صفحه‌های اصلی برنامه */
-const val SCREEN_FADE_MS = 350
+/** صفحه‌های اصلی برنامه. [LEAVING]: خروج از حساب تا بسته شدن کامل تونل؛ اگر وصل نباشد آن‌قدر کوتاه است که دیده نمی‌شود */
+private enum class Stage { SPLASH, LOGIN, UNLOCK, HOME, LEAVING }

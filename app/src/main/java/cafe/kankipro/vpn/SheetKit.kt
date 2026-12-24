@@ -2,6 +2,7 @@ package cafe.kankipro.vpn
 
 import kotlin.math.sin
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -65,6 +67,9 @@ import kotlinx.coroutines.launch
 private val SHEET_GAP = 12.dp
 private val SHEET_R = 26.dp
 
+/** سایه‌ی دور پنل تا این فاصله */
+private val SHEET_LIFT = 14.dp
+
 /** سهم پنل از بلندی صفحه: هیچ‌وقت کوتاه‌تر یا بلندتر از این نمی‌شود */
 const val SHEET_MIN = .56f
 const val SHEET_MAX = .76f
@@ -75,14 +80,6 @@ private val DISMISS_SPEED = 900.dp
 
 /** بلندی پنل برای محتوایی به بلندی [want] در صفحه‌ی [full] */
 fun sheetHeight(full: Dp, want: Dp): Dp = want.coerceIn(full * SHEET_MIN, full * SHEET_MAX)
-
-/** پنل باز یا در حال بسته شدن: تا پایان انیمیشن بسته شدن ساخته می‌ماند و بعد از آن هیچ چیزش محاسبه نمی‌شود */
-@Composable
-fun Lingering(visible: Boolean, content: @Composable (MutableTransitionState<Boolean>) -> Unit) {
-    val shown = remember { MutableTransitionState(false) }
-    shown.targetState = visible
-    if (shown.currentState || shown.targetState) content(shown)
-}
 
 /** جابه‌جایی پنل زیر انگشت (پیکسل، فقط رو به پایین) */
 @Stable
@@ -111,6 +108,8 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
 
 /**
  * پنل پایین صفحه: شیشه‌ی تیره‌ی شناور با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا.
+ * - صفحه‌ی دیگر همان پنل ([page]، مثل تنظیمات) سربرگ و محتوا را با هم ورق می‌زند ([pageTurn])؛ خود پنل مات سر جایش می‌ماند.
+ * - با سر خوردن کامل به پایین بسته می‌شود، مات و بی محو شدن.
  * - بلندی‌اش از روی [want] (بلندترین فهرست پنل) یک بار معلوم می‌شود، پس با عوض کردن پروتکل یا فیلتر نمی‌پرد.
  * - با کشیدن دستگیره یا فهرستی که سر جای اولش است، لمس بیرون یا ✕ بسته می‌شود.
  * - با کیبورد بالا می‌آید و کوتاه می‌شود (محتوا خودش اسکرول دارد)؛ تا کیبورد باز است لمس بیرون فقط آن را می‌بندد و کشیدن خاموش است.
@@ -118,10 +117,11 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun GlassSheet(
-    shown: MutableTransitionState<Boolean>, accent: Color, title: String, want: Dp, onClose: () -> Unit,
+    shown: MutableTransitionState<Boolean>, accent: Color, title: (page: Int) -> String, want: Dp, onClose: () -> Unit,
     icon: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    actions: @Composable RowScope.(page: Int) -> Unit,
+    page: Int = 0,
+    content: @Composable ColumnScope.(page: Int) -> Unit,
 ) {
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
@@ -148,6 +148,10 @@ fun GlassSheet(
         }
     }
     val move = rememberTransition(shown, label = "sheet")
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val bars = WindowInsets.navigationBars
+    // راهی که پنل می‌رود تا کامل از صفحه بیرون برود: بلندی خودش، فاصله‌ی زیرش و نوار سیستم یا کیبورد
+    val away: (Int) -> Int = { it + with(density) { (D.S2 + SHEET_LIFT).roundToPx() } + maxOf(bars.getBottom(density), ime.getBottom(density)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val full = maxHeight
         move.AnimatedVisibility({ it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(220))) {
@@ -163,15 +167,15 @@ fun GlassSheet(
             val h by animateDpAsState(sheetHeight(full, want), tween(260, easing = FastOutSlowInEasing), label = "sheetH")
             move.AnimatedVisibility(
                 { it },
-                enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
-                exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(220)),
+                enter = slideInVertically(tween(300, easing = FastOutSlowInEasing), away),
+                exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing), away),
             ) {
                 val shape = RoundedCornerShape(SHEET_R)
                 Column(
                     Modifier.fillMaxWidth().height(minOf(h, room))
                         .onSizeChanged { drag.height = it.height.toFloat() }
                         .graphicsLayer { translationY = drag.y }
-                        .drawBehind { liftShadow(shape.createOutline(size, layoutDirection, this), 14.dp.toPx(), .7f) }
+                        .drawBehind { liftShadow(shape.createOutline(size, layoutDirection, this), SHEET_LIFT.toPx(), .7f) }
                         .clip(shape)
                         .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
                         .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
@@ -181,29 +185,30 @@ fun GlassSheet(
                         .nestedScroll(nested)
                         .padding(horizontal = D.S4),
                 ) {
-                    Column(
-                        Modifier.fillMaxWidth().draggable(
-                            rememberDraggableState { drag.by(it) }, Orientation.Vertical, enabled = !typing,
-                            onDragStopped = { drag.release(it) { close() } },
-                        ),
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)))
-                        }
-                        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(34.dp).softGlass(CircleShape, selected = true, tint = accent), contentAlignment = Alignment.Center) { icon() }
-                            Spacer(Modifier.width(D.S2))
-                            T(title, size = 16.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                actions()
-                                // «بستن» کمی جدا، پشت یک خط مویی: موقع زدن پینگ یا تنظیمات پنل ناخواسته بسته نمی‌شود
-                                Box(Modifier.padding(horizontal = D.S1).size(1.dp, 18.dp).background(K.Rim.copy(alpha = .16f)))
-                                RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
-                            }
-                        }
-                        Spacer(Modifier.height(D.S2))
+                    val grip = Modifier.fillMaxWidth().draggable(
+                        rememberDraggableState { drag.by(it) }, Orientation.Vertical, enabled = !typing,
+                        onDragStopped = { drag.release(it) { close() } },
+                    )
+                    Box(grip.height(18.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)))
                     }
-                    Column(Modifier.weight(1f).fillMaxWidth()) { content() }
+                    AnimatedContent(page, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { pageTurn(rtl) }, label = "sheetPage") { p ->
+                        Column(Modifier.fillMaxSize()) {
+                            Row(grip.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).softGlass(CircleShape, selected = true, tint = accent), contentAlignment = Alignment.Center) { icon() }
+                                Spacer(Modifier.width(D.S2))
+                                T(title(p), size = 16.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    actions(p)
+                                    // «بستن» کمی جدا، پشت یک خط مویی: موقع زدن پینگ یا تنظیمات پنل ناخواسته بسته نمی‌شود
+                                    Box(Modifier.padding(horizontal = D.S1).size(1.dp, 18.dp).background(K.Rim.copy(alpha = .16f)))
+                                    RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
+                                }
+                            }
+                            Spacer(Modifier.height(D.S2))
+                            content(p)
+                        }
+                    }
                 }
             }
         }

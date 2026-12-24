@@ -1,8 +1,6 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,21 +39,24 @@ fun ModeSheet(
     shown: MutableTransitionState<Boolean>, mode: KMode, title: String, want: Dp, onClose: () -> Unit,
     inSettings: Boolean, onSettings: () -> Unit, onBack: () -> Unit,
     pinging: Boolean, onRefresh: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    settings: @Composable ColumnScope.() -> Unit, list: @Composable ColumnScope.() -> Unit,
 ) {
     GlassSheet(
-        shown, K.Gold, if (inSettings) trf("تنظیمات %s", tr(title)) else tr(title), want, onClose,
+        shown, K.Gold, { if (it == SETTINGS_PAGE) trf("تنظیمات %s", tr(title)) else tr(title) }, want, onClose,
         icon = { ModeIcon(mode, K.Gold, 18.dp) },
         actions = {
-            if (inSettings) RoundIcon("بازگشت", SHEET_BTN, onClick = onBack) { Canvas(Modifier.size(13.dp)) { backArrow(K.Text) } }
+            if (it == SETTINGS_PAGE) RoundIcon("بازگشت", SHEET_BTN, onClick = onBack) { Canvas(Modifier.size(13.dp)) { backArrow(K.Text) } }
             else {
                 RefreshPings(pinging, onRefresh)
                 Box(Modifier.guideTarget(if (mode == KMode.GAME) "game_only" else "filter_set")) { SettingsButton(onSettings) }
             }
         },
-        content = content,
-    )
+        page = if (inSettings) SETTINGS_PAGE else 0,
+    ) { if (it == SETTINGS_PAGE) settings() else list() }
 }
+
+/** صفحه‌ی تنظیمات پنل‌های حالت؛ صفحه‌ی صفر فهرست سرورهاست */
+private const val SETTINGS_PAGE = 1
 
 /** چرخ‌دنده‌ی سربرگ پنل‌ها */
 @Composable
@@ -86,8 +87,14 @@ fun SideTag(tunnel: Boolean) {
     }
 }
 
-/** یک سرور در پنل‌ها: پرچم، اسم (کشور · شهر)، نوع («VLESS XHTTP»، «Amnezia»)، پینگ و راهش (tunnel / direct) */
-data class SheetServer(val node: String, val proto: String, val flag: String, val name: String, val kind: String, val ping: Long?, val side: String = "direct", val q: Modes.GameQ? = null, val group: String = "")
+/**
+ * یک کانفیگ در پنل‌ها: پرچم، کشور ([name]) و شماره‌اش در همان کشور ([no]؛ ۰ یعنی بی شماره)، نوع («VLESS XHTTP»، «Amnezia»)، پینگ، راهش
+ * (tunnel / direct) و شهر.
+ */
+data class SheetServer(
+    val node: String, val proto: String, val flag: String, val name: String, val kind: String, val ping: Long?, val side: String = "direct",
+    val q: Modes.GameQ? = null, val city: String? = null, val no: Int = 0,
+)
 
 /** یک خانواده‌ی پروتکل در پنل گیمینگ یا ضد فیلتر (Amnezia، Xray، …) با سرورهای خودش */
 data class GameFamilyUi(val key: String, val title: String, val servers: List<SheetServer>)
@@ -95,30 +102,11 @@ data class GameFamilyUi(val key: String, val title: String, val servers: List<Sh
 /** راه هر سرور برای فیلتر سه‌حالته‌ی بالای فهرست */
 fun sideOf(sv: SheetServer): String = if (sv.side == "tunnel") "tunnel" else "direct"
 
-/** یک سرور برای کنار هم گذاشتن مستقیم و تانلش: Xray با «group» پنل (یا اسم ردیف)، بقیه با شناسه‌ی سرور بی پسوند تانل */
-fun serverKey(sv: SheetServer): String = if (sv.proto == "xray") "x:" + sv.group.ifBlank { sv.name + "|" + sv.kind } else nodeParent(sv.node)
-
 /** فهرست یک پروتکل با فیلتر «همه / مستقیم / تانل» */
 fun filterSide(list: List<SheetServer>, side: String): List<SheetServer> = if (side == "all") list else list.filter { sideOf(it) == side }
 
 /** بهترین پینگ همان سرورهایی که با این فیلتر دیده می‌شوند (ردیف انتخاب خودکار بالای فهرست)؛ null: هیچ کدام جواب نداده‌اند */
 fun bestPing(list: List<SheetServer>, side: String): Long? = filterSide(list, side).mapNotNull { it.ping }.filter { it > 0 }.minOrNull()
-
-/**
- * اسم سرورهایی که همه‌ی نوشته‌های کارتشان یکی است (دو سرور یک شهر با همان پروتکل و راه) شماره می‌گیرد: «سوئد · استکهلم 1»، «… 2». مستقیم و تانل
- * یک سرور یک شماره دارند، و شماره از خود شناسه‌ی سرور می‌آید، نه از ترتیب پینگ؛ پس هر بار همان است. کلید: «node|proto».
- */
-internal fun numberedNames(all: List<SheetServer>): Map<String, String> = buildMap {
-    fun id(sv: SheetServer) = sv.node + "|" + sv.proto
-    for ((_, same) in all.groupBy { it.name to it.kind }) {
-        if (same.groupBy { sideOf(it) }.values.none { it.size > 1 }) continue
-        // سروری که پنل اسم گروهش را نداده مستقیم و تانلش از هم شناخته نمی‌شود: هر ردیف شماره‌ی خودش را دارد
-        val paired = same.distinctBy { sideOf(it) + serverKey(it) }.size == same.size
-        val key: (SheetServer) -> String = if (paired) ::serverKey else ::id
-        val order = same.map(key).distinct().sortedWith(compareBy({ it.length }, { it }))
-        for (sv in same) put(id(sv), sv.name + " " + (order.indexOf(key(sv)) + 1))
-    }
-}
 
 /** کپسول یک پروتکل در نوار بالای پنل */
 @Composable
@@ -199,11 +187,11 @@ private fun PingColumn(ping: Long?) {
 }
 
 /**
- * کارت یک سرور، یکسان در هر سه پنل: پرچم، «کشور · شهر» در یک خط، زیرش «نوع · وضعیت»، برچسب راه در ستون ثابت و سیگنال و پینگ.
+ * کارت یک سرور، یکسان در هر سه پنل: پرچم، «کشور شماره» و شهر در یک خط، زیرش «نوع · وضعیت»، برچسب راه در ستون ثابت و سیگنال و پینگ.
  * انتخاب‌شده: ته‌رنگ کم و تیک روی پرچم. سروری که جواب نداد کم‌رنگ است و لمس نمی‌شود.
  */
 @Composable
-fun ServerCard(sv: SheetServer, name: String, selected: Boolean, enabled: Boolean, gaming: Boolean, onClick: () -> Unit) {
+fun ServerCard(sv: SheetServer, selected: Boolean, enabled: Boolean, gaming: Boolean, onClick: () -> Unit) {
     val color = K.Gold
     val off = sv.ping != null && sv.ping < 0
     Row(
@@ -221,7 +209,10 @@ fun ServerCard(sv: SheetServer, name: String, selected: Boolean, enabled: Boolea
         }
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
-            AutoText(name, size = 13.sp, color = K.Text, maxLines = 1, fit = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AutoText(configTitle(sv.name, sv.no), size = 13.sp, color = K.Text, maxLines = 1, fit = true)
+                sv.city?.let { T(it, size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false)) }
+            }
             Spacer(Modifier.height(2.dp))
             StatusLine(sv, gaming)
         }
@@ -321,20 +312,22 @@ private fun ColumnScope.SheetList(
 ) {
     ProtoBar(families, fam, Modifier.guideTarget(if (gaming) "game_fams" else "filter_list"), onFam)
     Spacer(Modifier.height(D.S2))
-    val f = families.firstOrNull { it.key == fam }
-    key(fam) {
-        ServerList(
-            f?.servers.orEmpty(), side, onSide, current.takeUnless { auto }, busy, gaming, Modifier.guideTarget(listTarget),
-            head = { f?.let { fastest(it) } }, onPick = onPick,
-        )
+    Swap(fam, Modifier.weight(1f).fillMaxWidth(), "family") { key ->
+        val f = families.firstOrNull { it.key == key }
+        Column(Modifier.fillMaxSize()) {
+            ServerList(
+                f?.servers.orEmpty(), side, onSide, current.takeUnless { auto }, busy, gaming, Modifier.guideTarget(listTarget),
+                head = { f?.let { fastest(it) } }, onPick = onPick,
+            )
+        }
     }
 }
 
 /**
  * فیلتر «همه / مستقیم / تانل» و کارت سرورها، مشترک در هر سه پنل. اگر فیلتر چیزی نداشت، ردیف انتخاب خودکار ([head]) هم نیست و فقط
  * [EmptyList] دیده می‌شود.
- * ترتیب کارت‌ها با باز شدن پنل (یا عوض شدن پروتکل) یک بار ثابت می‌شود: پینگ‌هایی که بعد می‌رسند فقط عددها را عوض
- * می‌کنند، نه جای کارت‌ها (وگرنه کارت زیر انگشت کاربر جابه‌جا می‌شد).
+ * کارت‌های یک کشور کنار هم و به ترتیب شماره‌اند (1، 2، 3، …)؛ کشورها به ترتیب بهترین پینگ، که با باز شدن پنل (یا عوض شدن پروتکل) یک بار
+ * ثابت می‌شود: پینگ‌هایی که بعد می‌رسند فقط عددها را عوض می‌کنند، نه جای کارت‌ها (وگرنه کارت زیر انگشت کاربر جابه‌جا می‌شد).
  */
 @Composable
 fun ColumnScope.ServerList(
@@ -343,27 +336,25 @@ fun ColumnScope.ServerList(
 ) {
     SideSwitch(side, mapOf("all" to all.size, "direct" to all.count { sideOf(it) == "direct" }, "tunnel" to all.count { sideOf(it) == "tunnel" }), onSide)
     Spacer(Modifier.height(D.S2))
-    val shown = filterSide(all, side)
-    if (shown.isEmpty()) {
-        when {
-            all.isEmpty() -> EmptyList("این پروتکل در اشتراک شما نیست.", null)
-            else -> EmptyList(if (side == "tunnel") "این پروتکل کانفیگ تانل ندارد." else "این پروتکل کانفیگ مستقیم ندارد.") { onSide("all") }
-        }
-        return
-    }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).then(modifier)) {
-        head()
-        val names = remember(all) { numberedNames(all) }
-        // هر سرور (کشور) با هم: اول مستقیمش، زیرش تانلش (نبود = فقط همان یکی)؛ سرورها به ترتیب بهترین پینگ، که با باز شدن پنل یک بار ثابت می‌شود
-        val order = remember { mutableListOf<String>() }
-        all.groupBy { serverKey(it) }.entries.sortedBy { e -> e.value.mapNotNull { it.ping }.filter { it > 0 }.minOrNull() ?: 99_999L }
-            .forEach { if (it.key !in order) order.add(it.key) }
-        shown.sortedWith(compareBy({ order.indexOf(serverKey(it)) }, { if (sideOf(it) == "direct") 0 else 1 }, { it.ping?.takeIf { v -> v > 0 } ?: 99_999L })).forEach { sv ->
-            key(sv.node + "|" + sv.proto + "|" + sv.name) {
-                ServerCard(sv, names[sv.node + "|" + sv.proto] ?: sv.name, current == sv.node + "|" + sv.proto, !busy, gaming) { onPick(sv.node, sv.proto) }
+    val order = remember { mutableListOf<String>() }
+    all.groupBy { it.name }.entries.sortedBy { e -> e.value.mapNotNull { it.ping }.filter { it > 0 }.minOrNull() ?: 99_999L }
+        .forEach { if (it.key !in order) order.add(it.key) }
+    Swap(side, Modifier.weight(1f).fillMaxWidth(), "side") { way ->
+        val shown = filterSide(all, way)
+        Column(Modifier.fillMaxSize()) {
+            if (shown.isEmpty()) {
+                if (all.isEmpty()) EmptyList("این پروتکل در اشتراک شما نیست.", null)
+                else EmptyList(if (way == "tunnel") "این پروتکل کانفیگ تانل ندارد." else "این پروتکل کانفیگ مستقیم ندارد.") { onSide("all") }
+            } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).then(modifier)) {
+                head()
+                shown.sortedWith(compareBy({ order.indexOf(it.name) }, { it.no }, { if (sideOf(it) == "direct") 0 else 1 })).forEach { sv ->
+                    key(sv.node + "|" + sv.proto) {
+                        ServerCard(sv, current == sv.node + "|" + sv.proto, !busy, gaming) { onPick(sv.node, sv.proto) }
+                    }
+                }
+                Spacer(Modifier.height(D.S2))
             }
         }
-        Spacer(Modifier.height(D.S2))
     }
 }
 
@@ -415,22 +406,18 @@ fun GameSheet(
     ModeSheet(
         shown, KMode.GAME, "گیمینگ", listHeight(families.maxOfOrNull { it.servers.size } ?: 0, bars = true), onClose,
         inSettings = settings, onSettings = { settings = true }, onBack = { settings = false }, pinging = pinging, onRefresh = { onRefresh(fam) },
+        settings = { GameSettings(gameCount, onPickGames, families, mtu) },
     ) {
-        Crossfade(settings, animationSpec = tween(220), label = "gset", modifier = Modifier.weight(1f)) { inSet ->
-            Column(Modifier.fillMaxSize()) {
-                if (inSet) GameSettings(gameCount, onPickGames, families, mtu)
-                else SheetList(
-                    families, fam, { fam = it }, side, { side = it }, current, currentAuto, busy, gaming = true, listTarget = "game_list",
-                    fastest = { f ->
-                        FastestRow(
-                            currentAuto && Modes.familyOf(current?.substringAfter("|") ?: "") == f.key, bestPing(f.servers, side), !busy,
-                            "بهترین سرور برای بازی", "انتخاب خودکار پایدارترین سرور",
-                        ) { onFastest(f.key) }
-                    },
-                    onPick = onPick,
-                )
-            }
-        }
+        SheetList(
+            families, fam, { fam = it }, side, { side = it }, current, currentAuto, busy, gaming = true, listTarget = "game_list",
+            fastest = { f ->
+                FastestRow(
+                    currentAuto && Modes.familyOf(current?.substringAfter("|") ?: "") == f.key, bestPing(f.servers, side), !busy,
+                    "بهترین سرور برای بازی", "انتخاب خودکار پایدارترین سرور",
+                ) { onFastest(f.key) }
+            },
+            onPick = onPick,
+        )
     }
 }
 
@@ -472,21 +459,17 @@ fun FilterSheet(
     ModeSheet(
         shown, KMode.FILTER, "ضد فیلتر", listHeight(families.maxOfOrNull { it.servers.size } ?: 0, bars = true), onClose,
         inSettings = settings, onSettings = { settings = true }, onBack = { settings = false }, pinging = pinging, onRefresh = { onRefresh(fam) },
+        settings = { FilterSettings(useX, useAwg, onTicks, families, mtu) },
     ) {
-        Crossfade(settings, animationSpec = tween(220), label = "fset", modifier = Modifier.weight(1f)) { inSet ->
-            Column(Modifier.fillMaxSize()) {
-                if (inSet) FilterSettings(useX, useAwg, onTicks, families, mtu)
-                else SheetList(
-                    families, fam, { fam = it }, side, { side = it }, current, auto, busy, gaming = false, listTarget = "filter_cards",
-                    fastest = {
-                        FastestRow(
-                            auto, bestPing(pool, side), !busy && pool.isNotEmpty(),
-                            "اتصال خودکار ضد فیلتر", "انتخاب خودکار بهترین راه", onClick = onAuto,
-                        )
-                    },
-                    onPick = onPick,
+        SheetList(
+            families, fam, { fam = it }, side, { side = it }, current, auto, busy, gaming = false, listTarget = "filter_cards",
+            fastest = {
+                FastestRow(
+                    auto, bestPing(pool, side), !busy && pool.isNotEmpty(),
+                    "اتصال خودکار ضد فیلتر", "انتخاب خودکار بهترین راه", onClick = onAuto,
                 )
-            }
-        }
+            },
+            onPick = onPick,
+        )
     }
 }

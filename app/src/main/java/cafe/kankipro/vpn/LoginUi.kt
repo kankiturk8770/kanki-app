@@ -83,10 +83,8 @@ fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: Lo
                 T("لذت اینترنتی ایمن، سریع و آزاد", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
                 Spacer(Modifier.height(16.dp))
                 CodeField(code, act.read)
-                error?.let {
-                    Spacer(Modifier.height(10.dp))
-                    T(it, size = 13.sp, color = K.Red)
-                }
+                val why = rememberLast(error)
+                Unfold(error != null) { T(why.orEmpty(), size = 13.sp, color = K.Red, modifier = Modifier.padding(top = 10.dp)) }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GoldButton("ورود", Modifier.weight(1f), loading = loading, onClick = act.login)

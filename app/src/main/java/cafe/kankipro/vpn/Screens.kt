@@ -31,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,14 +78,12 @@ fun telegramDeepLink(url: String): Uri? {
 fun openTelegram(ctx: Context, url: String): Boolean =
     telegramDeepLink(url)?.let { start(ctx, Intent(Intent.ACTION_VIEW, it)) } == true || openUrl(ctx, url)
 
-fun openSupport(ctx: Context) { if (!openTelegram(ctx, SUPPORT_URL)) toast(ctx, NO_TELEGRAM) }
-
-/** صفحه‌ی VPN تنظیمات اندروید: «همیشه روشن» و بستن اینترنت بی VPN فقط آن‌جاست */
-private fun openVpnSettings(ctx: Context) = toast(
-    ctx,
-    if (start(ctx, Intent(android.provider.Settings.ACTION_VPN_SETTINGS))) "Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید"
-    else "تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید.",
-)
+/** صفحه‌ی VPN تنظیمات اندروید: «همیشه روشن» و بستن اینترنت بی VPN فقط آن‌جاست. راهنمایش پیام خود اندروید است، چون برنامه دیگر جلوی چشم نیست */
+private fun AppState.openVpnSettings(ctx: Context) {
+    if (start(ctx, Intent(android.provider.Settings.ACTION_VPN_SETTINGS)))
+        Toast.makeText(ctx, tr("Kanki VPN را انتخاب و «همیشه روشن» را فعال کنید"), Toast.LENGTH_SHORT).show()
+    else toast = tr("تنظیمات VPN این گوشی باز نشد؛ آن را از تنظیمات اندروید باز کنید.")
+}
 
 private fun shareBot(ctx: Context) {
     start(ctx, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText()), tr("معرفی کانکی")))
@@ -93,18 +92,16 @@ private fun shareBot(ctx: Context) {
 /** متن «معرفی به دوستان» به زبان برنامه، با ربات BOT_URL */
 fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 با پروتکل‌های ایکس‌ری، امنزیا، وایرگارد و هیستریا") + "\n" + trf("تست رایگان: %s", BOT_URL)
 
-fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, tr(msg), Toast.LENGTH_SHORT).show()
-
 /**
- * کد اشتراک در کلیپ‌بورد (همیشه خود کد، هیچ‌وقت لینک اشتراک) و یک پیام کوتاه. کد حساس علامت می‌خورد تا اندروید ۱۳ به بالا هم متنش را
- * در پیش‌نمایش کپی روی صفحه نشان ندهد.
+ * کد اشتراک در کلیپ‌بورد (همیشه خود کد، هیچ‌وقت لینک اشتراک)؛ جواب، پیام کوتاهی است که باید نشان داده شود. کد حساس علامت می‌خورد تا اندروید
+ * ۱۳ به بالا هم متنش را در پیش‌نمایش کپی روی صفحه نشان ندهد.
  */
-fun copyCode(ctx: Context, code: String?) {
-    if (code.isNullOrBlank()) { toast(ctx, "کدی برای کپی نیست"); return }
+fun copyCode(ctx: Context, code: String?): String {
+    if (code.isNullOrBlank()) return "کدی برای کپی نیست"
     val clip = android.content.ClipData.newPlainText("Kanki", code)
     clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
-    toast(ctx, "کد اشتراک کپی شد")
+    return "کد اشتراک کپی شد"
 }
 
 // ================================================================== ورود
@@ -126,11 +123,13 @@ fun LoginScreen(state: AppState) {
         return if (n?.origin != null) n.code else raw
     }
     LaunchedEffect(Unit) { Sfx.preload(ctx, R.raw.kanki_switch) }
+    val focus = LocalFocusManager.current
     LoginContent(
-        code, state.error, state.loading,
+        // ورود که پذیرفته شد دکمه تا رفتن کامل این صفحه «لطفاً صبر کنید…» می‌ماند
+        code, state.error, state.loading || state.unlocking,
         LoginActions(
             read = ::read,
-            login = { scope.launch { state.login(code.text.toString(), baseHint) } },
+            login = { focus.clearFocus(); scope.launch { state.login(code.text.toString(), baseHint) } },
             paste = { clip.getText()?.text?.let { code.setTextAndPlaceCursorAtEnd(read(it)) } },
             trial = { state.trialInBot() },
             buy = { state.buyInBot() },
@@ -148,6 +147,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val tab = state.tab
     var showSplit by remember { mutableStateOf(false) }
     var askLogout by remember { mutableStateOf(false) }
+    var signOut by remember { mutableStateOf(false) }
 
     // نقشه‌ی کشورها (یک بار از فایل خوانده می‌شود)
     var countries by remember { mutableStateOf(MapData.countries) }
@@ -188,9 +188,9 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                 refreshing = state.loading,
                 act = SubTabActions(
                     renew = { state.renewInBot() },
-                    refresh = { scope.launch { state.refresh(); if (state.error == null) toast(ctx, "اطلاعات بروز شد") } },
-                    copyCode = { copyCode(ctx, state.code) },
-                    support = { openSupport(ctx) },
+                    refresh = { scope.launch { state.refresh(); if (state.error == null) state.toast = tr("اطلاعات بروز شد") } },
+                    copyCode = { state.toast = tr(copyCode(ctx, state.code)) },
+                    support = { state.openSupport() },
                 ),
             )
             KTab.SETTINGS -> SettingsContent(
@@ -203,10 +203,10 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                     setTheme = { state.setTheme(it) },
                     setLang = { state.setLang(it) },
                     openSplit = { showSplit = true },
-                    openKill = { openVpnSettings(ctx) },
+                    openKill = { state.openVpnSettings(ctx) },
                     guide = { startGuide() },
                     buy = { state.renewInBot() },
-                    support = { openSupport(ctx) },
+                    support = { state.openSupport() },
                     share = { shareBot(ctx) },
                     logout = { askLogout = true },
                 ),
@@ -233,15 +233,20 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     if (tab == KTab.HOME) ModeSheets(state)
     ServerPickerSheet(state)
 
-    if (showSplit) SplitTunnelPanel(state) { showSplit = false }
-    if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
-    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»)؛ با باز شدن هر پنلی همان لحظه برداشته می‌شود
+    Overlay(showSplit) { SplitTunnelPanel(state) { showSplit = false } }
+    Overlay(state.gameAppsOpen) { GameAppsPanel(state) { state.gameAppsOpen = false } }
+    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»)؛ با باز شدن هر پنلی یا رفتن به تب دیگر همان لحظه برداشته می‌شود
     val anySheet = state.gameSheet || state.filterSheet || state.pickerOpen || state.gameAppsOpen || showSplit
     LaunchedEffect(anySheet) { if (anySheet) state.toast = null }
-    GlassToast(state.toast) { state.toast = null }
-    if (askLogout) LogoutDialog(onConfirm = { askLogout = false; scope.launch { state.logout() } }, onDismiss = { askLogout = false })
+    LaunchedEffect(Unit) { snapshotFlow { state.tab }.drop(1).collect { state.toast = null } }
+    GlassToast(state.toast, top = tab == KTab.HOME) { state.toast = null }
+    // اول پرسش کامل می‌رود، بعد خروج؛ در محدوده‌ی خود برنامه، تا با بسته شدن صفحه نیمه‌کاره نماند
+    Overlay(askLogout, onGone = { if (signOut) { signOut = false; state.bg.launch { state.logout() } } }) {
+        LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false })
+    }
     // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
-    state.purchaseDone?.let { PurchaseDoneCard(it) { state.purchaseDone = null } }
+    val bought = rememberLast(state.purchaseDone)
+    Overlay(state.purchaseDone != null) { bought?.let { PurchaseDoneCard(it) { state.purchaseDone = null } } }
 
     // «برگشت» گوشی روی سؤال اول یعنی «بعداً»
     androidx.activity.compose.BackHandler(enabled = Guide.asking) { Guide.asking = false; state.guideDone = true }
@@ -250,7 +255,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
             if (!yes) {
                 Guide.asking = false
                 state.guideDone = true
-                toast(ctx, "هر وقت خواستی، روی ربات بالای صفحه بزن")
+                state.toast = tr("هر وقت خواستی، روی ربات بالای صفحه بزن")
             } else {
                 state.tab = KTab.HOME
                 Guide.start(from = 1)
@@ -326,6 +331,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         live = live,
         sub = a?.let { subUi(it, now) },
         alert = alert,
+        noted = state.toast != null,
         countries = countries,
         // یک سنجاق برای هر کشور خروجی (هر کشور جهان، ایران هم: سروری که واقعاً از ایران خارج می‌شود سنجاق خودش را دارد)؛
         // کشور نامعلوم سنجاق ندارد. مختصات: خروجی واقعی، وگرنه شهر مرکز داده یا نقطه‌ی برچسب همان کشور
@@ -342,11 +348,12 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         server = if (state.vstate == VState.ON || state.vstate == VState.DISCONNECTING) state.node?.let { n ->
             val iso = state.isoOfNode(n)
             // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
-            ServerChipUi(flagEmoji(iso) ?: "🌐", countryName(iso) ?: state.placeName(n),
+            ServerChipUi(flagEmoji(iso) ?: "🌐", state.configName(n, state.proto),
                 listOfNotNull(state.placeCity(n), state.xrayKind(n, state.proto)).joinToString(" · ").ifBlank { null }, state.proto,
                 tunnel = state.cfgSide(n, state.proto) == "tunnel")
         } else null,
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
+        cardName = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.configName(n, shownProto) },
         cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.xrayKind(n, shownProto) },
         cardTunnel = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.cfgSide(n, shownProto) == "tunnel" },
     )
@@ -362,7 +369,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             alertAction = { id ->
                 when (id) {
                     "renew" -> state.renewInBot()
-                    "support" -> openSupport(ctx)
+                    "support" -> state.openSupport()
                     "auto" -> state.autoConnectNow()
                 }
             },

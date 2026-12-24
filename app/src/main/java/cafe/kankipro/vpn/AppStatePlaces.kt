@@ -21,7 +21,7 @@ private fun AppState.hasTwin(id: String) = account?.configs?.any { it.node == id
  */
 fun AppState.tunnelTag(id: String): String? = when {
     isTunnelTwin(id) -> {
-        // اسم‌هایی که خود پنل داده (placeName «کشور · شهر» است و برای هر دو یکی است)
+        // اسم‌هایی که خود پنل داده (placeName کشور است و برای هر دو یکی است)
         fun panelName(x: String) = account?.configs?.firstOrNull { it.node == x }?.nodeName?.trim().orEmpty()
         val n = panelName(id)
         val p = panelName(parentOf(id))
@@ -47,9 +47,15 @@ fun AppState.cfgTag(id: String, p: String): String? = when {
     else -> tunnelTag(id)
 }
 
-/** نوع یک لینک Xray («VLESS XHTTP»، «Trojan · CDN») از اسمی که پنل داده؛ null برای پروتکل‌های دیگر */
-fun AppState.xrayKind(id: String, p: String): String? =
-    if (p == "xray") account?.xrayById?.get(id)?.name?.let { xrayKindOf(it) } else null
+/**
+ * نوع یک لینک Xray («VLESS XHTTP»، «Trojan · CDN»)؛ null برای پروتکل‌های دیگر. اسم پنل فقط وقتی به کار می‌آید که واقعاً نوع همین لینک را بگوید:
+ * پنل ۴.۵ به بعد «کشور · شماره» می‌نویسد، پس آن‌جا نوع از خود لینک و راهش می‌آید.
+ */
+fun AppState.xrayKind(id: String, p: String): String? {
+    val x = (if (p == "xray") account?.xrayById?.get(id) else null) ?: return null
+    val own = XrayCfg.protoName(x.link)
+    return xrayKindOf(x.name)?.takeIf { own in it } ?: if (x.via == "cdn") "$own · CDN" else own
+}
 
 /** «🇩🇪 Germany · Trojan» ← «Trojan»، «🇩🇪 Germany · Trojan · CDN» ← «Trojan · CDN»؛ null اگر اسم چنین چیزی نمی‌گوید */
 fun xrayKindOf(name: String): String? {
@@ -69,19 +75,6 @@ fun AppState.cfgSide(id: String, p: String): String = when {
     p == "amneziawg" -> "tunnel"
     p == "xray" -> account?.xrayById?.get(id)?.let { xraySide(it) } ?: "direct"
     else -> account?.viaProto?.get(id)?.get(p) ?: if (p == "wireguard") "tunnel" else "direct"
-}
-
-/**
- * ردیف یک لینک Xray: «group» پنل؛ اگر پنل نداد، اسم لینک بی نشانه‌ی تانل («🇮🇷→» اول یا «(تانل)» آخر)، پس کپی تانل و
- * مستقیم همان لینک یک ردیف می‌شوند.
- */
-fun AppState.xrayGroup(id: String): String {
-    val x = account?.xrayById?.get(id) ?: return id
-    return x.group.ifBlank {
-        x.name.trim().removeSuffix("(تانل)").trim()
-            .let { n -> if (n.startsWith(IR_FLAG)) n.removePrefix(IR_FLAG).trimStart('→', ' ') else n }
-            .ifBlank { id }
-    }
 }
 
 /**
@@ -106,13 +99,14 @@ fun movedXray(old: Map<String, XrayLink>, now: Map<String, XrayLink>, id: String
 }
 
 /**
- * سرور و پروتکلی که صفحه‌ی اول نشان می‌دهد. وصل یا در حال اتصال: همان اتصال. قطع: انتخاب دستی همین حالت؛ در حالت خودکار آخرین
+ * سرور و پروتکلی که صفحه‌ی اول نشان می‌دهد. وصل یا در حال اتصال: همان اتصال. قطع، یا تا وقتی حالت خودکار هنوز اولین کانفیگ را انتخاب نکرده
+ * (وگرنه سنجاق نقشه یک لحظه روی سرور قبلی می‌پرید و برمی‌گشت): انتخاب دستی همین حالت؛ در حالت خودکار آخرین
  * سروری که همین حالت روی همین اینترنت با آن وصل شد، بعد آخرین سرور اگر پروتکلش فقط مال همین حالت است (Amnezia در هر دو هست: آخرین
  * سرور گیمینگ سرور ضد فیلتر نیست)، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت.
  */
 fun AppState.shownPick(): Pair<String?, String> {
     val last = node to proto
-    if (vstate != VState.OFF) return last
+    if (vstate != VState.OFF && !(vstate == VState.CONNECTING && choosing)) return last
     if (mode == KMode.GAME && !gameAuto) return gameNode to gameProto
     if (mode == KMode.FILTER && !filterAuto) return if (filterProto.startsWith("xray-")) filterProto to "xray" else filterNode to filterProto.ifBlank { "amneziawg" }
     val pool = if (mode == KMode.GAME) gameConfigs(Modes.familyOf(gameProto) ?: "amnezia") else filterPool()
@@ -202,31 +196,41 @@ internal fun AppState.locateNodes() {
     }
 }
 
-/**
- * شهر یک سرور برای نمایش. دو سرور جدا در یک شهر شماره می‌خورند (استکهلم 2)؛ کانفیگ‌هایی که
- * از یک IP خارج می‌شوند (مثلاً WireGuard و Xray روی یک سرور) یک سرورند و یک اسم دارند.
- */
-fun AppState.placeCity(id: String): String? {
-    val iso = isoOfNode(id) ?: return null
-    val city = exitCityName(iso, cityOf(id)) ?: return null
-    val a = account ?: return city
-    // کانفیگ تانل همان سرور است (همان IP خروجی): یک سرور شمرده می‌شود
-    fun who(n: String) = a.exits[n]?.ip?.takeIf { it.isNotBlank() } ?: a.exits[parentOf(n)]?.ip?.takeIf { it.isNotBlank() } ?: parentOf(n)
-    val same = a.configs.map { it.node }.distinct()
-        .filter { isoOfNode(it) == iso && exitCityName(iso, cityOf(it)) == city }
-        .map { who(it) }.distinct()
-    if (same.size < 2) return city
-    return city + " " + (same.indexOf(who(id)) + 1)
-}
+/** شهر یک سرور برای نمایش، به زبان برنامه؛ null اگر معلوم نیست */
+fun AppState.placeCity(id: String): String? = isoOfNode(id)?.let { exitCityName(it, cityOf(id)) }
+
+/** «شماره (راه)» آخر اسم‌های پنل ۴.۵ به بعد («HEL1 · 5 (🇮🇷 Tunnel)»)؛ برنامه شماره‌ی خودش را می‌گذارد */
+private val PANEL_NUMBER = Regex("""\s*·\s*\d+(\s*\([^)]*\))?\s*$""")
 
 /**
- * اسم یک سرور: از روی جایی که ترافیکش واقعاً به اینترنت می‌رود (کشور · شهر)، نه اسمی که
- * ادمین در پنل گذاشته (مثل TeST). اگر کشورش معلوم نیست، همان اسم پنل.
+ * کشوری که ترافیک یک سرور واقعاً از آن به اینترنت می‌رود، نه اسمی که ادمین در پنل گذاشته (مثل TeST). اگر کشورش معلوم نیست، همان اسم پنل
+ * بی شماره.
  */
-fun AppState.placeName(id: String): String {
-    val c = countryName(isoOfNode(id)) ?: return latinDigits(account?.configs?.firstOrNull { it.node == id }?.nodeName ?: id)
-    return placeCity(id)?.let { "$c · $it" } ?: c
+fun AppState.placeName(id: String): String =
+    countryName(isoOfNode(id)) ?: latinDigits(account?.configs?.firstOrNull { it.node == id }?.nodeName?.replace(PANEL_NUMBER, "")?.trim()?.ifEmpty { null } ?: id)
+
+/**
+ * شماره‌ی هر کانفیگ در کشور خودش ([place])، از ۱ و بی جای خالی: اول مستقیم‌ها، بعد CDN، بعد تانل‌ها ([way])، هر کدام به ترتیب پنل. از پینگ
+ * نمی‌آید، پس هر بار همان است و با آمدن و رفتن تانل، شماره‌ی مستقیم‌ها عوض نمی‌شود.
+ */
+internal fun <C> numberConfigs(all: List<C>, place: (C) -> String, way: (C) -> Int): Map<C, Int> = buildMap {
+    for (same in all.groupBy(place).values) same.sortedBy(way).forEachIndexed { i, c -> put(c, i + 1) }
 }
+
+/** شماره‌ی همه‌ی کانفیگ‌های خانواده‌ی پروتکل [p] ([numberConfigs])؛ کلید: (شناسه‌ی سرور، پروتکل) */
+fun AppState.configNumbers(p: String): Map<Pair<String, String>, Int> {
+    val fam = protoFamily(p)
+    val all = account?.configs.orEmpty().filter { protoFamily(it.protocol) == fam && hasCfg(it.node, it.protocol) }.map { it.node to it.protocol }.distinct()
+    return numberConfigs(all, { placeName(it.first) }) { (n, x) ->
+        when { cfgSide(n, x) == "tunnel" -> 2; account?.xrayById?.get(n)?.via == "cdn" -> 1; else -> 0 }
+    }
+}
+
+/** اسم یک کانفیگ در همه‌ی برنامه (فهرست‌ها، کارت خانه، اعلان و پیام‌ها): «سوئد 2» */
+fun AppState.configName(id: String, p: String): String = configTitle(placeName(id), configNumbers(p)[id to p] ?: 0)
+
+/** کشور و شماره‌ی کانفیگ؛ بی شماره ([no] = ۰) فقط کشور */
+internal fun configTitle(place: String, no: Int): String = if (no > 0) "$place $no" else place
 
 /** خانواده‌ی یک پروتکل برای انتخاب سرور (AmneziaWG مستقیم و تانل یکی‌اند) */
 fun AppState.protoFamily(p: String): String = when (p) {

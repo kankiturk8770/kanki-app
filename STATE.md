@@ -1,10 +1,13 @@
 # Kanki VPN app — state
 
-## 1.57.0 (versionCode 138) — new logo, two-phase route animation, one theme palette, no layout shifts (interface only)
+## 1.57.0 (versionCode 138) — new logo, two-phase route animation, one theme palette, clean screen changes, tidy config names, one DNS path
 - Logo: adaptive icon in `mipmap-*` (background, foreground, monochrome) + `values-v31` splash on `window_bg`; in the app `LogoUi.KankiLogo` = neutral metal + a white glass mask tinted with the theme. `ic_launcher-playstore.png` = the 512 px store icon. `LoginUi.kt` = the login screen's look (no key icon: Play Protect).
 - Map: `WorldMap.kt` = data, frames, arc and packet maths; `WorldMapUi.kt` = three layers (cached Alpha8 land, live route, pins). `MapStage` glides between scenes; `RouteMotion` traces the arc (450 ms), then a fresh clock starts the packets.
 - Theme: `KankiThemePalette` is the only source of colour; «connected / active / selected» = `K.Gold` (primary) in every theme, `K.Good/Warn/Red` only for measured quality, `RouteDirect/RouteTunnel` for the two routes. `modeColor/protoColor/familyColor` are gone.
-- Live numbers go through `LiveUi` (lambdas read only by their own cell). `AppState.shownSec()` = time since the screen said «connected». Every state change of the home screen takes `STATE_MS`; tabs cross-fade (150 in, 90 out).
+- Live numbers go through `LiveUi` (lambdas read only by their own cell). `AppState.shownSec()` = time since the screen said «connected». Every state change of the home screen takes `STATE_MS`; tabs change one after the other (`TAB_MS`).
+- Transitions: `Transitions.kt` is the one place for them (`StageFade`, `Swap`, `Appear`, `Overlay`, `Unfold`, `pageTurn`). `MainActivity` stages = SPLASH/LOGIN/UNLOCK/HOME/LEAVING on one opaque background, the old one fully out before the new one; `TourMotion` = one clock for the tour's light, card and caret; the map does not move while its page is still appearing (`LocalSettled`).
+- Names: `placeName` = country only, `numberConfigs` = 1, 2, 3 per country and protocol family (direct, CDN, tunnel; panel order), `configName` for lists, notifications and messages. The panel's own numbers are cut off for unknown countries.
+- DNS: `DnsOptions.apply` replaces every DNS line, refuses local addresses; `LastConfig` keeps the server's own DNS and `connectLast` (tile, Always-On) applies the current choice; `KankiHyService.card` never goes up without a DNS server. Guard: `DnsFlowTest`.
 
 ## 1.56.0 (versionCode 137) — real delay for Xray/Hysteria2, Latin digits, interface pass over the four themes
 - Ping: `XrayProbe` (VPN off only) = one `libxray.so` for a batch, one loopback SOCKS port per config (`SocksAuth`, JSON by stdin), `RealPing.proxied(single = false)` through each; a refused batch is bisected, `cancelAll()` in `runExclusive`/`userDisconnect`. `QuicPing`, `Probe.tcp/hysteria`, `RealPing.l3` gone: no fake ping is left. `AppStateSmart.realScan` = the same probe before an automatic connect; WG/AWG pre-scoring stays keyless ICMP.

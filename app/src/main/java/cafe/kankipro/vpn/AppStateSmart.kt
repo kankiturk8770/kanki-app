@@ -125,7 +125,7 @@ suspend fun AppState.connectGame() {
     }
     // خطای دقیق‌تر خود اتصال (مثلاً «بازی‌ای انتخاب نشده») جای خود را به این پیام کلی نمی‌دهد
     if (!connectChain(listOf(n to gameProto), HANDSHAKE_MS) && wantTry && (error == null || error == CONNECT_FAILED))
-        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + placeName(n))
+        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + configName(n, gameProto))
 }
 
 private suspend fun AppState.connectGameAuto(family: String) {
@@ -167,7 +167,7 @@ suspend fun AppState.connectFilter() {
     }.filter { hasCfg(it.first, it.second) }
     if (list.isEmpty()) { error = "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. روی «ضد فیلتر» بزنید و دوباره انتخاب کنید."; return }
     if (!connectChain(list, HANDSHAKE_MS) && wantTry && (error == null || error == CONNECT_FAILED))
-        error = trf("اتصال با %s برقرار نشد. روی «ضد فیلتر» بزنید و گزینه‌ی دیگری انتخاب کنید.", placeName(list.first().first))
+        error = trf("اتصال با %s برقرار نشد. روی «ضد فیلتر» بزنید و گزینه‌ی دیگری انتخاب کنید.", list.first().let { (n, x) -> configName(n, x) })
 }
 
 /** همه‌ی کانفیگ‌های ضد فیلتر این اشتراک */

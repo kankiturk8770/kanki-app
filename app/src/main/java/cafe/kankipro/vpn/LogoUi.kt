@@ -48,6 +48,9 @@ private const val LOGO_PX = 512
 /** شعاع حلقه‌ی بیرونی HUD نسبت به نصف ضلع لوگو (همان نسبت آیکون) */
 const val HUD_REACH = 1.125f
 
+/** شعاع هاله، بیرونی‌ترین نور نشان، نسبت به نصف ضلع لوگو: لایه‌ای که محو یا کوچک می‌شود باید دست‌کم همین‌قدر جا داشته باشد */
+const val HALO_REACH = 1.75f
+
 /** تصویر لوگو در نزدیک‌ترین نصف‌شده‌ی بزرگ‌تر از [px]: لوگوی کوچک سربرگ از ۵۱۲ پیکسل یک‌باره کوچک و دندانه‌دار نمی‌شود */
 private fun logoLayer(res: Resources, @DrawableRes id: Int, px: Int): ImageBitmap {
     var sample = 1
@@ -74,7 +77,7 @@ fun KankiLogo(
         val c = center
         val on = lit().coerceIn(0f, 1f)
         val h = halo().coerceIn(0f, 1f)
-        if (h > 0f) drawCircle(Brush.radialGradient(listOf(K.Gold.copy(alpha = .30f * h), K.Gold.copy(alpha = .08f * h), Color.Transparent), c, r * 1.75f), r * 1.75f, c)
+        if (h > 0f) drawCircle(Brush.radialGradient(listOf(K.Gold.copy(alpha = .30f * h), K.Gold.copy(alpha = .08f * h), Color.Transparent), c, r * HALO_REACH), r * HALO_REACH, c)
         val ring = rings()
         if (ring > 0f) hudRings(c, r * HUD_REACH, K.Gold, ring, (clock?.value ?: 0f) * 14f)
         val dst = IntSize(this.size.width.toInt(), this.size.height.toInt())

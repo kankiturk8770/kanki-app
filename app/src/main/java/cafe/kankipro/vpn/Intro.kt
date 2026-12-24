@@ -14,7 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * صداهای کوتاه برنامه با SoundPool.
@@ -97,6 +99,8 @@ fun SplashScreen(onDone: () -> Unit) {
     LaunchedEffect(Unit) {
         // صدای باز شدن قفل از همین حالا آماده می‌شود تا بعد از ورود حتماً پخش شود
         Sfx.preload(ctx, R.raw.kanki_switch)
+        // نقشه هم، تا خانه از اولین فریم با خشکی‌ها دیده شود نه فقط با سنجاق‌ها
+        launch(Dispatchers.Default) { MapData.load(ctx) }
         p.animateTo(1f, tween((SPLASH_SEC * 1000).toInt(), easing = LinearEasing))
         done()
     }

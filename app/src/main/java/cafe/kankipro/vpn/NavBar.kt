@@ -2,7 +2,6 @@ package cafe.kankipro.vpn
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -35,8 +34,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,6 +47,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // قاب همه‌ی صفحه‌ها: سربرگ بالا و نوار سه تب پایین
@@ -59,33 +57,35 @@ enum class KTab(val title: String, val guide: String) {
     SETTINGS("تنظیمات", "nav_settings"), HOME("خانه", "nav_home"), SUB("اشتراک من", "nav_sub")
 }
 
-/** گذر بین تب‌ها: هر دو با هم شروع می‌کنند؛ تب تازه در [IN_MS] پیدا و تب قبلی در [OUT_MS] محو می‌شود، پس صفحه وسط راه تاریک نمی‌شود */
-private const val OUT_MS = 90
-private const val IN_MS = 150
+/** کل گذر بین دو تب: با شتاب نرمش تب قبلی در حدود ۸۰ میلی‌ثانیه می‌رود و تب تازه در بقیه‌ی آن می‌آید */
+private const val TAB_MS = 220
 private val TAB_SLIDE = 12.dp
 
-/** پیدایی یک تب از روی سهم آن ([TabMotion.share]) در کل گذر */
-internal fun tabAlpha(share: Float, coming: Boolean): Float =
-    (if (coming) share else 1f - (1f - share) * IN_MS / OUT_MS).coerceIn(0f, 1f)
+/**
+ * پیدایی یک تب از روی سهم آن ([TabMotion.share]): فقط تبی دیده می‌شود که بیش از نیمی از سهم را دارد. جمع سهم‌ها همیشه یک است، پس هیچ‌وقت دو
+ * تب با هم دیده نمی‌شوند، حتی اگر وسط راه تب دیگری زده شود.
+ */
+internal fun tabAlpha(share: Float): Float = ((share - .5f) * 2f).coerceIn(0f, 1f)
 
-/** یک ساعت برای همه‌ی گذر تب‌ها: جای نشانگر ([pos]، از ۰ تا ۲) و سهم هر تب ([share]، صفر تا یک، یکنواخت با زمان). محتوا و نوار پایین هر دو همین را می‌خوانند */
+/** یک ساعت برای همه‌ی گذر تب‌ها: جای نشانگر ([pos]، از ۰ تا ۲) و سهم هر تب ([share]، صفر تا یک). محتوا و نوار پایین هر دو همین را می‌خوانند */
 @Stable
 class TabMotion(val pos: State<Float>, val share: List<State<Float>>)
 
 /**
  * قاب همه‌ی تب‌ها: سربرگ بالا، محتوا، نوار تب‌ها پایین. هر سه تب ساخته و زنده می‌مانند (نقشه، جای اسکرول، عددها)، پس عوض کردن تب
- * چیزی را از نو نمی‌سازد: یکی محو می‌شود و هم‌زمان دیگری با لغزش کوتاه جایش می‌آید ([tabAlpha])، با همان ساعت نشانگر نوار. سربرگ بیرون از
+ * چیزی را از نو نمی‌سازد: یکی محو می‌شود و بعد دیگری با لغزش کوتاه جایش می‌آید ([tabAlpha])، با همان ساعت نشانگر نوار. سربرگ بیرون از
  * این گذر است و هیچ‌وقت تکان نمی‌خورد.
  */
 @Composable
 fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable (KTab) -> Unit) {
     ThemeState.animate() // گذر نرم بین تم‌ها
     val move = updateTransition(tab, label = "tab")
-    val pos = move.animateFloat({ tween(IN_MS, easing = FastOutSlowInEasing) }, label = "pos") { it.ordinal.toFloat() }
-    val share = KTab.entries.map { t -> move.animateFloat({ tween(IN_MS, easing = LinearEasing) }, label = t.name) { if (it == t) 1f else 0f } }
-    // اول تب جلوی چشم؛ دو تب دیگر بعد از کشیده شدن آن ساخته می‌شوند تا باز شدن برنامه کند نشود
+    val pos = move.animateFloat({ tween(TAB_MS, easing = FastOutSlowInEasing) }, label = "pos") { it.ordinal.toFloat() }
+    val share = KTab.entries.map { t -> move.animateFloat({ tween(TAB_MS, easing = FastOutSlowInEasing) }, label = t.name) { if (it == t) 1f else 0f } }
+    // اول تب جلوی چشم؛ دو تب دیگر بعد از کشیده شدن آن و پایان گذر صفحه ساخته می‌شوند، تا باز شدن خانه کند نشود و نلرزد
     var all by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { repeat(2) { withFrameNanos { } }; all = true }
+    val settled = LocalSettled.current
+    LaunchedEffect(settled) { snapshotFlow(settled).first { it }; repeat(2) { withFrameNanos { } }; all = true }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             AppHeader(onRobot, onStore, storeOn = tab != KTab.SUB) { 1f - share[KTab.SUB.ordinal].value }
@@ -103,7 +103,7 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: ()
 @Composable
 private fun TabPage(t: KTab, current: Boolean, pos: State<Float>, share: State<Float>, content: @Composable () -> Unit) {
     val now by rememberUpdatedState(current)
-    val shown by remember(share) { derivedStateOf { now || share.value > .01f } }
+    val shown by remember(share) { derivedStateOf { now || tabAlpha(share.value) > 0f } }
     val mirror = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     Box(
         Modifier.fillMaxSize().zIndex(if (current) 1f else 0f)
@@ -111,17 +111,14 @@ private fun TabPage(t: KTab, current: Boolean, pos: State<Float>, share: State<F
                 val p = m.measure(c)
                 layout(p.width, p.height) {
                     if (shown) p.placeWithLayer(0, 0) {
-                        alpha = tabAlpha(share.value, now)
+                        alpha = tabAlpha(share.value)
                         translationX = (t.ordinal - pos.value).coerceIn(-1f, 1f) * mirror * TAB_SLIDE.toPx()
                     }
                 }
             }
-            .then(if (current) Modifier else Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
-                // تبی که دارد می‌رود دیگر لمس نمی‌شود
-                awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-            })
+            .then(if (current) Modifier else Modifier.clearAndSetSemantics { }).touchable(current)
             // هر سه تب بالای موج و دکمه‌ی خانه تمام می‌شوند؛ هیچ کارتی پشت آن‌ها نمی‌رود
-            .padding(bottom = BAR_BODY + D.S2 + NAV_RISE),
+            .padding(bottom = NAV_ROOM),
     ) { CompositionLocalProvider(LocalShown provides shown, content = content) }
 }
 
@@ -194,6 +191,9 @@ private val PILL_PAD = 6.dp
 
 /** موج و دکمه‌ی خانه تا این ارتفاع بالاتر از خود نوارند؛ محتوای هر سه تب بالای آن تمام می‌شود */
 private val NAV_RISE = BAR_WAVE + BAR_FLOAT
+
+/** همه‌ی جای نوار تب‌ها از پایین صفحه، با موج و دکمه‌ی خانه */
+internal val NAV_ROOM = BAR_BODY + D.S2 + NAV_RISE
 
 /** لبه‌ی بالای نوار: خط صاف با یک موج نرم رو به بالا درست وسط؛ گوشه‌ها گرد */
 private object WaveShape : Shape {

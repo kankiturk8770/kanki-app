@@ -235,6 +235,8 @@ object D {
     /** ردیف‌های صفحه‌ی خانه (S: گوشی کوتاه، LocalCompact) */
     val HomeRow = 56.dp
     val HomeRowS = 50.dp
+    val StatRow = 52.dp
+    val StatRowS = 46.dp
 }
 
 /**
@@ -314,13 +316,13 @@ fun T(
  */
 @Composable
 fun KankiBackground(calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    val k by animateFloatAsState(if (calm) .7f else 1f, tween(STAGE_IN_MS), label = "calm")
     Box(Modifier.fillMaxSize().background(K.Ink)) {
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val w = size.width
                 val h = size.height
                 drawRect(Brush.verticalGradient(listOf(K.BgTop, K.BgMid, K.BgBottom)))
-                val k = if (calm) .7f else 1f
                 val glow = Offset(w * .5f, h * .56f)
                 drawCircle(Brush.radialGradient(listOf(K.Gold.copy(alpha = .05f * k), Color.Transparent), glow, w * .7f), w * .7f, glow)
                 // وینیت ملایم: لبه‌ها کمی تیره‌تر

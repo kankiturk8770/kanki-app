@@ -1,6 +1,5 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -65,11 +64,12 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
     Column(Modifier.fillMaxSize().bottomFade(scroll).verticalScroll(scroll).padding(horizontal = D.PagePad)) {
         Spacer(Modifier.height(D.S1))
         Heading("تنظیمات")
-        tip?.let { Spacer(Modifier.height(D.S3)); RobotBanner(it, onClose = onCloseTip) }
+        val said = rememberLast(tip)
+        Unfold(tip != null) { said?.let { RobotBanner(it, Modifier.padding(top = D.S3), onClose = onCloseTip) } }
 
         Group("اتصال", Modifier.guideTarget("settings")) {
             MenuRow("dns", "DNS", dnsTitle(ui.dns), dnsOpen, tint = K.Accent) { dnsOpen = !dnsOpen }
-            AnimatedVisibility(visible = dnsOpen) { DnsPicker(ui.dns, act.setDns) }
+            Unfold(dnsOpen) { DnsPicker(ui.dns, act.setDns) }
             HDivider()
             SwitchRow("auto", "اتصال خودکار", "با باز کردن اپ، خودکار وصل شود", ui.autoConnect, act.setAuto)
             HDivider()
@@ -211,24 +211,27 @@ fun DnsPicker(current: String, onSet: (String) -> Unit) {
             DnsRow(title, value.ifBlank { "از کانفیگ سرور" }, !customMode && current == value) { customMode = false; onSet(value) }
         }
         DnsRow("DNS دلخواه", "آدرس را خودتان وارد کنید", customMode) { customMode = true; customOk?.let(onSet) }
-        if (customMode) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = custom,
-                    onValueChange = { v ->
-                        custom = v.take(200)
-                        DnsOptions.normalize(custom)?.takeIf { it.isNotEmpty() }?.let(onSet)
-                    },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true, isError = customBad,
-                    placeholder = { T("1.1.1.1, 8.8.8.8", size = 14.sp, color = K.Sub, font = Poppins, ltr = true) },
-                    textStyle = TextStyle(fontFamily = Poppins, fontSize = 14.sp, color = K.Text),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Gold, unfocusedBorderColor = K.Line, cursorColor = K.Gold),
-                )
+        Unfold(customMode) {
+            Column {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { v ->
+                            custom = v.take(200)
+                            DnsOptions.normalize(custom)?.takeIf { it.isNotEmpty() }?.let(onSet)
+                        },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, isError = customBad,
+                        placeholder = { T("1.1.1.1, 8.8.8.8", size = 14.sp, color = K.Sub, font = Poppins, ltr = true) },
+                        textStyle = TextStyle(fontFamily = Poppins, fontSize = 14.sp, color = K.Text),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = K.Gold, unfocusedBorderColor = K.Line, cursorColor = K.Gold),
+                    )
+                }
+                val hint = if (DnsOptions.looksIpv6(custom)) tr("DNS از نوع IPv6 پشتیبانی نمی‌شود؛ فقط آدرس IPv4 وارد کنید")
+                    else if (DnsOptions.looksLocal(custom)) tr("آدرس شبکه‌ی داخلی از داخل VPN جواب نمی‌دهد؛ یک DNS عمومی وارد کنید")
+                    else trf("فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS)
+                Unfold(customBad) { T(hint, size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp)) }
             }
-            val hint = if (DnsOptions.looksIpv6(custom)) tr("DNS از نوع IPv6 پشتیبانی نمی‌شود؛ فقط آدرس IPv4 وارد کنید")
-                else trf("فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS)
-            if (customBad) T(hint, size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
         }
         T("تغییر DNS از اتصال بعدی اعمال می‌شود", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
     }

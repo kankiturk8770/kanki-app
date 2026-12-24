@@ -146,7 +146,7 @@ class HomeLookTest {
         show { Box(Modifier.size(400.dp, 260.dp).background(Color.Black)) { WorldMap(land, pins, null, null, route, Modifier.fillMaxSize()) } }
         settle()
         val near = pixels()
-        change(360) { route = RouteMode.NONE }
+        change(420) { route = RouteMode.NONE }
         val far = pixels()
         settle(2_000)
         assertFalse("it moved", near.contentEquals(far))
@@ -170,15 +170,30 @@ class HomeLookTest {
         }
     }
 
-    /** the two tabs change places together: at no moment is the page mostly empty (the dark dip), and both ends are whole */
+    /** two tabs are never seen together, not even when a third is tapped halfway; both ends are whole, and nothing jumps on the way */
     @Test
-    fun the_page_never_goes_dark_between_two_tabs() {
-        for (i in 0..100) {
-            val t = i / 100f
-            val seen = 1f - (1f - tabAlpha(1f - t, coming = false)) * (1f - tabAlpha(t, coming = true))
-            assertTrue("$t: $seen", seen > .55f)
+    fun two_tabs_are_never_on_the_screen_together() {
+        assertEquals(listOf(1f, 0f), listOf(tabAlpha(1f), tabAlpha(0f)))
+        var tab by mutableStateOf(KTab.SETTINGS)
+        val inks = mapOf(KTab.SETTINGS to Color.Red, KTab.HOME to Color.Green, KTab.SUB to Color.Blue)
+        show { Box(Modifier.background(Color.Black)) { MainFrame(tab, {}, {}) { Box(Modifier.fillMaxSize().background(inks.getValue(it))) } } }
+        fun seen(): List<Int> {
+            val p = pixels()[wide * 300 + wide / 2]
+            return listOf(p shr 16 and 255, p shr 8 and 255, p and 255).filter { it > 0 }
         }
-        assertEquals(listOf(1f, 0f, 0f, 1f), listOf(tabAlpha(1f, false), tabAlpha(0f, false), tabAlpha(0f, true), tabAlpha(1f, true)))
+        assertEquals(listOf(255), seen())
+        val ways = ArrayList<Int>()
+        for ((next, frames) in listOf(KTab.HOME to 20, KTab.SUB to 7, KTab.SETTINGS to 20)) {
+            tab = next
+            repeat(frames) {
+                rule.mainClock.advanceTimeByFrame()
+                val s = seen()
+                assertTrue("$next: $s", s.size <= 1)
+                ways += s.firstOrNull() ?: 0
+            }
+        }
+        assertEquals("whole at the end", listOf(255), seen())
+        assertTrue("faded, not cut: $ways", ways.count { it in 1..254 } > 10)
     }
 
     /** the guide's light on the robot: centred on it, whole on the screen, and its wave ends before the shop's button */

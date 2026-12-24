@@ -136,8 +136,9 @@ abstract class ShotsBase {
         }
     }
 
-    /** «آلمان · فرانکفورت» به زبان همان عکس، مثل خود برنامه */
-    protected fun place(iso: String) = "${countryName(iso)} · ${cityName(iso)}"
+    /** یک ردیف فهرست به زبان همان عکس، مثل خود برنامه: «آلمان 2» و شهرش */
+    protected fun server(node: String, proto: String, iso: String, no: Int, kind: String, ping: Long, side: String) =
+        SheetServer(node, proto, flagEmoji(iso).orEmpty(), countryName(iso).orEmpty(), kind, ping, side, city = cityName(iso), no = no)
 
     protected val account = Account(
         username = "mahtab87", status = "Active", dataRemaining = "1959.20 GB", connections = "1 / 1",
@@ -169,7 +170,7 @@ abstract class ShotsBase {
     /** رو به پایان: حجم کم و دو روز مانده */
     protected val low get() = account.copy(limitGb = 60.0, usedGb = 57.4, expiresAt = System.currentTimeMillis() + 2L * 86_400_000 + 5_000, connections = "0 / 1")
     protected fun pgSettings(): @Composable () -> Unit = {
-        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.56.0"), null, SettingsActions(), {}) }
+        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, BuildConfig.VERSION_NAME), null, SettingsActions(), {}) }
     }
     /** پنلی که از قبل باز است (بی انیمیشن باز شدن) */
     @Composable
@@ -179,11 +180,11 @@ abstract class ShotsBase {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME), HomeActions()) }
         // ترکیه: مستقیم ۶۱ و تانلش ۹۰ روبه‌رویش، حتی اگر تانل آلمان (۸۱) بهتر باشد؛ هلند فقط مستقیم
         val servers = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
-            SheetServer("tr@tunnel", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 90, "tunnel"),
-            SheetServer("de", "amneziawg-direct", "🇩🇪", place("DE"), "Amnezia", 68, "direct"),
-            SheetServer("de@tunnel", "amneziawg", "🇩🇪", place("DE"), "Amnezia", 81, "tunnel"),
-            SheetServer("nl", "amneziawg-direct", "🇳🇱", place("NL"), "Amnezia", 95, "direct"),
+            server("tr", "amneziawg-direct", "TR", 1, "Amnezia", 61, "direct"),
+            server("tr@tunnel", "amneziawg", "TR", 2, "Amnezia", 90, "tunnel"),
+            server("de", "amneziawg-direct", "DE", 1, "Amnezia", 68, "direct"),
+            server("de@tunnel", "amneziawg", "DE", 2, "Amnezia", 81, "tunnel"),
+            server("nl", "amneziawg-direct", "NL", 1, "Amnezia", 95, "direct"),
         )
         GameSheet(
             shown = open(),
@@ -198,14 +199,14 @@ abstract class ShotsBase {
     protected fun pgFilter(settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.FILTER), HomeActions()) }
         val x = listOf(
-            SheetServer("x1", "xray", "🇩🇪", place("DE"), "Trojan", 84, "direct"),
-            SheetServer("x2", "xray", "🇩🇪", place("DE"), "Trojan", 131, "tunnel"),
-            SheetServer("x3", "xray", "🇹🇷", place("TR"), "VLESS", 66, "direct"),
-            SheetServer("x4", "xray", "🇹🇷", place("TR"), "VLESS", 118, "tunnel"),
+            server("x1", "xray", "DE", 1, "Trojan", 84, "direct"),
+            server("x2", "xray", "DE", 2, "Trojan", 131, "tunnel"),
+            server("x3", "xray", "TR", 1, "VLESS", 66, "direct"),
+            server("x4", "xray", "TR", 2, "VLESS", 118, "tunnel"),
         )
         val awg = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
-            SheetServer("tr", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 92, "tunnel"),
+            server("tr", "amneziawg-direct", "TR", 1, "Amnezia", 61, "direct"),
+            server("tr", "amneziawg", "TR", 2, "Amnezia", 92, "tunnel"),
         )
         val fams = listOf(
             GameFamilyUi("xray", "Xray", x),
@@ -421,7 +422,7 @@ class Shots : ShotsBase() {
     @Test fun m08c() = shot("kanki-08c-gaming-settings", "kanki", pgGame(settings = true))
     @Test fun m08d() = shot("kanki-08e-game-apps", "kanki", pgGameApps())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
-    @Test fun m09b() = shot("kanki-09b-unlock", "kanki", pgUnlock(.30f))
+    @Test fun m09b() = shot("kanki-09b-unlock", "kanki", pgUnlock(.36f))
     @Test fun g09() = shot("malt-09b-unlocked", "malt", pgUnlock(.80f))
     @Test fun m10() = shot("kanki-10-filter", "kanki", pgFilter())
     @Test fun m11() = shot("kanki-11-game-on", "kanki", pgHomeGameOn())

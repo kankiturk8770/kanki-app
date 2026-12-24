@@ -487,26 +487,42 @@ object DnsOptions {
     /** at most this many servers in one DNS line */
     const val MAX_SERVERS = 4
 
+    /** the card's DNS when the config names none (Xray and Hysteria2 links never do) */
+    val FALLBACK = listOf("1.1.1.1", "8.8.8.8")
+
     /**
-     * one IPv4 address literal (dotted quad): never a name, so nothing is ever looked up. IPv6 is refused: the VPN card has no IPv6
-     * address in either engine, so such a server would never answer and every name would fail
+     * one IPv4 address literal (dotted quad, no leading zero, which some readers take as octal): never a name, so nothing is ever looked
+     * up. IPv6 is refused: the VPN card has no IPv6 address in either engine, so such a server would never answer and every name would fail
      */
     fun isIp(t: String): Boolean {
         val p = t.split('.')
-        return p.size == 4 && p.all { o -> o.length in 1..3 && o.all { it in '0'..'9' } && o.toInt() <= 255 }
+        return p.size == 4 && p.all { o -> o.length in 1..3 && o.all { it in '0'..'9' } && o.toInt() <= 255 && (o.length == 1 || o[0] != '0') }
     }
+
+    /**
+     * an address of this phone, its own network or no single machine: every name asked goes through the tunnel, and the servers let nobody
+     * reach such addresses, so it would never answer (Android even refuses 127.x and 0.0.0.0 for a VPN)
+     */
+    private fun isLocal(ip: String): Boolean {
+        val (a, b) = ip.split('.').map { it.toInt() }
+        return a == 0 || a == 10 || a == 127 || a >= 224 || a == 100 && b in 64..127 || a == 169 && b == 254 || a == 172 && b in 16..31 || a == 192 && b == 168
+    }
+
+    /** the refused input is a local address: told apart, as it is a real address to the user */
+    fun looksLocal(input: String): Boolean = input.split(',').any { p -> p.trim().let { isIp(it) && isLocal(it) } }
 
     /** the refused input is an IPv6 address: told apart, as it is a real address to the user */
     fun looksIpv6(input: String): Boolean = input.split(',').any { p ->
         p.trim().let { t -> t.count { it == ':' } >= 2 && t.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' } }
     }
 
-    /** a value saved by an older version (IPv6 was accepted before 1.55): its IPv4 servers stay, "" when nothing is left */
-    fun saved(v: String): String = normalize(v) ?: normalize(v.split(',').filter { ':' !in it }.joinToString(",")) ?: ""
+    /** a value saved by an older version (IPv6 and local addresses were accepted): its servers that can answer stay, "" when nothing is left */
+    fun saved(v: String): String = normalize(v) ?: normalize(v.split(',').filter { ':' !in it && !looksLocal(it) }.joinToString(",")) ?: ""
 
     /**
      * the DNS line typed by the user, made canonical («1.1.1.1, 8.8.8.8»): "" for none, null if any entry is not an
-     * IPv4 address (a name, IPv6, a line break or other control character, an empty entry, or more than [MAX_SERVERS])
+     * IPv4 address on the internet (a name, IPv6, a local address, a line break or other control character, an empty entry, or more than
+     * [MAX_SERVERS])
      */
     fun normalize(input: String): String? {
         // checked before trimming: trim() would quietly drop a trailing line break or NUL
@@ -514,24 +530,29 @@ object DnsOptions {
         val s = input.trim()
         if (s.isEmpty()) return ""
         val parts = s.split(',').map { it.trim() }
-        if (parts.size > MAX_SERVERS || parts.any { !isIp(it) }) return null
+        if (parts.size > MAX_SERVERS || parts.any { !isIp(it) || isLocal(it) }) return null
         return parts.joinToString(", ")
     }
 
-    /** the DNS line put in a config: only a [normalize]d list (a value saved by an older version that is not one is skipped) */
+    private fun isDnsLine(line: String) = '=' in line && line.substringBefore('=').trim().equals("DNS", ignoreCase = true)
+
+    /**
+     * the user's DNS put in a config in place of every DNS line of its own: only a [normalize]d list (a value saved by an older version that
+     * is not one is skipped); "" leaves the server's
+     */
     fun apply(cfg: String, dnsIn: String): String {
         val dns = normalize(dnsIn) ?: return cfg
         if (dns.isEmpty()) return cfg
-        val lines = cfg.lines().toMutableList()
-        val i = lines.indexOfFirst { it.trim().startsWith("DNS", ignoreCase = true) && it.contains("=") }
-        if (i >= 0) {
-            lines[i] = "DNS = $dns"
-        } else {
-            val j = lines.indexOfFirst { it.trim().equals("[Interface]", ignoreCase = true) }
-            if (j >= 0) lines.add(j + 1, "DNS = $dns")
-        }
-        return lines.joinToString("\n")
+        val lines = cfg.lines()
+        val own = lines.indexOfFirst(::isDnsLine)
+        val at = if (own >= 0) own else lines.indexOfFirst { it.trim().equals("[Interface]", ignoreCase = true) } + 1
+        if (at == 0 && own < 0) return cfg
+        return (lines.take(at) + "DNS = $dns" + lines.drop(at).filterNot(::isDnsLine)).joinToString("\n")
     }
+
+    /** the DNS servers named in a kept Xray or Hysteria2 text (WireGuard's are read by [WgConf]) */
+    fun of(lines: List<String>): List<String> =
+        lines.firstOrNull(::isDnsLine)?.substringAfter('=').orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
 }
 
 fun formatBytes(b: Long): String = when {

@@ -228,6 +228,7 @@ private val EN = mapOf(
     "کانکی وی‌پی‌ان 🔐 با پروتکل‌های ایکس‌ری، امنزیا، وایرگارد و هیستریا" to "Kanki VPN 🔐 with the Xray, Amnezia, WireGuard and Hysteria protocols",
     "فقط بازی‌های انتخابی و سرویس‌های گوگل به اینترنت متصل می‌مانند؛ دسترسی سایر برنامه‌ها تا قطع VPN مسدود می‌شود." to "Only the selected games and Google services stay online; all other apps are blocked until you disconnect the VPN.",
     "DNS از نوع IPv6 پشتیبانی نمی‌شود؛ فقط آدرس IPv4 وارد کنید" to "IPv6 DNS is not supported; enter IPv4 addresses only",
+    "آدرس شبکه‌ی داخلی از داخل VPN جواب نمی‌دهد؛ یک DNS عمومی وارد کنید" to "A local network address never answers inside the VPN; enter a public DNS",
     "فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)" to "IPv4 addresses only, comma separated (at most %d)",
     "انتخاب خودکار پایدارترین سرور" to "Picks the steadiest server by itself",
     "انتخاب خودکار بهترین راه" to "Picks the best way by itself",

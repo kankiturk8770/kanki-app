@@ -241,6 +241,9 @@ class AppState private constructor(context: Context) {
      */
     @Volatile internal var holdConnecting = false
 
+    /** دکمه‌ی اتصال زده شده ولی هنوز هیچ کانفیگی برای امتحان انتخاب نشده (سنجش اول حالت خودکار)؛ فقط برای نمایش ([shownPick]) */
+    internal var choosing by mutableStateOf(false)
+
     /** پیام فنی آخرین اتصال ناموفق (حتی وقتی به کاربر نشان داده نشد) */
     internal var lastWhy: String? = null
 
@@ -366,6 +369,8 @@ class AppState private constructor(context: Context) {
 
     /** انیمیشن باز شدن قفل بعد از ورود */
     var unlocking by mutableStateOf(false)
+    /** خروج از حساب در جریان است ([logout]): صفحه‌ی اصلی همان اول کنار رفته و خالی شدن حساب را نشان نمی‌دهد */
+    var leaving by mutableStateOf(false)
     /** درخواست مجوز VPN (توسط MainActivity تنظیم می‌شود) */
     var requestVpn: ((() -> Unit) -> Unit)? = null
 

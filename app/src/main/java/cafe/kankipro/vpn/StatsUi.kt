@@ -56,7 +56,7 @@ internal fun StatsCard(ui: HomeUi) {
         }
     }
     Row(
-        Modifier.fillMaxWidth().height(if (LocalCompact.current) 46.dp else 52.dp).softGlass(RoundedCornerShape(D.RL))
+        Modifier.fillMaxWidth().height(if (LocalCompact.current) D.StatRowS else D.StatRow).softGlass(RoundedCornerShape(D.RL))
             .guideTarget("stats").padding(horizontal = D.S1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
