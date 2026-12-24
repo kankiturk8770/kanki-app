@@ -118,6 +118,26 @@ class XrayProbeTest {
         assertEquals(listOf(3, 1), c.configs.map { it.getJSONArray("inbounds").length() })
     }
 
+    /** one name whose DNS is late: the servers whose address is known are measured at once, and the late one after them */
+    @Test
+    fun a_slow_name_holds_no_other_server() {
+        val c = core()
+        val healthy = setOf("a", "b")
+        val measured = java.util.concurrent.CountDownLatch(healthy.size)
+        val got = ConcurrentHashMap<String, Long>()
+        runBlocking {
+            val targets = listOf("late" to "ip-3.test", "a" to "ip-1.test", "b" to "ip-2.test").map { XrayProbe.Target(it.first, vless(it.second)) }
+            XrayProbe.run(app, targets, { false }, gapMs = 1, lookup = { h ->
+                // the late answer comes only when the others have their ping: waiting for it first would never get one
+                val known = h != "ip-3.test" || measured.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                if (known) InetAddress.getByName("203.0.113." + h.filter { it.isDigit() }) else null
+            }) { k, ms -> got[k] = ms ?: -1L; if (k in healthy) measured.countDown() }
+        }
+        assertEquals(setOf("a", "b", "late"), got.keys)
+        for ((k, ms) in got) assertTrue("$k $ms", ms >= 20L)
+        assertEquals("the late one in a round of its own", 2, c.configs.size)
+    }
+
     /** connect or disconnect: the core of the measurement goes at once, and nothing is said about a server not measured to its end */
     @Test
     fun a_new_attempt_ends_the_core_at_once_and_reports_nothing_unfinished() {

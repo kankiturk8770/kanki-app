@@ -156,20 +156,34 @@ class NetworkHardeningTest {
             try {
                 holdEveryThread(hang)
                 assertNull("every lookup thread is busy", Lookup.all("x.example", 1_000) { arrayOf(ip("203.0.113.5")) })
-                through(px.socks) {
-                    assertNotNull(RealPing.quick(0))
-                    assertNotNull(RealPing.quick(1))
-                    assertTrue(RealPing.alive())
-                }
-                assertEquals(listOf("3 www.gstatic.com", "3 cp.cloudflare.com", "3 www.gstatic.com"), px.names.toList())
-                assertEquals("one request is enough to know it is alive", 3, px.requests.get())
+                through(px.socks) { assertTrue(RealPing.alive()) }
+                assertEquals(listOf("3 www.gstatic.com"), px.names.toList())
+                assertEquals("one request is enough to know it is alive", 1, px.requests.get())
             } finally {
                 hang.countDown()
             }
         }
         FakeProxy { false }.use { dead ->
-            through(dead.socks) { assertNull(RealPing.quick(0)); assertFalse(RealPing.alive()) }
-            assertEquals("both pages were tried", 3, dead.names.size)
+            val (alive, ms) = timed { through(dead.socks) { RealPing.alive() } }
+            assertFalse(alive)
+            assertEquals("both pages were tried, twice", listOf("3 www.gstatic.com", "3 cp.cloudflare.com").let { it + it }, dead.names.toList())
+            assertTrue("a tunnel that refuses at once is known to be dead at once: $ms", ms < RealPing.ALIVE_MS / 2)
+        }
+    }
+
+    /** a slow line: opening the way to the server alone takes seconds. A request is never cut to begin again from nothing */
+    @Test
+    fun a_slow_answer_is_an_answer() {
+        FakeSocks(SocksAuth("u", "p"), delayMs = 5_500).use { slow -> through(slow.socks) { assertTrue("a healthy tunnel called dead", RealPing.alive()) } }
+        FakeSocks(SocksAuth("u", "p"), page = Page.SILENT).use { silent ->
+            through(silent.socks) {
+                val (dead, ms) = timed { RealPing.alive(limitMs = 900) }
+                assertFalse(dead)
+                assertTrue("bounded: $ms", ms in 850..2_000)
+                val gone = System.nanoTime() + 300_000_000L
+                val (_, stopped) = timed { RealPing.alive(stop = { System.nanoTime() > gone }) }
+                assertTrue("Disconnect ends it at once: $stopped", stopped < 2_000)
+            }
         }
     }
 
@@ -303,6 +317,7 @@ class NetworkHardeningTest {
         val a = HevConfig.write(app, 8500, socks)
         assertFalse(java.io.File(app.filesDir, "hev.yaml").exists())
         for (line in listOf("mtu: 8500", "port: 40123", "address: 127.4.5.6", "username: 'ku'", "password: 'kp'")) assertTrue(line, line in a.readText())
+        assertTrue("each new connection waits 2 x 200 ms on the phone itself", "\n  pipeline: true\n" in a.readText().substringAfter("socks5:").substringBefore("misc:"))
         val b = HevConfig.write(app, 8500, socks)
         assertTrue("a name of its own", a.name != b.name)
         assertEquals("the one before is gone", listOf(b), HevConfig.files(app.noBackupFilesDir))

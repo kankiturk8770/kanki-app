@@ -14,8 +14,12 @@ internal object HevConfig {
     /** نسخه‌های پیش از ۱.۵۵: یک نام ثابت در filesDir */
     private const val OLD = "hev.yaml"
 
+    /**
+     * pipeline: سه پیام دست‌دادن با پراکسی محلی یک‌جا می‌روند. بدون آن hev دو پیام اول را با MSG_MORE می‌فرستد و منتظر جواب
+     * می‌ماند؛ سیستم‌عامل هر کدام را ۲۰۰ms نگه می‌دارد و هر اتصال تازه (سایت، DNS، بازی) ۴۰۰ms دیرتر شروع می‌شود.
+     */
     fun text(mtu: Int, socks: LocalSocks): String =
-        "tunnel:\n  mtu: $mtu\n  ipv4: 198.18.0.1\nsocks5:\n  port: ${socks.port}\n  address: ${socks.auth.host}\n  udp: 'udp'\n" +
+        "tunnel:\n  mtu: $mtu\n  ipv4: 198.18.0.1\nsocks5:\n  port: ${socks.port}\n  address: ${socks.auth.host}\n  udp: 'udp'\n  pipeline: true\n" +
             "  username: '${socks.auth.user}'\n  password: '${socks.auth.pass}'\n" +
             "misc:\n  task-stack-size: 81920\n"
 

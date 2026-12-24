@@ -12,9 +12,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -42,11 +44,12 @@ internal object XrayProbe {
     /** یک کانفیگ: کلید نتیجه («سرور/پروتکل») و لینک آن */
     class Target(val key: String, val link: String)
 
-    /** کانفیگ آماده: پورت محلی خودش و خروجی ساخته‌شده؛ [n] شماره‌اش در کل سنجش است (برچسب‌های «in-n» و «out-n») */
+    /** کانفیگ آماده: پورت محلی خودش و خروجی ساخته‌شده؛ [n] شماره‌اش در همان دور سنجش است (برچسب‌های «in-n» و «out-n») */
     class Item(val key: String, val n: Int, val port: Int, val out: JSONObject)
 
-    /** مهلت یک درخواست (باز کردن راه تا سرور هم جزو همین است) */
-    private const val PING_MS = 4_500
+    /** مهلت یک کانفیگ برای هر دو آدرس (باز کردن راه تا سرور هم جزو همین است) */
+    private const val PING_MS = 9_000L
+    private const val PAGES = 2
     /** مهلت باز شدن پراکسی‌های محلی */
     private const val START_MS = 3_000L
     private const val OPEN_GAP_MS = 50L
@@ -54,6 +57,8 @@ internal object XrayProbe {
     private const val LOOKUP_MS = 3_000L
     /** پرسش هم‌زمان نام؛ کمتر از رشته‌های [Lookup]، تا سنجش جای پرسش خود اتصال را نگیرد */
     private const val LOOKUPS = 8
+    /** صبر برای رسیدن همه‌ی نام‌ها پیش از شروع سنجش آن‌ها که رسیده‌اند */
+    private const val GATHER_MS = 800L
 
     private val alive: MutableSet<Process> = ConcurrentHashMap.newKeySet()
 
@@ -75,7 +80,7 @@ internal object XrayProbe {
     ) {
         val run = Run(ctx.applicationContext, SocksAuth.random(), { stop() || vpnOn() }, Semaphore(parallel), gapMs, onResult)
         if (targets.isEmpty() || run.halt()) return
-        withContext(Dispatchers.IO) { run.batch(run.prepare(targets, lookup)) }
+        withContext(Dispatchers.IO) { run.all(targets, lookup) }
     }
 
     /** تنظیم هسته برای یک دسته: یک ورودی SOCKS برای هر کانفیگ که فقط به خروجی خودش می‌رود؛ هیچ مقصدی در گزارش نوشته نمی‌شود */
@@ -110,17 +115,31 @@ internal object XrayProbe {
             if (!halt()) onResult(key, ms)
         }
 
-        /** آدرس هر سرور (هسته‌ی Go روی اندروید DNS ندارد) و خروجی و پورت هر کانفیگ؛ آن که آدرس یا لینک درستی ندارد همین‌جا کنار می‌رود */
-        suspend fun prepare(targets: List<Target>, lookup: (String) -> InetAddress?): List<Item> {
+        /**
+         * نام همه‌ی سرورها با هم پرسیده می‌شود (هسته‌ی Go روی اندروید DNS ندارد). آن‌ها که تا [GATHER_MS] پیدا شدند همان لحظه سنجیده
+         * می‌شوند و دیرآمده‌ها در دور بعد: یک نام کند همه‌ی سرورهای سالم را تا آخر مهلت اتصال خودکار بی‌جواب نگه نمی‌دارد.
+         */
+        suspend fun all(targets: List<Target>, lookup: (String) -> InetAddress?) = coroutineScope {
             val hosts = targets.associateWith { t -> runCatching { XrayCfg.endpoint(t.link).first }.getOrNull() }
-            val asks = Semaphore(LOOKUPS)
-            val ips = coroutineScope {
-                hosts.values.filterNotNull().distinct().map { h ->
-                    async { h to asks.withPermit { if (halt()) null else runInterruptible { lookup(h) } } }
-                }.awaitAll().toMap()
+            val permits = Semaphore(LOOKUPS)
+            val asks = hosts.values.filterNotNull().distinct().associateWith { h ->
+                async { permits.withPermit { if (halt()) null else runInterruptible { lookup(h) } } }
             }
+            var left = targets
+            while (left.isNotEmpty() && !halt()) {
+                val waits = left.mapNotNull { asks[hosts[it]] }.distinct()
+                if (withTimeoutOrNull(GATHER_MS) { waits.awaitAll() } == null && waits.none { it.isCompleted }) select { waits.forEach { w -> w.onAwait { } } }
+                val (ready, late) = left.partition { asks[hosts[it]]?.isCompleted != false }
+                batch(prepare(ready) { asks[hosts[it]]?.await() })
+                left = late
+            }
+            asks.values.forEach { it.cancel() }
+        }
+
+        /** خروجی و پورت هر کانفیگ؛ آن که آدرس یا لینک درستی ندارد همین‌جا کنار می‌رود */
+        private suspend fun prepare(targets: List<Target>, address: suspend (Target) -> InetAddress?): List<Item> {
             val outs = targets.mapNotNull { t ->
-                val out = ips[hosts[t]]?.hostAddress?.let { ip -> runCatching { XrayCfg.outbound(t.link, ip) }.getOrNull() }
+                val out = address(t)?.hostAddress?.let { ip -> runCatching { XrayCfg.outbound(t.link, ip) }.getOrNull() }
                 if (out == null) report(t.key, null)
                 out?.let { t.key to it }
             }
@@ -129,7 +148,7 @@ internal object XrayProbe {
         }
 
         /** یک هسته برای همه؛ اگر هسته آن‌ها را نپذیرفت، دو نیمه‌ی جدا تا فقط کانفیگ خراب بی‌جواب بماند */
-        suspend fun batch(items: List<Item>) {
+        private suspend fun batch(items: List<Item>) {
             if (items.isEmpty() || halt()) return
             when (session(items)) {
                 Start.REFUSED ->
@@ -175,7 +194,7 @@ internal object XrayProbe {
         private suspend fun measure(p: Process, item: Item) {
             if (halt() || !p.isAlive) return
             val via = LocalSocks(auth, item.port)
-            val ms = RealPing.proxied(RealPing.URL_204, PING_MS, via) ?: if (halt()) return else RealPing.proxied(RealPing.URL_CF, PING_MS, via)
+            val ms = RealPing.first(PING_MS, PAGES, stop = { halt() || !p.isAlive }) { url, left -> RealPing.proxied(url, left, via) }
             // هسته وسط کار رفت: این بی‌جوابی مال سرور نیست
             if (ms == null && !p.isAlive) return
             report(item.key, ms)
