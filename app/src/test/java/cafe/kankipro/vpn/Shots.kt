@@ -110,11 +110,7 @@ abstract class ShotsBase {
         hasAccount = true,
         loading = false,
         mode = mode,
-        livePing = if (on) hist.takeLast(3).min() else null,
-        pingHist = if (on) hist else emptyList(),
-        rx = if (on) 1_350_000 else 0,
-        tx = if (on) 124_000 else 0,
-        elapsedSec = if (on) 754 else null,
+        live = if (on) LiveUi({ hist.takeLast(3).min() }, { hist }, { 1_350_000 }, { 124_000 }, { 754 }) else LiveUi(),
         sub = SubUi("1959.2", "23", "Active", .02f),
         alert = alert,
         countries = countries(),
@@ -124,7 +120,6 @@ abstract class ShotsBase {
         locationIso = if (on) "DE" else "IR",
         locationIsExit = on,
         sheetOpen = false,
-        accent = if (vs != VState.OFF) modeColor(mode) else K.Gold,
         server = if (on) ServerChipUi("🇩🇪", countryName("DE").orEmpty(), cityName("DE"), "amneziawg", tunnel = true) else null,
         cardProto = "AmneziaWG",
         cardTunnel = true,
@@ -133,16 +128,17 @@ abstract class ShotsBase {
     protected val robotAlert = RobotAlert("low", 1, "حجم اشتراک شما رو به اتمام است", action = "تمدید", actionId = "buy")
 
     @Composable
-    protected fun Frame(tab: KTab, accent: androidx.compose.ui.graphics.Color = K.Gold, body: @Composable () -> Unit) {
-        KankiBackground(accent = accent) {
+    protected fun Frame(tab: KTab, body: @Composable () -> Unit) {
+        KankiBackground {
             Box(Modifier) {
                 MainFrame(tab, onTab = {}, onRobot = {}) { if (it == tab) body() }
             }
         }
     }
 
-    /** «آلمان · فرانکفورت» به زبان همان عکس، مثل خود برنامه */
-    protected fun place(iso: String) = "${countryName(iso)} · ${cityName(iso)}"
+    /** یک ردیف فهرست به زبان همان عکس، مثل خود برنامه: «آلمان 2» و شهرش */
+    protected fun server(node: String, proto: String, iso: String, no: Int, kind: String, ping: Long, side: String) =
+        SheetServer(node, proto, flagEmoji(iso).orEmpty(), countryName(iso).orEmpty(), kind, ping, side, city = cityName(iso), no = no)
 
     protected val account = Account(
         username = "mahtab87", status = "Active", dataRemaining = "1959.20 GB", connections = "1 / 1",
@@ -153,7 +149,7 @@ abstract class ShotsBase {
     // ------------------------------------------------------------------ تعریف همه‌ی صفحه‌ها (یک بار، برای همه‌ی تم‌ها)
 
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
-    protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME, modeColor(KMode.FILTER)) { HomeContent(home(true), HomeActions()) } }
+    protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(true), HomeActions()) } }
     protected fun pgHomeConnecting(): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, vs = VState.CONNECTING), HomeActions()) }
     }
@@ -164,7 +160,7 @@ abstract class ShotsBase {
         Frame(KTab.HOME) { HomeContent(home(true, alert = robotAlert), HomeActions()) }
     }
     protected fun pgHomeGameOn(): @Composable () -> Unit = {
-        Frame(KTab.HOME, modeColor(KMode.GAME)) { HomeContent(home(true, mode = KMode.GAME), HomeActions()) }
+        Frame(KTab.HOME) { HomeContent(home(true, mode = KMode.GAME), HomeActions()) }
     }
     protected fun pgSub(a: Account = account): @Composable () -> Unit = {
         Frame(KTab.SUB) { SubscriptionContent(subTabUi(a, System.currentTimeMillis()), false, SubTabActions()) }
@@ -174,7 +170,7 @@ abstract class ShotsBase {
     /** رو به پایان: حجم کم و دو روز مانده */
     protected val low get() = account.copy(limitGb = 60.0, usedGb = 57.4, expiresAt = System.currentTimeMillis() + 2L * 86_400_000 + 5_000, connections = "0 / 1")
     protected fun pgSettings(): @Composable () -> Unit = {
-        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.56.0"), null, SettingsActions(), {}) }
+        Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, BuildConfig.VERSION_NAME), null, SettingsActions(), {}) }
     }
     /** پنلی که از قبل باز است (بی انیمیشن باز شدن) */
     @Composable
@@ -184,11 +180,11 @@ abstract class ShotsBase {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME), HomeActions()) }
         // ترکیه: مستقیم ۶۱ و تانلش ۹۰ روبه‌رویش، حتی اگر تانل آلمان (۸۱) بهتر باشد؛ هلند فقط مستقیم
         val servers = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
-            SheetServer("tr@tunnel", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 90, "tunnel"),
-            SheetServer("de", "amneziawg-direct", "🇩🇪", place("DE"), "Amnezia", 68, "direct"),
-            SheetServer("de@tunnel", "amneziawg", "🇩🇪", place("DE"), "Amnezia", 81, "tunnel"),
-            SheetServer("nl", "amneziawg-direct", "🇳🇱", place("NL"), "Amnezia", 95, "direct"),
+            server("tr", "amneziawg-direct", "TR", 1, "Amnezia", 61, "direct"),
+            server("tr@tunnel", "amneziawg", "TR", 2, "Amnezia", 90, "tunnel"),
+            server("de", "amneziawg-direct", "DE", 1, "Amnezia", 68, "direct"),
+            server("de@tunnel", "amneziawg", "DE", 2, "Amnezia", 81, "tunnel"),
+            server("nl", "amneziawg-direct", "NL", 1, "Amnezia", 95, "direct"),
         )
         GameSheet(
             shown = open(),
@@ -203,14 +199,14 @@ abstract class ShotsBase {
     protected fun pgFilter(settings: Boolean = false): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.FILTER), HomeActions()) }
         val x = listOf(
-            SheetServer("x1", "xray", "🇩🇪", place("DE"), "Trojan", 84, "direct"),
-            SheetServer("x2", "xray", "🇩🇪", place("DE"), "Trojan", 131, "tunnel"),
-            SheetServer("x3", "xray", "🇹🇷", place("TR"), "VLESS", 66, "direct"),
-            SheetServer("x4", "xray", "🇹🇷", place("TR"), "VLESS", 118, "tunnel"),
+            server("x1", "xray", "DE", 1, "Trojan", 84, "direct"),
+            server("x2", "xray", "DE", 2, "Trojan", 131, "tunnel"),
+            server("x3", "xray", "TR", 1, "VLESS", 66, "direct"),
+            server("x4", "xray", "TR", 2, "VLESS", 118, "tunnel"),
         )
         val awg = listOf(
-            SheetServer("tr", "amneziawg-direct", "🇹🇷", place("TR"), "Amnezia", 61, "direct"),
-            SheetServer("tr", "amneziawg", "🇹🇷", place("TR"), "Amnezia", 92, "tunnel"),
+            server("tr", "amneziawg-direct", "TR", 1, "Amnezia", 61, "direct"),
+            server("tr", "amneziawg", "TR", 2, "Amnezia", 92, "tunnel"),
         )
         val fams = listOf(
             GameFamilyUi("xray", "Xray", x),
@@ -242,7 +238,8 @@ abstract class ShotsBase {
         Triple("com.example.tdm", "Kanki TDM", androidx.compose.ui.graphics.Color(0xFF8A6BD1)), Triple("com.tencent.ig", "PUBG MOBILE", androidx.compose.ui.graphics.Color(0xFFC79A3B)),
         Triple("com.example.chess", "شطرنج آنلاین", androidx.compose.ui.graphics.Color(0xFF5B7F95)), Triple("com.garena.game.codm", "Call of Duty: Mobile", androidx.compose.ui.graphics.Color(0xFF4A4F55)),
     )
-    protected fun pgIntro(): @Composable () -> Unit = { KankiBackground { SplashVisual(.68f) } }
+    protected fun pgIntro(): @Composable () -> Unit = { SplashVisual { .68f } }
+    protected fun pgUnlock(at: Float): @Composable () -> Unit = { UnlockVisual { at } }
 
     // ------------------------------------------------------------------ فریم‌های انیمیشن (برای GIF)
 
@@ -252,8 +249,7 @@ abstract class ShotsBase {
      */
     /**
      * فقط دکمه‌ی اتصال در حالت گیمینگ از نزدیک (build/shots/frames/orb-NNN.jpg، هر ۵۰ میلی‌ثانیه): انتخاب گیمینگ ←
-     * در حال اتصال ← وصل؛ هر ۱.۵ ثانیه یک نمونه‌ی پینگ (با چند پرش بزرگ) و دیتای کم ← زیاد ← کم تا تند و کند شدن
-     * تیرها دیده شود. سریع‌تر از z_game_frames (بدون نقشه). طولانی است، پس روی گیت‌هاب اجرا نمی‌شود؛ فقط با
+     * در حال اتصال ← وصل؛ هر ۱.۵ ثانیه یک نمونه‌ی پینگ (با چند پرش بزرگ). سریع‌تر از z_game_frames (بدون نقشه). طولانی است، پس روی گیت‌هاب اجرا نمی‌شود؛ فقط با
      * KANKI_ORB=1 (مثلاً KANKI_ORB=1 gradle :app:testDebugUnitTest --tests "cafe.kankipro.vpn.Shots.z_orb_frames").
      */
     @Test fun z_orb_frames() {
@@ -263,7 +259,6 @@ abstract class ShotsBase {
         val mode = mutableStateOf(KMode.FILTER)
         val vs = mutableStateOf(VState.OFF)
         val hist = mutableStateOf(listOf<Long>(41, 39, 44, 38, 40, 37, 42, 39))
-        val traffic = mutableStateOf(60_000L)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             CompositionLocalProvider(
@@ -271,10 +266,10 @@ abstract class ShotsBase {
                 LocalTextStyle provides TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, color = K.Text),
             ) {
                 val on = vs.value == VState.ON
-                KankiBackground(accent = if (on) modeColor(mode.value) else K.Gold) {
+                KankiBackground {
                     Box(Modifier.align(Alignment.Center).size(300.dp).testTag("orb"), contentAlignment = Alignment.Center) {
                         val ui = home(on, mode = mode.value, vs = vs.value, hist = hist.value)
-                        OrbButton(if (on) ui.copy(rx = traffic.value, tx = traffic.value / 10) else ui, K.Gold, enabled = true) {}
+                        OrbButton(ui, enabled = true) {}
                     }
                 }
             }
@@ -300,7 +295,6 @@ abstract class ShotsBase {
         vs.value = VState.ON
         grab(260) { i ->
             if (i % 30 == 20) hist.value = (hist.value + samples[(i / 30) % samples.size]).takeLast(12)
-            when (i) { 90 -> traffic.value = 3_000_000L; 190 -> traffic.value = 15_000L }
         }
     }
 
@@ -319,7 +313,7 @@ abstract class ShotsBase {
             ) {
                 MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, background = K.Ink, surface = K.Ink)) {
                     val on = vs.value == VState.ON
-                    Frame(KTab.HOME, if (on) modeColor(mode.value) else K.Gold) {
+                    Frame(KTab.HOME) {
                         HomeContent(home(on, mode = mode.value, vs = vs.value, hist = hist.value), HomeActions())
                     }
                 }
@@ -428,6 +422,8 @@ class Shots : ShotsBase() {
     @Test fun m08c() = shot("kanki-08c-gaming-settings", "kanki", pgGame(settings = true))
     @Test fun m08d() = shot("kanki-08e-game-apps", "kanki", pgGameApps())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())
+    @Test fun m09b() = shot("kanki-09b-unlock", "kanki", pgUnlock(.36f))
+    @Test fun g09() = shot("malt-09b-unlocked", "malt", pgUnlock(.80f))
     @Test fun m10() = shot("kanki-10-filter", "kanki", pgFilter())
     @Test fun m11() = shot("kanki-11-game-on", "kanki", pgHomeGameOn())
 

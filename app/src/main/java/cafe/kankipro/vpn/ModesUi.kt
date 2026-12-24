@@ -29,13 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// دو دکمه‌ی حالت کنار دکمه‌ی اتصال و رنگ هر حالت و پروتکل (پنل‌هایشان: SheetsUi.kt)
-
-/** رنگ اختصاصی هر حالت برای حلقه و نور دکمه‌ی اتصال؛ از تم  */
-fun modeColor(m: KMode): Color = when (m) {
-    KMode.GAME -> ThemeState.current.modeGame
-    KMode.FILTER -> ThemeState.current.modeAnti
-}
+// دو دکمه‌ی حالت کنار دکمه‌ی اتصال (پنل‌هایشان: SheetsUi.kt)
 
 /** آیکون هر حالت (کشیده‌شده، بدون فایل تصویر) */
 @Composable
@@ -107,15 +101,19 @@ fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boole
         // قاب نور آموزش: خود دکمه و اسم زیرش
         Box(Modifier.offset(y = under / 2).requiredSize(size + GLOW * 2, size + under).guideTarget(guide))
         Box(Modifier.alpha(if (off) .4f else 1f)) { ModeOrb(m, selected, enabled, size, { tap(it) }, { long(it) }) }
-        // حالت فعال: کنار اسمش یک فلش کوچک رو به پایین، یعنی «دوباره بزن: سرورهایش باز می‌شود»
-        val ink = if (selected) lerp(K.Gold, Color.White, .35f) else K.Sub
+        // حالت فعال: کنار اسمش یک فلش کوچک رو به پایین، یعنی «دوباره بزن: سرورهایش باز می‌شود». جای فلش در هر دو طرف اسم همیشه خالی است، تا
+        // اسم در هر حالتی درست زیر دایره بماند
+        val open by animateFloatAsState(if (selected) 1f else 0f, tween(STATE_MS), label = "modeArrow")
+        val ink = lerp(K.Sub, lerp(K.Gold, Color.White, .35f), open)
         Row(
             Modifier.align(Alignment.BottomCenter).height(LABEL_H).testTag("label_$guide")
                 .then(if (selected) Modifier.pressable(enabled = enabled, onClick = { tap(m) }) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Spacer(Modifier.width(ARROW + ARROW_GAP))
             T(m.title, size = 11.5.sp, color = ink, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
-            if (selected) { Spacer(Modifier.width(3.dp)); Canvas(Modifier.size(8.dp)) { iconPath("M4 8.5l8 8 8-8", ink, 3.4f) } }
+            Spacer(Modifier.width(ARROW_GAP))
+            Canvas(Modifier.size(ARROW).graphicsLayer { alpha = open }) { iconPath("M4 8.5l8 8 8-8", ink, 3.4f) }
         }
     }
 }
@@ -123,6 +121,10 @@ fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boole
 /** اسم زیر دایره: فاصله‌اش از لبه‌ی دایره (بیرون از درخشش آن) و بلندی خودش؛ همان اندازه بالای دایره هم خالی است تا مرکزش وسط بماند */
 private val LABEL_GAP = 10.dp
 private val LABEL_H = 20.dp
+
+/** فلش کنار اسم و فاصله‌اش */
+private val ARROW = 8.dp
+private val ARROW_GAP = 2.dp
 
 /** درخشش حالت فعال تا این فاصله از لبه‌ی دایره */
 private val GLOW = 6.dp
@@ -136,9 +138,9 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
     val ac = K.Gold
     val selA by animateFloatAsState(if (sel) 1f else 0f, tween(300), label = "sel")
     val press = remember { Animatable(1f) }
+    val awake by animateFloatAsState(if (enabled) 1f else .5f, stateTween(), label = "awake")
     Box(
-        Modifier.size(d + GLOW * 2).alpha(if (enabled) 1f else .5f)
-            .graphicsLayer { scaleX = press.value; scaleY = press.value }
+        Modifier.size(d + GLOW * 2).graphicsLayer { alpha = awake; scaleX = press.value; scaleY = press.value }
             .pointerInput(m, enabled) {
                 if (enabled) detectTapGestures(
                     onPress = { press.animateTo(.92f, tween(80)); tryAwaitRelease(); press.animateTo(1f, spring(Spring.DampingRatioMediumBouncy)) },
@@ -152,20 +154,4 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
             ModeIcon(m, lerp(K.Sub, lerp(ac, Color.White, .15f), selA), d * .46f)
         }
     }
-}
-
-/** رنگ هر پروتکل (حلقه و هاله‌ی دکمه‌ی اتصال، کارت‌ها)؛ همه از تُن‌های همان تم، تا کنار هم یکدست بمانند */
-fun protoColor(p: String?): Color = when (p) {
-    "amneziawg", "amneziawg-direct" -> ThemeState.current.modeAnti
-    "wireguard" -> ThemeState.current.protoWg
-    "hysteria2" -> ThemeState.current.connected
-    "xray" -> K.Gold
-    else -> K.Gold
-}
-
-fun familyColor(f: String): Color = when (f) {
-    "hysteria2" -> protoColor("hysteria2")
-    "amnezia" -> protoColor("amneziawg")
-    "xray" -> protoColor("xray")
-    else -> protoColor("wireguard")
 }

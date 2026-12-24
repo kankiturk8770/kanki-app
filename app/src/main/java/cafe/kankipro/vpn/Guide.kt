@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
@@ -104,97 +105,131 @@ object Guide {
 /** این بخش را برای آموزش علامت می‌زند (جایش روی صفحه ثبت می‌شود) */
 fun Modifier.guideTarget(id: String): Modifier = onGloballyPositioned { Guide.targets[id] = it.boundsInRoot() }
 
+/** سؤال اول ربات، پیش از قدم‌ها */
+private const val ASK = -1
+
+/**
+ * گذر آموزش از یک قدم به قدم بعدی با یک ساعت ([p]) برای هر سه: نور، کارت و نوک کارت. نیمه‌ی اول هر سه سر جای خودشان محو می‌شوند، نیمه‌ی دوم قدم
+ * بعدی درست روی بخش خودش پیدا می‌شود؛ هیچ نوری از روی صفحه رد نمی‌شود. فقط نور دو بخش کنار هم ([slides]، مثل دو دکمه‌ی سربرگ) روشن می‌ماند و
+ * نوک کارت را با خودش از یکی به دیگری می‌برد. قدمی که وسط راه بیاید از همان چیزی که روی صفحه است شروع می‌کند.
+ */
+@Stable
+private class TourMotion(first: Int) {
+    /** قدمی که کارتش روی صفحه است */
+    var shown by mutableIntStateOf(first)
+        private set
+    private var goal by mutableIntStateOf(first)
+    private var p by mutableFloatStateOf(1f)
+    private var slides by mutableStateOf(false)
+    private var before by mutableStateOf<List<Rect>>(emptyList())
+    private var cardFrom = 1f
+    private var spotFrom = 1f
+
+    private fun through(from: Float): Float = if (p < .5f) from * (1f - 2f * p) else 2f * p - 1f
+
+    val card: Float get() = through(cardFrom)
+    val spot: Float get() = if (slides) spotFrom + (1f - spotFrom) * p else through(spotFrom)
+
+    fun spots(of: (Int) -> List<Rect>): List<Rect> = when {
+        slides -> before.zip(of(goal)) { a, b -> lerp(a, b, FastOutSlowInEasing.transform(p)) }
+        p < .5f -> before
+        else -> of(goal)
+    }
+
+    suspend fun go(next: Int, reach: Float, of: (Int) -> List<Rect>) {
+        if (next == goal) return
+        val now = spots(of)
+        val to = of(next)
+        cardFrom = card
+        spotFrom = spot
+        before = now
+        goal = next
+        slides = now.size == 1 && to.size == 1 && now[0].inflate(reach).overlaps(to[0])
+        p = 0f
+        animate(0f, 1f, animationSpec = tween(STEP_MS, easing = LinearEasing)) { v, _ ->
+            p = v
+            if (v >= .5f) shown = next
+        }
+    }
+}
+
 /**
  * پرده‌ی آموزش: همه‌جا تیره، بخش مورد نظر روشن با قاب طلایی، و حباب ربات کنارش.
  * onAnswer: جواب سؤال اول (Guide.asking): true «نشونم بده»، false «بعداً».
  */
 @Composable
 fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
-    // آخرین قدم معتبر نگه داشته می‌شود تا هنگام محو شدن پرده، متن قدم اول چشمک نزند
-    var idx by remember { mutableIntStateOf(0) }
-    if (Guide.step >= 0) idx = Guide.step
-    // سؤال اول یا قدم‌ها: همان که آخر نشان داده شد می‌ماند تا هنگام محو شدن، کارت دیگری چشمک نزند
-    var showAsk by remember { mutableStateOf(false) }
-    if (Guide.step >= 0) showAsk = false else if (Guide.asking) showAsk = true
+    val now = if (Guide.step >= 0) Guide.step else if (Guide.asking) ASK else null
+    // آخرین قدم معتبر نگه داشته می‌شود تا هنگام محو شدن پرده کارت دیگری چشمک نزند
+    var idx by remember { mutableIntStateOf(now ?: ASK) }
+    if (now != null) idx = now
     // the phone's back ends the tour like «skip» (it never reaches the screen behind the overlay)
     androidx.activity.compose.BackHandler(enabled = Guide.active) { Guide.stop(); onFinish() }
-    AnimatedVisibility(visible = Guide.step >= 0 || Guide.asking, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
-        if (showAsk) {
-            WelcomeAsk(onAnswer)
-            return@AnimatedVisibility
-        }
-        val step = guideSteps[idx.coerceIn(0, guideSteps.lastIndex)]
-        val last = idx == guideSteps.lastIndex
+    AnimatedVisibility(visible = now != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
         val density = LocalDensity.current
+        val tour = remember { TourMotion(idx) }
         var origin by remember { mutableStateOf(Offset.Zero) }
         var box by remember { mutableStateOf(Size.Zero) }
-        val raw = step.target?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }
-        fun spot(it: Rect) = spotOf(it.translate(-origin.x, -origin.y), box, density.density)
-        val hole = raw?.let(::spot)
-        // بخش دوم (اگر دارد)؛ قدمی که ندارد: جای همان بخش اول، تا دو نور از هم جدا شوند و دوباره یکی شوند، نه اینکه بپرند
-        val hole2 = step.also?.takeIf { hole != null }?.let { Guide.targets[it] }?.takeIf { it.width > 2f && it.height > 2f }?.let(::spot)
-        val rest = Rect(box.width / 2, box.height / 2, box.width / 2, box.height / 2)
-        val first = movingSpot(hole ?: rest)
-        val second = movingSpot(hole2 ?: hole ?: rest)
-        val holeAlpha by animateFloatAsState(if (hole != null) 1f else 0f, tween(250), label = "ha")
-        val hole2Alpha by animateFloatAsState(if (hole2 != null) 1f else 0f, tween(SPOT_MS), label = "ha2")
+        val of: (Int) -> List<Rect> = remember(density) {
+            { step ->
+                val s = guideSteps.getOrNull(step)
+                listOfNotNull(s?.target, s?.also).mapNotNull { Guide.targets[it] }.filter { it.width > 2f && it.height > 2f }
+                    .map { spotOf(it.translate(-origin.x, -origin.y), box, density.density) }
+            }
+        }
+        LaunchedEffect(idx) { tour.go(idx, with(density) { NEAR.toPx() }, of) }
+        val spots by remember(tour, of) { derivedStateOf { tour.spots(of) } }
         val pulse by rememberInfiniteTransition(label = "gp").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "p")
-        fun next() { if (last) { Guide.stop(); onFinish() } else Guide.next() }
+        fun next() { if (idx == guideSteps.lastIndex) { Guide.stop(); onFinish() } else Guide.next() }
 
         Box(
-            Modifier.fillMaxSize()
+            Modifier.fillMaxSize().touchable(now != null)
                 .onGloballyPositioned { origin = it.positionInRoot(); box = Size(it.size.width.toFloat(), it.size.height.toFloat()) }
-                .pointerInput(idx) { detectTapGestures { next() } },
+                .pointerInput(Unit) { detectTapGestures { if (idx != ASK) next() } },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val spots = buildList {
-                    if (holeAlpha > 0f) add(first to holeAlpha)
-                    if (hole2Alpha > 0f) add(second to hole2Alpha)
-                }
-                // پرده با سوراخ واقعی (بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود. دو سوراخ وسط راه روی هم می‌افتند، پس کم کردن شکل، نه زوج‌فرد
+                val seen = tour.spot
+                // نوری که تازه می‌آید از کمی بزرگ‌تر روی بخش خودش می‌نشیند
+                val lit = spots.map { it.inflate((1f - seen) * SPOT_PULSE.toPx()) }
+                // پرده با سوراخ واقعی (بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود؛ سوراخ نیمه‌پیدا به همان اندازه تیره است
                 var veil = Path().apply { addRect(Rect(Offset.Zero, size)) }
-                spots.forEach { (s, _) -> veil = Path.combine(PathOperation.Difference, veil, Path().apply { addRoundRect(RoundRect(s, spotCorner(s))) }) }
+                lit.forEach { s -> veil = Path.combine(PathOperation.Difference, veil, Path().apply { addRoundRect(RoundRect(s, spotCorner(s))) }) }
                 drawPath(veil, VEIL)
-                if (holeAlpha < 1f) spots.firstOrNull()?.let { (s, _) -> drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - holeAlpha)), s.topLeft, s.size, spotCorner(s)) }
-                for ((s, alpha) in spots) {
+                for (s in lit) {
                     val cr = spotCorner(s)
+                    if (seen < 1f) drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - seen)), s.topLeft, s.size, cr)
                     // قاب نئونی تپنده دور بخش روشن، با درخشش نرم
                     // موج و درخشش دکمه‌های کوچک سربرگ کوتاه‌تر است: نه به دکمه‌ی کناری می‌رسد، نه از لبه‌ی صفحه بیرون می‌زند
                     val small = s.minDimension < SMALL_SPOT.toPx()
                     val grow = pulse * (if (small) SMALL_PULSE else SPOT_PULSE).toPx()
-                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * alpha), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
-                    for ((w, a) in if (small) listOf(5f to .16f) else listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * alpha), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
-                    drawRoundRect(K.GoldLight.copy(alpha = alpha), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
+                    drawRoundRect(K.Gold.copy(alpha = .45f * (1f - pulse) * seen), Offset(s.left - grow, s.top - grow), Size(s.width + grow * 2, s.height + grow * 2), CornerRadius(cr.x + grow), style = Stroke(2.dp.toPx()))
+                    for ((w, a) in if (small) listOf(5f to .16f) else listOf(12f to .08f, 6f to .18f)) drawRoundRect(K.Gold.copy(alpha = a * seen), s.topLeft, s.size, cr, style = Stroke(w.dp.toPx()))
+                    drawRoundRect(K.GoldLight.copy(alpha = seen), s.topLeft, s.size, cr, style = Stroke(2.dp.toPx()))
                 }
             }
 
             // حباب ربات جایی می‌رود که جای بیشتری دارد (بالا یا پایین بخش‌های روشن)، همیشه بیرون موج قاب نور؛ حاشیه‌ی نوارهای سیستم
             // فقط در همان لبه‌ای که حباب به آن می‌رسد کم می‌شود، تا روی گوشی کوچک جای متن هدر نرود
-            val top = hole?.let { minOf(it.top, hole2?.top ?: it.top) } ?: 0f
-            val bottom = hole?.let { maxOf(it.bottom, hole2?.bottom ?: it.bottom) } ?: 0f
-            val bubbleMod = when {
-                hole == null -> Modifier.align(Alignment.Center).systemBarsPadding().padding(vertical = D.S2)
-                box.height - bottom >= top -> Modifier.align(Alignment.TopCenter).navigationBarsPadding()
-                    .padding(top = with(density) { bottom.coerceAtLeast(0f).toDp() } + SPOT_PULSE + D.S2, bottom = D.S2)
+            val top = spots.minOfOrNull { it.top } ?: 0f
+            val bottom = spots.maxOfOrNull { it.bottom } ?: 0f
+            val below = box.height - bottom >= top
+            val place = when {
+                spots.isEmpty() -> Modifier.align(Alignment.Center).systemBarsPadding().padding(vertical = D.S2)
+                below -> Modifier.align(Alignment.TopCenter).navigationBarsPadding()
+                    .padding(top = with(density) { bottom.coerceAtLeast(0f).toDp() } + BUBBLE_GAP, bottom = D.S2)
                 else -> Modifier.align(Alignment.BottomCenter).statusBarsPadding()
-                    .padding(bottom = with(density) { (box.height - top).coerceAtLeast(0f).toDp() } + SPOT_PULSE + D.S2, top = D.S2)
-            }
-            // متن هر قدم با محو شدن کوتاه عوض می‌شود، هم‌زمان با لغزیدن نور به جای تازه
-            val fresh = remember(idx) { Animatable(0f) }
-            LaunchedEffect(idx) { fresh.animateTo(1f, tween(SPOT_MS, easing = LinearOutSlowInEasing)) }
-            GuideBubble(
-                step, idx, last, bubbleMod.padding(horizontal = D.PagePad).graphicsLayer { alpha = fresh.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
-                onNext = { next() }, onBack = { Guide.back() }, onSkip = { Guide.stop(); onFinish() },
-            )
+                    .padding(bottom = with(density) { (box.height - top).coerceAtLeast(0f).toDp() } + BUBBLE_GAP, top = D.S2)
+            }.padding(horizontal = D.PagePad).graphicsLayer { alpha = tour.card; compositingStrategy = CompositingStrategy.ModulateAlpha }
+            val step = tour.shown
+            if (step == ASK) WelcomeAsk(place, onAnswer)
+            else GuideBubble(guideSteps[step], step, step == guideSteps.lastIndex, tight = box.height < with(density) { SHORT.toPx() }, place, onNext = ::next, onBack = { Guide.back() }, onSkip = { Guide.stop(); onFinish() })
             // نوک حباب: از لبه‌ی کارت درست به هر بخش روشن
-            if (hole != null) Canvas(Modifier.fillMaxSize()) {
-                val below = size.height - bottom >= top
+            Canvas(Modifier.fillMaxSize()) {
                 val half = minOf(BUBBLE_MAX.toPx() / 2, size.width / 2 - D.PagePad.toPx()) - 34.dp.toPx()
-                for (s in listOfNotNull(hole, hole2)) {
+                for (s in spots) {
                     val x = s.center.x.coerceIn(center.x - half, center.x + half)
-                    val gap = (SPOT_PULSE + D.S2).toPx()
-                    val base = if (below) bottom.coerceAtLeast(0f) + gap else top - gap
-                    pointer(Offset(x, base), if (below) -1f else 1f, fresh.value)
+                    val base = if (below) bottom.coerceAtLeast(0f) + BUBBLE_GAP.toPx() else top - BUBBLE_GAP.toPx()
+                    pointer(Offset(x, base), if (below) -1f else 1f, tour.card)
                 }
             }
         }
@@ -203,11 +238,20 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
 
 private val VEIL = Color(0xD9000000)
 
-/** زمان جابه‌جایی نورها بین قدم‌ها */
-private const val SPOT_MS = 380
+/** زمان رفتن از یک قدم به قدم بعدی */
+private const val STEP_MS = 360
+
+/** دو بخش نزدیک‌تر از این کنار هم‌اند و نور بینشان می‌لغزد */
+private val NEAR = 24.dp
 
 /** قاب تپنده تا این فاصله از لبه‌ی بخش روشن بیرون می‌زند */
 private val SPOT_PULSE = 10.dp
+
+/** صفحه‌ی کوتاه‌تر از این: کارت راهنما جمع‌وجورتر است تا متنش بی اسکرول جا شود */
+private val SHORT = 720.dp
+
+/** فاصله‌ی کارت راهنما از بخش روشن: همیشه بیرون موج قاب نور */
+private val BUBBLE_GAP = SPOT_PULSE + D.S3
 
 /** نور کوچک‌تر از این یکی از دکمه‌های گرد سربرگ است، و موجش فقط تا این فاصله می‌رود */
 private val SMALL_SPOT = 60.dp
@@ -237,17 +281,6 @@ private fun DrawScope.pointer(base: Offset, dir: Float, alpha: Float) {
     drawPath(sides, K.Gold.copy(alpha = .8f * alpha), style = Stroke(1.4.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
 }
 
-/** جای یک نور که نرم از قدم قبلی به جای تازه‌اش می‌رود */
-@Composable
-private fun movingSpot(to: Rect): Rect {
-    val spec = tween<Float>(SPOT_MS, easing = FastOutSlowInEasing)
-    val l by animateFloatAsState(to.left, spec, label = "l")
-    val t by animateFloatAsState(to.top, spec, label = "t")
-    val r by animateFloatAsState(to.right, spec, label = "r")
-    val b by animateFloatAsState(to.bottom, spec, label = "b")
-    return Rect(l, t, r, b)
-}
-
 /** هدف گرد (دکمه‌ی اتصال، دکمه‌های بالا): سوراخ گرد؛ بقیه (دو حالت با اسم زیرشان، کارت‌ها) گوشه‌گرد */
 private fun DrawScope.spotCorner(r: Rect): CornerRadius {
     val round = kotlin.math.abs(r.width - r.height) < 24.dp.toPx() && r.minDimension !in 72.dp.toPx()..124.dp.toPx()
@@ -256,26 +289,21 @@ private fun DrawScope.spotCorner(r: Rect): CornerRadius {
 
 /** سؤال اول ربات بعد از ورود: «برنامه رو نشونت بدم؟» */
 @Composable
-private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(VEIL).pointerInput(Unit) { detectTapGestures { } },
-        contentAlignment = Alignment.Center,
-    ) {
-        KCard(Modifier.padding(horizontal = D.PagePad).widthIn(max = 420.dp).fillMaxWidth(), padding = D.S5, border = K.Gold.copy(alpha = .7f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RobotFace(52.dp)
-                Spacer(Modifier.width(D.S3))
-                T("سلام، من کانکی‌ام", size = 20.sp, color = K.Gold, weight = FontWeight.Black, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(D.S3))
-            GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ دکمه‌ی اتصال، حالت‌ها، سرور و تمدید؛ کمتر از یه دقیقه.")
-            Spacer(Modifier.height(D.S5))
-            GoldButton("آره، نشونم بده", Modifier.fillMaxWidth()) { onAnswer(true) }
-            Spacer(Modifier.height(D.S1))
-            T("بعداً", size = 13.sp, color = K.Sub,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(D.RS)).clickable { onAnswer(false) }
-                    .padding(horizontal = D.S4, vertical = D.S3))
+private fun WelcomeAsk(modifier: Modifier, onAnswer: (Boolean) -> Unit) {
+    KCard(modifier.widthIn(max = 420.dp).fillMaxWidth(), padding = D.S5, border = K.Gold.copy(alpha = .7f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RobotFace(52.dp)
+            Spacer(Modifier.width(D.S3))
+            T("سلام، من کانکی‌ام", size = 20.sp, color = K.Gold, weight = FontWeight.Black, modifier = Modifier.weight(1f))
         }
+        Spacer(Modifier.height(D.S3))
+        GuideBody("برنامه رو قدم‌به‌قدم نشونت بدم؟ دکمه‌ی اتصال، حالت‌ها، سرور و تمدید؛ کمتر از یه دقیقه.")
+        Spacer(Modifier.height(D.S5))
+        GoldButton("آره، نشونم بده", Modifier.fillMaxWidth()) { onAnswer(true) }
+        Spacer(Modifier.height(D.S1))
+        T("بعداً", size = 13.sp, color = K.Sub,
+            modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(D.RS)).clickable { onAnswer(false) }
+                .padding(horizontal = D.S4, vertical = D.S3))
     }
 }
 
@@ -285,17 +313,18 @@ private fun WelcomeAsk(onAnswer: (Boolean) -> Unit) {
  */
 @Composable
 private fun GuideBubble(
-    step: GuideStep, idx: Int, last: Boolean, modifier: Modifier,
+    step: GuideStep, idx: Int, last: Boolean, tight: Boolean, modifier: Modifier,
     onNext: () -> Unit, onBack: () -> Unit, onSkip: () -> Unit,
 ) {
     val en = LangState.en
-    KCard(modifier.widthIn(max = BUBBLE_MAX).fillMaxWidth(), padding = D.S5, border = K.Gold.copy(alpha = .7f)) {
+    val gap = if (tight) D.S2 else D.S3
+    KCard(modifier.widthIn(max = BUBBLE_MAX).fillMaxWidth(), padding = if (tight) D.S4 else D.S5, border = K.Gold.copy(alpha = .7f)) {
         Row(Modifier.fillMaxWidth().height(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             guideSteps.indices.forEach { i ->
                 Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (i <= idx) K.Gold else Color.White.copy(alpha = .12f)))
             }
         }
-        Spacer(Modifier.height(D.S3))
+        Spacer(Modifier.height(gap))
         Row(verticalAlignment = Alignment.CenterVertically) {
             RobotFace(36.dp, animate = false)
             Spacer(Modifier.width(D.S2))
@@ -305,17 +334,18 @@ private fun GuideBubble(
             T(guideCounter(idx, guideSteps.size, en), size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1,
                 modifier = Modifier.widthIn(min = 52.dp))
         }
-        Spacer(Modifier.height(D.S3))
-        // متن اگر جا نشد خودش اسکرول می‌خورد؛ دکمه‌ها همیشه کامل دیده می‌شوند
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            GuideBody(if (en) step.textEn else step.text)
+        Spacer(Modifier.height(gap))
+        // متن اگر جا نشد خودش اسکرول می‌خورد (لبه‌اش محو، نه بریده)؛ دکمه‌ها همیشه کامل دیده می‌شوند
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f, fill = false).bottomFade(scroll).verticalScroll(scroll)) {
+            GuideBody(if (en) step.textEn else step.text, tight)
             val points = if (en) step.pointsEn else step.points
             if (points.isNotEmpty()) {
-                Spacer(Modifier.height(D.S3))
+                Spacer(Modifier.height(gap))
                 points.forEach { (name, what) -> GuidePoint(name, what) }
             }
         }
-        Spacer(Modifier.height(D.S4))
+        Spacer(Modifier.height(if (tight) D.S3 else D.S4))
         // «بعدی» در همه‌ی قدم‌ها یک اندازه و یک جا؛ قدم اول «قبلی» ندارد
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(D.S2)) {
             if (!last) T("رد کردن", size = 13.sp, color = K.Sub, modifier = Modifier.clip(RoundedCornerShape(D.RS)).clickable(onClick = onSkip).padding(horizontal = D.S2, vertical = D.S2))
@@ -335,17 +365,17 @@ private fun GuideBtn(text: String, primary: Boolean, onClick: () -> Unit) {
             .then(if (primary) Modifier.goldFill(shape) else Modifier.goldGlass(shape))
             .pressable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { T(text, size = 14.sp, color = if (primary) K.OnFill else K.Text, weight = FontWeight.Black) }
+    ) { T(text, size = 14.sp, color = if (primary) K.OnPrimary else K.Text, weight = FontWeight.Black) }
 }
 
 /** متن بدنه‌ی ربات: فاصله‌ی خط بیشتر برای وزیرمتن، تا جمله‌های بلند فارسی خوانا بمانند */
 @Composable
-private fun GuideBody(text: String) {
+private fun GuideBody(text: String, tight: Boolean = false) {
     val s = latinDigits(tr(text))
     Text(
         s,
         style = TextStyle(
-            fontFamily = Vazir, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 25.sp, color = K.Text,
+            fontFamily = Vazir, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = if (tight) 23.sp else 25.sp, color = K.Text,
             textDirection = if (s.any { it in '؀'..'ۿ' }) TextDirection.Rtl else TextDirection.Content,
         ),
     )
@@ -436,8 +466,7 @@ fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (Str
         RobotFace(D.IconBox)
         Spacer(Modifier.width(D.S2))
         Column(Modifier.weight(1f)) {
-            // جمله‌ی فارسی با اسم لاتین (WireGuard، …): جهت راست‌به‌چپ قفل و هر تکه‌ی لاتین جدا، تا «…» و کلمه‌ها جابه‌جا نشوند
-            T("\u200F" + tr(alert.text).replace(Regex("[A-Za-z0-9][A-Za-z0-9 .:/_-]*[A-Za-z0-9]|[A-Za-z0-9]")) { "\u2066" + it.value + "\u2069" }, size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 3)
+            T(alertWords(alert.text), size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 3)
             alert.detail?.let { d ->
                 T(if (showDetail) "▲ جزئیات" else "▼ جزئیات", size = 11.sp, color = K.Sub, modifier = Modifier.clickable { showDetail = !showDetail }.padding(vertical = 2.dp))
                 if (showDetail) T(d, size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
@@ -453,6 +482,17 @@ fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (Str
             contentAlignment = Alignment.Center,
         ) { T("✕", size = 12.sp, color = K.Sub, font = Poppins, ltr = true) }
     }
+}
+
+private val LATIN_RUN = Regex("[A-Za-z0-9][A-Za-z0-9 .:/_-]*[A-Za-z0-9]|[A-Za-z0-9]")
+
+/**
+ * متن هشدار به زبان برنامه. جمله‌ی فارسی با اسم لاتین (WireGuard، …): جهت راست‌به‌چپ قفل و هر تکه‌ی لاتین جدا، تا «…» و کلمه‌ها جابه‌جا نشوند؛
+ * جمله‌ی انگلیسی دست نخورده، چون همان قفل ترتیب کلمه‌ها و نقطه‌گذاری‌اش را به هم می‌ریخت.
+ */
+internal fun alertWords(text: String): String {
+    val s = tr(text)
+    return if (LangState.en) s else "\u200F" + s.replace(LATIN_RUN) { "\u2066" + it.value + "\u2069" }
 }
 
 /** «5 از 17» (فارسی) یا «5 of 17»؛ قدم بیرون از بازه به نزدیک‌ترین قدم می‌چسبد */

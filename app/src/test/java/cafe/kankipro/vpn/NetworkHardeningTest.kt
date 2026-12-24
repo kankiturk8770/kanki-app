@@ -31,18 +31,14 @@ class NetworkHardeningTest {
     @Test
     fun a_lookup_that_hangs_never_holds_the_caller() {
         val hang = CountDownLatch(1)
-        // deaf to interrupts, as getaddrinfo is
-        val stuck = { _: String ->
-            while (hang.count > 0L) try { hang.await() } catch (e: InterruptedException) { Thread.interrupted() }
-            arrayOf(ip("203.0.113.1"))
-        }
+        val held = AtomicInteger()
         try {
-            val (none, ms) = timed { Lookup.all("stuck.example", 200, stuck) }
+            val (none, ms) = timed { Lookup.all("stuck.example", 200, stuck(hang, held)) }
             assertNull(none)
             assertTrue("$ms ms", ms < 1_500)
             // more of them than there are threads: answered «no» at once, never a pile of threads
-            repeat(Lookup.THREADS + 4) { Lookup.all("stuck.example", 20, stuck) }
-            val (_, full) = timed { Lookup.all("stuck.example", 5_000, stuck) }
+            holdEveryThread(hang, held)
+            val (_, full) = timed { Lookup.all("stuck.example", 5_000, stuck(hang)) }
             assertTrue("$full ms", full < 1_500)
         } finally {
             hang.countDown()
@@ -52,10 +48,18 @@ class NetworkHardeningTest {
         assertEquals("203.0.113.1", Lookup.best(listOf(ip("2001:db8::1"), ip("203.0.113.1"))).hostAddress)
     }
 
-    /** a lookup deaf to interrupts, as getaddrinfo is, until [hang] opens */
-    private fun stuck(hang: CountDownLatch) = { _: String ->
+    /** a lookup deaf to interrupts, as getaddrinfo is, until [hang] opens; [held] counts the threads it really took */
+    private fun stuck(hang: CountDownLatch, held: AtomicInteger = AtomicInteger()) = { _: String ->
+        held.incrementAndGet()
         while (hang.count > 0L) try { hang.await() } catch (e: InterruptedException) { Thread.interrupted() }
         arrayOf(ip("203.0.113.1"))
+    }
+
+    /** a question that ran out of time before its thread began holds nothing: on a busy machine asking [Lookup.THREADS] times is not enough */
+    private fun holdEveryThread(hang: CountDownLatch, held: AtomicInteger = AtomicInteger()) {
+        val end = System.nanoTime() + 10_000_000_000L
+        while (held.get() < Lookup.THREADS && System.nanoTime() < end) Lookup.all("stuck.example", 5, stuck(hang, held))
+        assertEquals(Lookup.THREADS, held.get())
     }
 
     /** four dead servers of an automatic connect leave eight lookups behind them: the fifth, healthy one must still get its answer */
@@ -105,7 +109,8 @@ class NetworkHardeningTest {
             thread(isDaemon = true) {
                 while (!srv.isClosed) {
                     val s = try { srv.accept() } catch (e: java.io.IOException) { break }
-                    s.use { serve(it) }
+                    // an accept() that was already waiting still hands over one connection after close(): a proxy that is gone answers nobody
+                    s.use { if (!srv.isClosed) serve(it) }
                 }
             }
         }
@@ -149,7 +154,7 @@ class NetworkHardeningTest {
         val hang = CountDownLatch(1)
         FakeProxy { true }.use { px ->
             try {
-                repeat(Lookup.THREADS) { Lookup.all("stuck.example", 5, stuck(hang)) }
+                holdEveryThread(hang)
                 assertNull("every lookup thread is busy", Lookup.all("x.example", 1_000) { arrayOf(ip("203.0.113.5")) })
                 through(px.socks) {
                     assertNotNull(RealPing.quick(0))

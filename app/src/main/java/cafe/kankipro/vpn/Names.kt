@@ -213,7 +213,7 @@ private val LOCAL_DIGITS = (('\u06F0'..'\u06F9') + ('\u0660'..'\u0669') + listOf
 
 /** اسم فارسی چند شهر رایج مرکز داده (شهری که پنل یا ipinfo برای IP خروجی برمی‌گرداند) */
 private val cityFa = mapOf(
-    "frankfurt am main" to "فرانکفورت", "frankfurt" to "فرانکفورت", "berlin" to "برلین", "nuremberg" to "نورنبرگ",
+    "frankfurt" to "فرانکفورت", "frankfurt am main" to "فرانکفورت", "berlin" to "برلین", "nuremberg" to "نورنبرگ",
     "falkenstein" to "فالکن‌اشتاین", "munich" to "مونیخ", "dusseldorf" to "دوسلدورف", "hamburg" to "هامبورگ",
     "istanbul" to "استانبول", "ankara" to "آنکارا", "izmir" to "ازمیر", "bursa" to "بورسا", "antalya" to "آنتالیا",
     "amsterdam" to "آمستردام", "rotterdam" to "روتردام", "helsinki" to "هلسینکی", "paris" to "پاریس",

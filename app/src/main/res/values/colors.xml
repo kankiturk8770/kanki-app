@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window, the system launch screen and the first frame of SplashScreen (IntroUi.kt) -->
+    <color name="window_bg">#FF070808</color>
+</resources>

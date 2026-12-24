@@ -32,7 +32,7 @@ class LocaleThemeTest {
         // these files carry their own English next to the Persian (guide steps, country and city names)
         val own = setOf("I18n.kt", "Guide.kt", "Names.kt")
         // the language's own name, two halves of the home card's line ([SubUi.quotaLine]) and marks read from the panel
-        val data = setOf("فارسی", " گیگ مانده", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
+        val data = setOf("فارسی", " گیگ", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
         val token = Regex("\"\"\"[\\s\\S]*?\"\"\"+|\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\"|//[^\\n]*|/\\*[\\s\\S]*?\\*/|'(?:\\\\.[^']*|[^'\\\\])'")
         val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") && f.name !in own }!!
         assertTrue("the sources are found", files.size > 40)
@@ -69,13 +69,25 @@ class LocaleThemeTest {
         s.account = SubscriptionApi.parse(javaClass.classLoader!!.getResource("sub-panel-3.32.html")!!.readText(), "https://panel.example.com")
         s.nodeIso["de"] = "DE"
         s.nodeCity["de"] = "Frankfurt am Main"
-        assertEquals("آلمان · فرانکفورت", s.placeName("de"))
+        fun shown() = s.placeName("de") to s.placeCity("de")
+        assertEquals("آلمان" to "فرانکفورت", shown())
         s.setLang("en")
-        assertTrue(s.placeName("de"), s.placeName("de").startsWith("Germany · Frankfurt"))
+        assertEquals("Germany" to "Frankfurt am Main", shown())
         s.nodeCity["de"] = "فرانکفورت"
-        assertTrue(s.placeName("de"), s.placeName("de").startsWith("Germany · Frankfurt"))
+        assertEquals("Germany" to "Frankfurt", shown())
         s.setLang("fa")
-        assertEquals("آلمان · فرانکفورت", s.placeName("de"))
+        assertEquals("آلمان" to "فرانکفورت", shown())
+    }
+
+    /** an alert keeps the Persian order only in Persian: the same marks on an English sentence turned its words and full stops around */
+    @Test
+    fun an_english_alert_is_plain_left_to_right_text() {
+        val said = robotAlertFor(null, 0, CONNECT_FAILED, null)?.text.orEmpty()
+        LangState.lang = "en"
+        assertEquals(tr(said), alertWords(said))
+        assertTrue(alertWords(said), alertWords(said).none { it in "\u200F\u2066\u2069" || it in '\u0600'..'\u06FF' })
+        LangState.lang = "fa"
+        assertEquals("\u200Fپروتکل \u2066WireGuard\u2069 بسته است", alertWords("پروتکل WireGuard بسته است"))
     }
 
     @Test

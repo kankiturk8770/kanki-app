@@ -1,9 +1,6 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import android.app.Activity
 import android.net.VpnService
 import android.os.Bundle
@@ -19,12 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,7 +44,7 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides if (en) LayoutDirection.Ltr else LayoutDirection.Rtl,
                 LocalTextStyle provides TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, color = K.Text),
             ) {
-                MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, background = K.Ink, surface = K.Ink)) {
+                MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, onPrimary = K.OnPrimary, background = K.Ink, surface = K.Ink)) {
                     App()
                 }
             }
@@ -184,23 +183,26 @@ fun App() {
         }
     }
 
-    // گذر نرم بین اسپلش، صفحه‌ی ورود کد، باز شدن قفل و صفحه‌ی اصلی: فقط محو متقاطع روی یک پس‌زمینه‌ی ثابت تم (۱.۴۱: بی تار شدن، که پرش دیده می‌شد)
-    val screen = when { splash -> 0; state.unlocking -> 1; else -> 2 }
-    Box(Modifier.fillMaxSize().background(K.Ink)) {
-    androidx.compose.animation.Crossfade(targetState = screen, animationSpec = tween(700, easing = FastOutSlowInEasing), label = "screen") { sc ->
-        Box(Modifier.fillMaxSize()) {
-            when (sc) {
-                0 -> SplashScreen { splash = false }
-                1 -> UnlockScreen { state.unlocking = false }
-                else -> KankiBackground(accent = if (state.vstate == VState.ON) modeColor(state.mode) else K.Gold, calm = !state.loggedIn) {
-                    Box(Modifier.systemBarsPadding()) {
-                        androidx.compose.animation.Crossfade(targetState = state.loggedIn, animationSpec = tween(600, easing = FastOutSlowInEasing), label = "login") { inside ->
-                            if (!inside) LoginScreen(state) else MainScreen(state) { toggle() }
-                        }
-                    }
-                }
+    // یک صفحه در هر لحظه، روی یک زمینه‌ی مات ثابت: قبلی کامل محو می‌شود، بعد تازه می‌آید ([StageFade])
+    val stage = when {
+        splash -> Stage.SPLASH
+        state.unlocking -> Stage.UNLOCK
+        state.leaving -> Stage.LEAVING
+        state.loggedIn -> Stage.HOME
+        else -> Stage.LOGIN
+    }
+    KankiBackground(calm = stage != Stage.HOME) {
+        StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
+            when (s) {
+                Stage.SPLASH -> SplashScreen { splash = false }
+                Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
+                Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                Stage.HOME -> Box(Modifier.systemBarsPadding()) { MainScreen(state) { toggle() } }
+                Stage.LOGIN -> Box(Modifier.systemBarsPadding()) { LoginScreen(state) }
             }
         }
     }
-    }
 }
+
+/** صفحه‌های اصلی برنامه. [LEAVING]: خروج از حساب تا بسته شدن کامل تونل؛ اگر وصل نباشد آن‌قدر کوتاه است که دیده نمی‌شود */
+private enum class Stage { SPLASH, LOGIN, UNLOCK, HOME, LEAVING }

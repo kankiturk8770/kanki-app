@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -197,7 +198,7 @@ fun Segmented(items: List<SegItem>, selected: String, modifier: Modifier = Modif
             val sel = item.key == selected
             val on = enabled && item.enabled
             val tc = when {
-                sel -> K.OnFill
+                sel -> K.OnPrimary
                 on -> K.Text
                 else -> K.Sub.copy(alpha = .45f)
             }
@@ -237,6 +238,18 @@ fun Chevron(color: Color = K.Sub, size: Dp = 14.dp) {
         val x1 = if (rtl) w * .32f else w * .68f
         drawLine(color, Offset(x0, w * .2f), Offset(x1, w * .5f), sw, StrokeCap.Round)
         drawLine(color, Offset(x1, w * .5f), Offset(x0, w * .8f), sw, StrokeCap.Round)
+    }
+}
+
+/** فلش بازشو با همان خط [Chevron]: بسته رو به پایین؛ با باز شدن نرم برمی‌گردد رو به بالا */
+@Composable
+fun ChevronDown(open: Boolean, color: Color = K.Sub, size: Dp = 14.dp) {
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(220), label = "chevronDown")
+    Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }) {
+        val w = this.size.width
+        val sw = w * .14f
+        drawLine(color, Offset(w * .2f, w * .35f), Offset(w * .5f, w * .65f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * .5f, w * .65f), Offset(w * .8f, w * .35f), sw, StrokeCap.Round)
     }
 }
 
@@ -317,7 +330,7 @@ fun SmallGold(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) 
         modifier.height(D.BtnS).goldFill(shape)
             .pressable(onClick = onClick).padding(horizontal = D.S4),
         contentAlignment = Alignment.Center,
-    ) { T(text, size = 13.sp, color = K.OnFill, weight = FontWeight.Black) }
+    ) { T(text, size = 13.sp, color = K.OnPrimary, weight = FontWeight.Black) }
 }
 
 /** دکمه‌ی کوچک شیشه‌ای (۱.۳۲) با نوشته‌ی رنگی */
@@ -334,31 +347,44 @@ fun SmallLine(text: String, modifier: Modifier = Modifier, color: Color = K.Gold
 @Composable
 fun Heading(title: String) = T(title, size = D.TxtPage, color = K.Text, weight = FontWeight.Black)
 
+/** پیام کوتاه تا این مدت می‌ماند */
+private const val TOAST_MS = 2_200L
+
 /**
- * پیام کوتاه شیشه‌ای شناور (۱.۴۱): پایین صفحه بالای نوار تب‌ها، روی هیچ چیز قفل نمی‌شود و بعد از ۳ ثانیه خودش محو می‌شود.
- * پیام تازه زمان را از اول می‌گیرد.
+ * پیام کوتاه شیشه‌ای شناور. در خانه ([top]) زیر سربرگ و چیپ‌ها و روی نقشه، در جای هشدار ربات که تا رفتن پیام کنار می‌رود؛ در تب‌های دیگر پایین، درست بالای نوار تب‌ها. هیچ‌وقت روی دکمه‌ی
+ * اتصال، ردیف پینگ و سرعت یا نوار تب‌ها نمی‌آید. لمس را نمی‌گیرد و بعد از [TOAST_MS] خودش محو می‌شود؛ پیام تازه زمان را از اول می‌گیرد. تا
+ * پایان محو شدن متن و جایش همان می‌ماند، حتی اگر تب عوض شده باشد.
  */
 @Composable
-fun GlassToast(text: String?, onGone: () -> Unit) {
-    var shown by remember { mutableStateOf<String?>(null) }
-    if (text != null) shown = text
-    LaunchedEffect(text) {
-        if (text != null) { kotlinx.coroutines.delay(3000); onGone() }
+fun GlassToast(text: String?, top: Boolean, onGone: () -> Unit) {
+    var said by remember { mutableStateOf<String?>(null) }
+    var shown by remember { mutableStateOf("" to top) }
+    if (text != said) {
+        said = text
+        if (text != null) shown = text to top
     }
-    Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 104.dp), contentAlignment = Alignment.BottomCenter) {
+    LaunchedEffect(text) {
+        if (text != null) { kotlinx.coroutines.delay(TOAST_MS); onGone() }
+    }
+    val (words, above) = shown
+    val from = if (above) -1 else 1
+    Box(
+        Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = HEADER_H + CHIP_H + D.S3, bottom = NAV_ROOM + D.S2),
+        contentAlignment = if (above) Alignment.TopCenter else Alignment.BottomCenter,
+    ) {
         androidx.compose.animation.AnimatedVisibility(
             visible = text != null,
-            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 2 },
-            exit = androidx.compose.animation.fadeOut(tween(300)),
+            enter = androidx.compose.animation.fadeIn(tween(200, 100)) + androidx.compose.animation.slideInVertically(tween(260, 60, LinearOutSlowInEasing)) { it / 2 * from },
+            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it / 2 * from },
         ) {
             val shape = RoundedCornerShape(50)
             Row(
                 Modifier.goldGlass(shape, tint = K.Gold).padding(horizontal = D.S4, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Dot(K.Warn, 7.dp)
+                Dot(K.Gold, 7.dp)
                 Spacer(Modifier.width(D.S2))
-                T(shown ?: "", size = 13.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2)
+                T(words, size = 13.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2)
             }
         }
     }

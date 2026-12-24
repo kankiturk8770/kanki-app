@@ -71,9 +71,8 @@ class HomeLookTest {
     }
 
     private fun home(state: VState, mode: KMode, pins: List<MapPin> = emptyList(), countries: List<Country>? = null) = HomeUi(
-        vstate = state, hasAccount = true, loading = false, mode = mode, livePing = 74, pingHist = emptyList(), rx = 0, tx = 0, elapsedSec = 40_088,
+        vstate = state, hasAccount = true, loading = false, mode = mode, live = LiveUi(ping = { 74 }, elapsedSec = { 40_088 }),
         sub = SubUi("1959.2", "648", "Active", .02f), alert = null, countries = countries, pins = pins, userGeo = null, userIso = null, locationIso = "IR", sheetOpen = false,
-        accent = K.Gold,
     )
 
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -147,7 +146,7 @@ class HomeLookTest {
         show { Box(Modifier.size(400.dp, 260.dp).background(Color.Black)) { WorldMap(land, pins, null, null, route, Modifier.fillMaxSize()) } }
         settle()
         val near = pixels()
-        change(360) { route = RouteMode.NONE }
+        change(420) { route = RouteMode.NONE }
         val far = pixels()
         settle(2_000)
         assertFalse("it moved", near.contentEquals(far))
@@ -171,14 +170,30 @@ class HomeLookTest {
         }
     }
 
-    /** one tab at a time: the old one is gone before the new one shows, and both ends are whole */
+    /** two tabs are never seen together, not even when a third is tapped halfway; both ends are whole, and nothing jumps on the way */
     @Test
-    fun two_tabs_are_never_seen_through_each_other() {
-        for (i in 0..100) {
-            val t = i / 100f
-            assertEquals("$t", 0f, minOf(tabAlpha(1f - t, coming = false), tabAlpha(t, coming = true)), 0f)
+    fun two_tabs_are_never_on_the_screen_together() {
+        assertEquals(listOf(1f, 0f), listOf(tabAlpha(1f), tabAlpha(0f)))
+        var tab by mutableStateOf(KTab.SETTINGS)
+        val inks = mapOf(KTab.SETTINGS to Color.Red, KTab.HOME to Color.Green, KTab.SUB to Color.Blue)
+        show { Box(Modifier.background(Color.Black)) { MainFrame(tab, {}, {}) { Box(Modifier.fillMaxSize().background(inks.getValue(it))) } } }
+        fun seen(): List<Int> {
+            val p = pixels()[wide * 300 + wide / 2]
+            return listOf(p shr 16 and 255, p shr 8 and 255, p and 255).filter { it > 0 }
         }
-        assertEquals(listOf(1f, 0f, 0f, 1f), listOf(tabAlpha(1f, false), tabAlpha(0f, false), tabAlpha(0f, true), tabAlpha(1f, true)))
+        assertEquals(listOf(255), seen())
+        val ways = ArrayList<Int>()
+        for ((next, frames) in listOf(KTab.HOME to 20, KTab.SUB to 7, KTab.SETTINGS to 20)) {
+            tab = next
+            repeat(frames) {
+                rule.mainClock.advanceTimeByFrame()
+                val s = seen()
+                assertTrue("$next: $s", s.size <= 1)
+                ways += s.firstOrNull() ?: 0
+            }
+        }
+        assertEquals("whole at the end", listOf(255), seen())
+        assertTrue("faded, not cut: $ways", ways.count { it in 1..254 } > 10)
     }
 
     /** the guide's light on the robot: centred on it, whole on the screen, and its wave ends before the shop's button */

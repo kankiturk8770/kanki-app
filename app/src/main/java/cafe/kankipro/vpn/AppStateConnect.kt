@@ -136,6 +136,7 @@ fun AppState.launchConnect(reconnect: Boolean = false, block: suspend () -> Unit
             error = null; errorDetail = null
             // از همان لحظه‌ی لمس «در حال اتصال» دیده شود: ضد فیلتر و گیمینگ اول چند ثانیه پینگ می‌گیرند و
             // قبلاً دکمه در این مدت هیچ تغییری نمی‌کرد (کاربر فکر می‌کرد کار نکرد و دوباره می‌زد، که تلاش را از نو شروع می‌کرد)
+            choosing = true
             vstate = VState.CONNECTING
             try { block() } finally {
                 // لغو وسط کار (لمس دوباره یا قطع): هر چیزی که نیمه بالا آمده همین‌جا و بی‌لغو آزاد می‌شود
@@ -347,6 +348,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     // an ungated protocol never runs in gaming (every app would have internet there), nor a gaming-only one in anti-filter
     if (link.protocol !in (if (modeNow == KMode.GAME) GAME_GATED else FILTER_PROTOS)) { error = CONNECT_FAILED; errorDetail = MODE_MISMATCH; return }
 
+    choosing = false
     vstate = VState.CONNECTING
     activeKey = link.node + "|" + link.protocol
     // UI state is read here, on Main; the IO block only sees these copies
@@ -356,8 +358,8 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     val dnsNow = dns
     val mtuNow = mtuFor(proto)
     try {
-        val finalCfg = withContext(Dispatchers.IO) {
-            var cfg = applyMtu(DnsOptions.apply(fetchConfig(link), dnsNow), mtuNow)
+        val keep = withContext(Dispatchers.IO) {
+            var cfg = applyMtu(fetchConfig(link), mtuNow)
             cfg = applyKeepalive(cfg, 25)
             if (HyEngine.isWg(cfg)) cfg = stripIpv6(cfg)
             cfg = applyExcluded(cfg, excludedNow)
@@ -368,7 +370,7 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
                 cfg = applyGameOnly(cfg, games)
             }
             if (!wantTry) throw IllegalStateException("cancelled")
-            VpnEngine.up(ctx, cfg)
+            VpnEngine.up(ctx, DnsOptions.apply(cfg, dnsNow))
             // کاربر وسط بالا آمدن «قطع» زد: همین‌جا پایین بیاید، نه اینکه بعداً «متصل» دیده شود
             if (!wantTry) { VpnEngine.down(ctx); throw IllegalStateException("cancelled") }
             cfg
@@ -382,7 +384,8 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         if (mode != modeNow || !tunnelFits()) throw IllegalStateException(MODE_MISMATCH)
         vstate = VState.ON
         wantOn = true
-        LastConfig.save(ctx, finalCfg, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${placeName(link.node)} · ${protoTitle(link.protocol)}", modeNow)
+        // با DNS خود سرور ذخیره می‌شود؛ انتخاب کاربر هر بار هنگام وصل شدن رویش می‌آید ([connectLast])
+        LastConfig.save(ctx, keep, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${configName(link.node, link.protocol)} · ${protoTitle(link.protocol)}", modeNow)
         startNotif()
         // در کار جدا، تا قطع و وصل دوباره منتظر این درخواست‌ها نماند
         side("exit location") { measurePing(); locateExit() }
@@ -469,8 +472,8 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
 }
 
 /**
- * the last connected config as it was saved (Always-On, the tile without an account, or the account could not be read). Like
- * [connect], on means an answer came through the tunnel.
+ * the last connected config as it was saved (Always-On, the tile without an account, or the account could not be read), with the DNS
+ * chosen in the settings now. Like [connect], on means an answer came through the tunnel.
  */
 private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = false) {
     error = null; errorDetail = null
@@ -478,9 +481,11 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
     activeKey = null
     // the saved config brings its own mode back: the screen never says one mode over the other's tunnel
     changeMode(LastConfig.mode(ctx))
+    choosing = false
     vstate = VState.CONNECTING
     try {
-        withContext(Dispatchers.IO) { VpnEngine.up(ctx, cfg) }
+        val dnsNow = dns
+        withContext(Dispatchers.IO) { VpnEngine.up(ctx, DnsOptions.apply(cfg, dnsNow)) }
         if (stale(my)) throw kotlinx.coroutines.CancellationException("a newer attempt")
         if (!awaitHandshake(HANDSHAKE_MS)) throw IllegalStateException(HyEngine.service?.certFault() ?: NO_ANSWER)
         if (stale(my) || !wantTry) throw kotlinx.coroutines.CancellationException("cancelled")

@@ -82,9 +82,19 @@ class AppState private constructor(context: Context) {
         get() = vstateNow
         set(v) {
             if (vstateNow == v) return
+            // «وصل» که روی صفحه آمد زمان از صفر شروع می‌شود (نه از ثانیه‌هایی که سنجش اتصال طول کشید)؛ تونلی که از بیرون برنامه (کاشی) بالا
+            // آمده بود همان سن واقعی خودش را دارد
+            if (v == VState.ON) onSince = android.os.SystemClock.elapsedRealtime() - if (vstateNow == VState.CONNECTING) 0L else engineAge()
             vstateNow = v
             if (v == VState.ON || v == VState.OFF) KankiTileService.requestRefresh(ctx)
         }
+
+    private fun engineAge(): Long = (VpnEngine.elapsedSec() ?: 0L) * 1000
+    private var onSince = android.os.SystemClock.elapsedRealtime() - engineAge()
+
+    /** زمان اتصالی که صفحه نشان می‌دهد (ثانیه)؛ null وقتی وصل نیست */
+    fun shownSec(): Long? = if (vstate == VState.ON) (android.os.SystemClock.elapsedRealtime() - onSince) / 1000 else null
+
     var proto by mutableStateOf(retiredProto(prefs.getString("proto", "amneziawg")))
     var node by mutableStateOf(prefs.getString("node", null))
     var dns by mutableStateOf(DnsOptions.saved(prefs.getString("dns", "") ?: ""))
@@ -106,7 +116,7 @@ class AppState private constructor(context: Context) {
     var gameSheet by mutableStateOf(false)
     /** پنل ضد فیلتر (لمس دوباره‌ی دکمه‌اش یا نگه‌داشتنش): سرورهای Xray، Amnezia و Hysteria2 */
     var filterSheet by mutableStateOf(false)
-    /** پیام کوتاه شناور پایین صفحه (۱.۴۱): بعد از ۳ ثانیه خودش محو می‌شود و نقشه را نمی‌پوشاند */
+    /** پیام کوتاه شناور ([GlassToast]) */
     var toast by mutableStateOf<String?>(null)
     /*
      * گیمینگ (۱.۴۰): با هر پروتکلی (AmneziaWG، WireGuard) فقط بازی‌های یک فهرست («بازی‌ها»)، سرویس‌های
@@ -230,6 +240,9 @@ class AppState private constructor(context: Context) {
      * نمی‌دهد (فقط پایان کل کار، یا لغو کاربر)
      */
     @Volatile internal var holdConnecting = false
+
+    /** دکمه‌ی اتصال زده شده ولی هنوز هیچ کانفیگی برای امتحان انتخاب نشده (سنجش اول حالت خودکار)؛ فقط برای نمایش ([shownPick]) */
+    internal var choosing by mutableStateOf(false)
 
     /** پیام فنی آخرین اتصال ناموفق (حتی وقتی به کاربر نشان داده نشد) */
     internal var lastWhy: String? = null
@@ -356,6 +369,8 @@ class AppState private constructor(context: Context) {
 
     /** انیمیشن باز شدن قفل بعد از ورود */
     var unlocking by mutableStateOf(false)
+    /** خروج از حساب در جریان است ([logout]): صفحه‌ی اصلی همان اول کنار رفته و خالی شدن حساب را نشان نمی‌دهد */
+    var leaving by mutableStateOf(false)
     /** درخواست مجوز VPN (توسط MainActivity تنظیم می‌شود) */
     var requestVpn: ((() -> Unit) -> Unit)? = null
 

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon, back layer: the dark slate of the logo's own tile, full bleed (no drawn frame: the launcher cuts the shape) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="27" android:startY="8" android:endX="81" android:endY="100"
+                android:startColor="#FF39434E" android:centerColor="#FF222933" android:endColor="#FF10131A" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="50"
+                android:startColor="#3322E584" android:endColor="#0022E584" />
+        </aapt:attr>
+    </path>
+</vector>

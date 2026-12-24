@@ -132,14 +132,15 @@ class RenewFlowTest {
         s.buyInBot()
         assertEquals("https://t.me/kankivpn_bot?start=buy", opened())
         assertNull(s.toast)
-        openSupport(app)
+        s.openSupport()
         assertEquals("https://t.me/KANKI_VPN_ADMIN", opened())
+        assertNull(s.toast)
     }
 
     @Test
     fun without_telegram_every_button_says_so() {
         val s = state()
-        for (tap in listOf(s::trialInBot, s::buyInBot, s::renewInBot)) {
+        for (tap in listOf(s::trialInBot, s::buyInBot, s::renewInBot, s::openSupport)) {
             s.toast = null
             tap()
             assertNull(opened())

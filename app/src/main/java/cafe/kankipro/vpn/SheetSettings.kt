@@ -75,7 +75,7 @@ private fun TickRow(title: String, sub: String, on: Boolean, enabled: Boolean, o
 /** یک ردیف تنظیمات با آیکون و فلش (مثل «انتخاب بازی‌ها») */
 @Composable
 private fun SettingLink(title: String, sub: String, onClick: () -> Unit) {
-    val c = modeColor(KMode.GAME)
+    val c = K.Gold
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).softGlass(RoundedCornerShape(D.RM)).pressable(onClick = onClick).padding(horizontal = D.S3, vertical = D.S2),
         verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +156,7 @@ private fun MtuFields(families: List<GameFamilyUi>, store: MtuStore) {
     Spacer(Modifier.height(6.dp))
     val (note, c) = when {
         error != null -> error to K.Red
-        done -> tr("ذخیره شد؛ از اتصال بعدی اعمال می‌شود.") to K.Good
+        done -> tr("ذخیره شد؛ از اتصال بعدی اعمال می‌شود.") to K.Gold
         else -> tr("تغییرات از اتصال بعدی اعمال می‌شود") to K.Sub
     }
     T(note, size = D.TxtSub, color = c, weight = FontWeight.Medium)

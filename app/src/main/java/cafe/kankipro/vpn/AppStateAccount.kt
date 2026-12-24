@@ -234,6 +234,7 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
             Triple(h, c, loadAccount(h, c))
         }
         val aug = augment(a)
+        tab = KTab.HOME
         unlocking = true
         base = h; code = c
         prefs.edit().putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()).apply()
@@ -354,6 +355,9 @@ fun AppState.buyInBot() { openBotLink(BOT_BUY_URL) }
 
 private fun AppState.openBotLink(url: String): Boolean = openTelegram(ctx, url).also { if (!it) toast = tr(NO_TELEGRAM) }
 
+/** پشتیبانی در تلگرام */
+fun AppState.openSupport() { openBotLink(SUPPORT_URL) }
+
 /**
  * «تمدید اشتراک»: ربات باز می‌شود و گفته می‌شود «تمدید اشتراک» را بزنید؛ درخواستی به پنل نمی‌رود. پیش از رفتن، عکس اشتراک
  * ذخیره می‌شود تا برگشتن به برنامه تمدید نشسته را ببیند. بی حساب = خرید.
@@ -436,6 +440,12 @@ private fun AppState.showDone(c: PurchaseChange) {
 
 /** خروج کامل: اشتراک و همه‌ی چیزهایی که از آن ذخیره شده (کانفیگ‌ها و کلیدها) از گوشی پاک می‌شود */
 suspend fun AppState.logout() {
+    leaving = true
+    try { forgetAccount() } finally { leaving = false }
+}
+
+/** [logout]: همه‌ی پاک کردن‌ها یک‌جا و بی مکث، پس هیچ صفحه‌ای حساب نیمه‌پاک را نمی‌بیند */
+private suspend fun AppState.forgetAccount() {
     // any attempt in flight (and the auto-reconnect) ends first, the same way as the user's own Disconnect
     userDisconnect().join()
     // ۱.۵۳: تمدید در انتظار مال همین حساب بود
@@ -458,6 +468,6 @@ suspend fun AppState.logout() {
     resetPicks()
     nodeGeo.clear(); nodeIso.clear(); nodeCity.clear(); userGeo = null; userIso = null
     dropLive()
-    gameSheet = false; filterSheet = false; gameAppsOpen = false; pickerOpen = false; sheetSettings = false; tab = KTab.HOME
+    gameSheet = false; filterSheet = false; gameAppsOpen = false; pickerOpen = false; sheetSettings = false
     error = null; errorDetail = null
 }

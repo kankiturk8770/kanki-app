@@ -296,14 +296,23 @@ class KankiHyService : VpnService() {
         AppGate(this, fd, AppGate.uidsOf(this, GameApps.gatePackages(apps)) + android.os.Process.myUid(), tunDns)
 
     /** کارت VPN، مشترک همه‌ی پروتکل‌ها: مسیرها (بی آی‌پی سرور) و DNS، فقط IPv4 (کارت آدرس IPv6 ندارد و چنین DNSی هیچ جوابی نمی‌گیرد) */
-    private fun card(session: String, mtu: Int, ip: InetAddress, dns: List<String>): Builder {
+    internal fun card(session: String, mtu: Int, ip: InetAddress, dns: List<String>): Builder {
         val b = Builder().setSession(session).setMtu(mtu)
         serverRoutes(b, ip)
-        tunDns = dns.filter { ':' !in it }.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
-        tunDns.forEach { d -> runCatching { b.addDnsServer(d) }.onFailure { android.util.Log.w("KankiVPN", "dns: ${it.javaClass.simpleName}") } }
+        // کارت هیچ‌وقت بی DNS نمی‌ماند: وگرنه اندروید نام‌ها را بیرون از تونل می‌پرسید
+        tunDns = dns.filter { ':' !in it && taken(b, it) }.ifEmpty { DnsOptions.FALLBACK.onEach { b.addDnsServer(it) } }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
         lastNet?.let { b.setUnderlyingNetworks(arrayOf(it)) }
         return b
+    }
+
+    /** اندروید این سرور DNS را پذیرفت (نشانی خود گوشی و 0.0.0.0 را نمی‌پذیرد) */
+    private fun taken(b: Builder, dns: String): Boolean = try {
+        b.addDnsServer(dns)
+        true
+    } catch (e: IllegalArgumentException) {
+        android.util.Log.w("KankiVPN", "a dns server of the config was refused: ${e.javaClass.simpleName}")
+        false
     }
 
     /**
@@ -420,7 +429,7 @@ class KankiHyService : VpnService() {
     /** Hysteria2 و Xray: هر دو با هسته‌ی Xray (libxray.so)، یک پراکسی SOCKS محلی و tun2socks */
     private fun startProxy(link: String, lines: List<String>, my: Int) {
         fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
-        val dns = (v("DNS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val dns = DnsOptions.of(lines)
         val mtu = v("MTU")?.toIntOrNull()?.coerceIn(1280, 9000) ?: TUN_MTU
         if (!TProxyService.loaded) error("xray: tun2socks library is missing in this build")
         val bin = File(applicationInfo.nativeLibraryDir, "libxray.so")

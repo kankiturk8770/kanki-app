@@ -87,6 +87,34 @@ class PickFlowTest {
         assertNull(xrayKindOf("آلمان"))
     }
 
+    /** the names of panel 4.5 («Germany · 2 (🇮🇷 Tunnel)») say no protocol: each config has its own number in the app, one name everywhere, and its kind comes from the link itself */
+    @Test
+    fun configs_are_numbered_by_country_in_every_list() {
+        fun of(name: String, host: String, via: String, cc: String) = link(name, host, via, host).replace("}", ",\"exit_cc\":\"$cc\"}")
+        val a = account(
+            of("🇩🇪 Germany · 5 (🇮🇷 Tunnel)", "ir.example.com", "tunnel", "DE"),
+            of("🇩🇪 Germany · 1", "de1.example.com", "direct", "DE"),
+            of("🇩🇪 Germany · 4 (CDN)", "cdn.example.com", "cdn", "DE"),
+            of("🇩🇪 Germany · 2", "de2.example.com", "direct", "DE"),
+            of("🇹🇷 Turkey · 1", "tr.example.com", "direct", "TR"),
+            link("HEL9 · 7 (🇮🇷 Tunnel)", "new.example.com", "tunnel", "n"),
+        )
+        s.account = a
+        s.locateNodes()
+        fun name(host: String) = s.configName(id(a, host), "xray")
+        fun kind(host: String) = s.xrayKind(id(a, host), "xray")
+        assertEquals(listOf("آلمان 1", "آلمان 2", "آلمان 3", "آلمان 4", "ترکیه 1"), listOf("de1", "de2", "cdn", "ir", "tr").map { name("$it.example.com") })
+        assertEquals("a server whose country is not known yet: its own name, one number", "HEL9 1", name("new.example.com"))
+        assertEquals(listOf("VLESS", "VLESS · CDN", "VLESS"), listOf("de1", "cdn", "ir").map { kind("$it.example.com") })
+        assertNull(s.xrayKind("de", "amneziawg"))
+        LangState.lang = "en"
+        assertEquals("Germany 4", name("ir.example.com"))
+        LangState.lang = "fa"
+        // a tunnel that is gone takes no straight one's number
+        s.account = a.copy(configs = a.configs.filter { it.node != id(a, "ir.example.com") })
+        assertEquals("آلمان 2", name("de2.example.com"))
+    }
+
     @Test
     fun a_manual_pick_follows_the_inbound_the_admin_changed() {
         val old = account(

@@ -3,13 +3,14 @@ package cafe.kankipro.vpn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -140,7 +142,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 MiniCard(
                     { devicesGlyph(it) }, "دستگاه‌های متصل",
                     value = when { dev == null -> "—"; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
-                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("دستگاه متصل"),
+                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
                 )
             }
             Column(Modifier.padding(top = D.S1)) {
@@ -154,7 +156,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 Spacer(Modifier.height(gap + D.S2))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                     ActionTile("کپی کد اشتراک", act.copyCode) { copyGlyph(it) }
-                    ActionTile("بروزرسانی اطلاعات", act.refresh, busy = refreshing) { refreshGlyph(it) }
+                    ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { refreshGlyph(it) }
                     ActionTile("پشتیبانی", act.support) { supportGlyph(it) }
                 }
             }
@@ -234,7 +236,7 @@ private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, va
 
 @Composable
 private fun StatusPill(on: Boolean, text: String) {
-    val c = if (on) K.Good else K.Red
+    val c = if (on) K.Gold else K.Red
     val shape = RoundedCornerShape(50)
     Row(
         Modifier.clip(shape).background(c.copy(alpha = .10f)).border(1.dp, c.copy(alpha = .40f), shape)
@@ -267,18 +269,24 @@ private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolea
 /** ۱.۵۳: تمدید یا خرید در ربات روی همین حساب نشست: چه شد و حجم و انقضای تازه (همان عددهای تب «اشتراک من») */
 data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val expiry: String?)
 
-/** کارت شیشه‌ای وسط صفحه: تیک سبز، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
+/** لمس بیرون کارت (برگشت گوشی هم همین کار را می‌کند). clickable نیست: آن همه‌ی دکمه‌های کارت را برای صفحه‌خوان یک تکه می‌کرد */
+@Composable
+private fun Modifier.tapOutside(onTap: () -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    return pointerInput(Unit) { detectTapGestures { tap() } }
+}
+
+/** کارت شیشه‌ای وسط صفحه: تیک به رنگ تم، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
 @Composable
 fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClose),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).tapOutside(onClose),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
             Modifier.padding(D.PagePad).fillMaxWidth()
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
+                .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
             padding = D.S5, radius = D.RX, border = K.Gold.copy(alpha = .45f),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -317,13 +325,12 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
 fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).tapOutside(onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
             Modifier.padding(D.PagePad).widthIn(max = 420.dp).fillMaxWidth()
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { },
+                .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
             padding = D.S5, radius = D.RX, border = K.Red.copy(alpha = .45f),
         ) {
             T("از حساب خارج می‌شوید؟", size = 17.sp, color = K.Text, weight = FontWeight.Black)
