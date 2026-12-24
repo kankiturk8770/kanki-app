@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ launch screen: the unlit metal logo at the exact size and place where SplashScreen (Intro.kt) lights it up -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/logo_metal" android:inset="25%" />

@@ -120,7 +120,7 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
 fun GlassSheet(
     shown: MutableTransitionState<Boolean>, accent: Color, title: String, want: Dp, onClose: () -> Unit,
     icon: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -196,6 +196,8 @@ fun GlassSheet(
                             T(title, size = 16.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 actions()
+                                // «بستن» کمی جدا، پشت یک خط مویی: موقع زدن پینگ یا تنظیمات پنل ناخواسته بسته نمی‌شود
+                                Box(Modifier.padding(horizontal = D.S1).size(1.dp, 18.dp).background(K.Rim.copy(alpha = .16f)))
                                 RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
                             }
                         }

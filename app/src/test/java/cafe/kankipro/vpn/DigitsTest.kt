@@ -75,7 +75,7 @@ class DigitsTest {
             when (page) {
                 0 -> HomeContent(
                     HomeUi(
-                        VState.ON, true, false, KMode.GAME, 74, listOf(74, 75), 1_350_000, 124_000, 754, subUi(a, now), null, null, listOf(MapPin(Geo(50.1, 8.7), "DE", true)), null, null,
+                        VState.ON, true, false, KMode.GAME, LiveUi({ 74 }, { listOf(74, 75) }, { 1_350_000 }, { 124_000 }, { 754 }), subUi(a, now), null, null, listOf(MapPin(Geo(50.1, 8.7), "DE", true)), null, null,
                         "DE", true, false, server = ServerChipUi("🇩🇪", "آلمان ۲", "فرانکفورت", "wireguard", false),
                     ), HomeActions(),
                 )

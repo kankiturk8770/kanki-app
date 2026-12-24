@@ -71,9 +71,8 @@ class HomeLookTest {
     }
 
     private fun home(state: VState, mode: KMode, pins: List<MapPin> = emptyList(), countries: List<Country>? = null) = HomeUi(
-        vstate = state, hasAccount = true, loading = false, mode = mode, livePing = 74, pingHist = emptyList(), rx = 0, tx = 0, elapsedSec = 40_088,
+        vstate = state, hasAccount = true, loading = false, mode = mode, live = LiveUi(ping = { 74 }, elapsedSec = { 40_088 }),
         sub = SubUi("1959.2", "648", "Active", .02f), alert = null, countries = countries, pins = pins, userGeo = null, userIso = null, locationIso = "IR", sheetOpen = false,
-        accent = K.Gold,
     )
 
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -171,12 +170,13 @@ class HomeLookTest {
         }
     }
 
-    /** one tab at a time: the old one is gone before the new one shows, and both ends are whole */
+    /** the two tabs change places together: at no moment is the page mostly empty (the dark dip), and both ends are whole */
     @Test
-    fun two_tabs_are_never_seen_through_each_other() {
+    fun the_page_never_goes_dark_between_two_tabs() {
         for (i in 0..100) {
             val t = i / 100f
-            assertEquals("$t", 0f, minOf(tabAlpha(1f - t, coming = false), tabAlpha(t, coming = true)), 0f)
+            val seen = 1f - (1f - tabAlpha(1f - t, coming = false)) * (1f - tabAlpha(t, coming = true))
+            assertTrue("$t: $seen", seen > .55f)
         }
         assertEquals(listOf(1f, 0f, 0f, 1f), listOf(tabAlpha(1f, false), tabAlpha(0f, false), tabAlpha(0f, true), tabAlpha(1f, true)))
     }

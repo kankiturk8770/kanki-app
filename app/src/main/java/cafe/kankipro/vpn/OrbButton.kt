@@ -3,6 +3,7 @@ package cafe.kankipro.vpn
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
@@ -45,13 +46,12 @@ private const val SHAKE = 2f
  * دنباله) و هاله‌ی باریکی که نرم نفس می‌کشد، و وسطش زمان اتصال و «لمس برای قطع»؛ در حال قطع: همه خاموش می‌شوند. خود گنبد هیچ‌وقت رنگی و پر نمی‌شود.
  */
 @Composable
-fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase, onClick: () -> Unit) {
-    val on = ui.vstate == VState.ON
-    val connecting = ui.vstate == VState.CONNECTING
+fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () -> Unit) {
     val clock = motionTime()
-    val onA by animateFloatAsState(if (on) 1f else 0f, tween(600), label = "on")
-    val conA by animateFloatAsState(if (connecting) 1f else 0f, tween(300), label = "con")
-    val ac = color
+    // هر عوض شدن وضعیت یک گذار نرم است: حلقه‌ها، هاله، نشان و نوشته‌ها همه در [STATE_MS] با هم می‌رسند
+    val onA by animateFloatAsState(if (ui.vstate == VState.ON) 1f else 0f, stateTween(), label = "on")
+    val conA by animateFloatAsState(if (ui.vstate == VState.CONNECTING) 1f else 0f, stateTween(), label = "con")
+    val ac = K.Gold
     val s = diameter / OrbBase
     val haptic = LocalHapticFeedback.current
     val shake = remember { Animatable(0f) }
@@ -59,9 +59,9 @@ fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase
     val gameA by animateFloatAsState(if (ui.mode == KMode.GAME) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "gameMorph")
     val ripple = remember { Animatable(1f) }
     val shakeScope = rememberCoroutineScope()
+    val awake by animateFloatAsState(if (enabled) 1f else .55f, stateTween(), label = "awake")
     Box(
-        Modifier.size(diameter).alpha(if (enabled) 1f else .55f)
-            .graphicsLayer { translationX = shake.value * density }
+        Modifier.size(diameter).graphicsLayer { alpha = awake; translationX = shake.value * density }
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
@@ -82,7 +82,8 @@ fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val t = clock.value
+            // خاموش هیچ‌چیز نمی‌چرخد، پس ساعت هم خوانده نمی‌شود و دکمه دوباره کشیده نمی‌شود
+            val t = if (onA > 0f || conA > 0f) clock.value else 0f
             val r = size.minDimension / 2
             val c = center
             val u = 1.dp.toPx()
@@ -172,22 +173,40 @@ fun OrbButton(ui: HomeUi, color: Color, enabled: Boolean, diameter: Dp = OrbBase
         // ---- وسط گنبد: نشان پاور و اسم حالت؛ وصل: زمان اتصال و «لمس برای قطع». همه داخل گنبد، دور از لبه‌ی نورانی‌اش
         val k = s.coerceAtMost(1.1f)
         Column(Modifier.width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
-            PowerEmblem(ui.vstate, ac, 32.dp * s, gameA)
+            PowerEmblem(ac, 32.dp * s, { onA }, { conA }, { gameA })
             Spacer(Modifier.height(4.dp * s))
-            if (on) {
-                ClockT(ui.elapsedSec ?: 0L, (19f * k).coerceAtLeast(13f).sp, K.Text)
-                OrbHint("لمس برای قطع", k)
-            } else {
-                val (title, sub) = when (ui.vstate) {
-                    VState.CONNECTING -> ui.link.pill to "لمس برای لغو"
-                    VState.DISCONNECTING -> ui.link.pill to "لحظه‌ای صبر کنید"
-                    else -> (if (LangState.en) "Connect" else "اتصال") to ui.mode.title
+            AnimatedContent(OrbWords.of(ui), transitionSpec = { stateSwap() }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (w.title == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
+                    else T(
+                        w.title, size = ((if (w.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (w.lit) ac else K.Text, weight = FontWeight.Black,
+                        shadow = if (w.lit) glow(ac, 10f) else null, maxLines = 1, fit = true,
+                    )
+                    OrbHint(w.hint, k)
                 }
-                T(title, size = ((if (ui.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (connecting) ac else K.Text, weight = FontWeight.Black, shadow = if (connecting) glow(ac, 10f) else null, maxLines = 1, fit = true)
-                OrbHint(sub, k)
             }
         }
     }
+}
+
+/** نوشته‌های وسط دکمه: اسم وضعیت (null: وصل است و زمان اتصال جایش می‌آید) و خط کوچک زیرش */
+private data class OrbWords(val title: String?, val hint: String, val busy: Boolean, val lit: Boolean) {
+    companion object {
+        fun of(ui: HomeUi) = when (ui.vstate) {
+            VState.ON -> OrbWords(null, "لمس برای قطع", busy = false, lit = false)
+            VState.CONNECTING -> OrbWords(ui.link.pill, "لمس برای لغو", busy = true, lit = true)
+            VState.DISCONNECTING -> OrbWords(ui.link.pill, "لحظه‌ای صبر کنید", busy = true, lit = false)
+            VState.OFF -> OrbWords(if (LangState.en) "Connect" else "اتصال", ui.mode.title, busy = false, lit = false)
+        }
+    }
+}
+
+/** زمان اتصال؛ فقط همین خانه هر ثانیه دوباره چیده می‌شود. با قطع شدن، تا محو شود همان عدد آخر می‌ماند */
+@Composable
+private fun OrbClock(live: LiveUi, size: TextUnit) {
+    val last = remember { longArrayOf(0L) }
+    live.elapsedSec()?.let { last[0] = it }
+    ClockT(last[0], size, K.Text)
 }
 
 /** خط کوچک زیر اسم حالت یا زمان: نقره‌ای خوانا روی گنبد تیره، روی گوشی کوچک هم ریز نمی‌شود؛ اگر جا نشد کمی کوچک می‌شود، بیرون نمی‌زند */
@@ -204,10 +223,10 @@ private const val TEXT_W = .50f
  * آیکون به رنگ اتصال در می‌آید.
  */
 @Composable
-private fun PowerEmblem(state: VState, ac: Color, d: Dp, gameA: Float = 0f) {
-    val onA by animateFloatAsState(if (state == VState.ON) 1f else 0f, tween(450), label = "pwOn")
-    val conA by animateFloatAsState(if (state == VState.CONNECTING) 1f else 0f, tween(250), label = "pwCon")
+private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Float, game: () -> Float) {
     Canvas(Modifier.size(d)) {
+        val onA = on()
+        val conA = connecting()
         val r = size.minDimension / 2
         val c = center
         val u = 1.dp.toPx()
@@ -220,7 +239,7 @@ private fun PowerEmblem(state: VState, ac: Color, d: Dp, gameA: Float = 0f) {
         val ic = lerp(lerp(K.Sub, ac, conA), lerp(ac, Color.White, .18f), onA)
         val glowC = ac.copy(alpha = .20f * onA)
         // پاور و دسته‌ی بازی با گذار نرم (گیمینگ: دسته‌ی بازی؛ بقیه: پاور)؛ وصل: نشان نئونی روشن با هاله‌ی نرم
-        val pad = if (state == VState.ON) gameA else 0f
+        val pad = onA * game()
         if (pad < .99f) inset(size.width * .19f) {
             if (onA > .01f) iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", glowC.copy(alpha = glowC.alpha * (1f - pad)), 4.4f)
             iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", ic.copy(alpha = ic.alpha * (1f - pad)), 2.2f)

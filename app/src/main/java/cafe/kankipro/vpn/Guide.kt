@@ -335,7 +335,7 @@ private fun GuideBtn(text: String, primary: Boolean, onClick: () -> Unit) {
             .then(if (primary) Modifier.goldFill(shape) else Modifier.goldGlass(shape))
             .pressable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { T(text, size = 14.sp, color = if (primary) K.OnFill else K.Text, weight = FontWeight.Black) }
+    ) { T(text, size = 14.sp, color = if (primary) K.OnPrimary else K.Text, weight = FontWeight.Black) }
 }
 
 /** متن بدنه‌ی ربات: فاصله‌ی خط بیشتر برای وزیرمتن، تا جمله‌های بلند فارسی خوانا بمانند */

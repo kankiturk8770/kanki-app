@@ -299,6 +299,22 @@ class PolishTest {
             assertTrue("$state", count(word) >= 1)
             for (other in words - word) assertEquals("$state never shows «$other»", 0, count(other))
         }
+        // «selected; tap the middle button» goes with the tap itself, and with any sheet that opens
+        change(100) { s.toast = "hint" }
+        rule.onNodeWithText("اتصال").performClick()
+        assertEquals(null, s.toast)
+        change(100) { s.toast = "hint"; s.pickerOpen = true }
+        assertEquals(null, s.toast)
+        change { s.pickerOpen = false }
+        // the time starts at zero as the screen says «connected», though the engine was up 3 s earlier for its checks; a tunnel the tile started keeps its age
+        val since = VpnEngine::class.java.getDeclaredField("connectedAt").apply { isAccessible = true }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        since.setLong(VpnEngine, android.os.SystemClock.elapsedRealtime() - 3_000)
+        val seen = mutableListOf<Long?>()
+        // in one go: the watch over the engine would see that none really runs here
+        rule.runOnUiThread { for (v in listOf(VState.CONNECTING, VState.ON, VState.OFF, VState.ON, VState.OFF)) { s.vstate = v; seen.add(s.shownSec()) } }
+        assertEquals(listOf(null, 0L, null, 3L, null), seen)
+        since.setLong(VpnEngine, 0L)
         // the card's own sheet: the same shell as the mode's, and its gear opens the mode's settings
         change(800) { s.pickerProto = "xray"; s.pickerOpen = true }
         assertEquals(1, count("سرورهای Xray"))

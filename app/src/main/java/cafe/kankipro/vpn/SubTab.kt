@@ -140,7 +140,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 MiniCard(
                     { devicesGlyph(it) }, "دستگاه‌های متصل",
                     value = when { dev == null -> "—"; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
-                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("دستگاه متصل"),
+                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
                 )
             }
             Column(Modifier.padding(top = D.S1)) {
@@ -154,7 +154,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 Spacer(Modifier.height(gap + D.S2))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                     ActionTile("کپی کد اشتراک", act.copyCode) { copyGlyph(it) }
-                    ActionTile("بروزرسانی اطلاعات", act.refresh, busy = refreshing) { refreshGlyph(it) }
+                    ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { refreshGlyph(it) }
                     ActionTile("پشتیبانی", act.support) { supportGlyph(it) }
                 }
             }
@@ -234,7 +234,7 @@ private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, va
 
 @Composable
 private fun StatusPill(on: Boolean, text: String) {
-    val c = if (on) K.Good else K.Red
+    val c = if (on) K.Gold else K.Red
     val shape = RoundedCornerShape(50)
     Row(
         Modifier.clip(shape).background(c.copy(alpha = .10f)).border(1.dp, c.copy(alpha = .40f), shape)
@@ -267,7 +267,7 @@ private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolea
 /** ۱.۵۳: تمدید یا خرید در ربات روی همین حساب نشست: چه شد و حجم و انقضای تازه (همان عددهای تب «اشتراک من») */
 data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val expiry: String?)
 
-/** کارت شیشه‌ای وسط صفحه: تیک سبز، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
+/** کارت شیشه‌ای وسط صفحه: تیک به رنگ تم، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
 @Composable
 fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)

@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides if (en) LayoutDirection.Ltr else LayoutDirection.Rtl,
                 LocalTextStyle provides TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, color = K.Text),
             ) {
-                MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, background = K.Ink, surface = K.Ink)) {
+                MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, onPrimary = K.OnPrimary, background = K.Ink, surface = K.Ink)) {
                     App()
                 }
             }
@@ -184,23 +185,27 @@ fun App() {
         }
     }
 
-    // گذر نرم بین اسپلش، صفحه‌ی ورود کد، باز شدن قفل و صفحه‌ی اصلی: فقط محو متقاطع روی یک پس‌زمینه‌ی ثابت تم (۱.۴۱: بی تار شدن، که پرش دیده می‌شد)
+    // گذر نرم بین صفحه‌ی شروع، ورود کد، باز شدن قفل و صفحه‌ی اصلی: فقط محو متقاطع روی یک پس‌زمینه‌ی ثابت (۱.۴۱: بی تار شدن، که پرش دیده
+    // می‌شد). صفحه‌ی اصلی تا پایان «باز شدن قفل» ساخته نمی‌شود، پس از پشت آن یا از پشت صفحه‌ی ورود دیده نمی‌شود
     val screen = when { splash -> 0; state.unlocking -> 1; else -> 2 }
+    val inside = state.loggedIn && !state.unlocking
+    val fade = tween<Float>(SCREEN_FADE_MS, easing = FastOutSlowInEasing)
     Box(Modifier.fillMaxSize().background(K.Ink)) {
-    androidx.compose.animation.Crossfade(targetState = screen, animationSpec = tween(700, easing = FastOutSlowInEasing), label = "screen") { sc ->
-        Box(Modifier.fillMaxSize()) {
+        Crossfade(targetState = screen, animationSpec = fade, label = "screen") { sc ->
             when (sc) {
                 0 -> SplashScreen { splash = false }
                 1 -> UnlockScreen { state.unlocking = false }
-                else -> KankiBackground(accent = if (state.vstate == VState.ON) modeColor(state.mode) else K.Gold, calm = !state.loggedIn) {
+                else -> KankiBackground(calm = !inside) {
                     Box(Modifier.systemBarsPadding()) {
-                        androidx.compose.animation.Crossfade(targetState = state.loggedIn, animationSpec = tween(600, easing = FastOutSlowInEasing), label = "login") { inside ->
-                            if (!inside) LoginScreen(state) else MainScreen(state) { toggle() }
+                        Crossfade(targetState = inside, animationSpec = fade, label = "login") { home ->
+                            if (!home) LoginScreen(state) else MainScreen(state) { toggle() }
                         }
                     }
                 }
             }
         }
     }
-    }
 }
+
+/** محو متقاطع بین صفحه‌های اصلی برنامه */
+const val SCREEN_FADE_MS = 350

@@ -1,5 +1,7 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Brush
@@ -14,23 +16,15 @@ import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -115,96 +109,34 @@ fun copyCode(ctx: Context, code: String?) {
 
 // ================================================================== ورود
 
+/** صفحه‌ی ورود: کد یا لینک اشتراک ([PanelLink]) به وضعیت برنامه؛ ظاهرش [LoginContent] */
 @Composable
 fun LoginScreen(state: AppState) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    val code = rememberTextFieldState()
     // اگر لینک کامل جای‌گذاری شود، در کادر فقط کد دیده می‌شود و آدرس پنل همین‌جا نگه داشته می‌شود
     var baseHint by remember { mutableStateOf<String?>(null) }
-    fun accept(raw: String) {
+    fun read(raw: String): String {
         val n = PanelLink.parse(raw) as? PanelLink.Input.Code
-        // a code typed or pasted without its panel's address never keeps the address of an earlier pasted link
-        if (n?.origin != null) { text = n.code; baseHint = n.origin } else { text = raw; baseHint = null }
         state.error = null
+        // a code typed or pasted without its panel's address never keeps the address of an earlier pasted link
+        baseHint = n?.origin
+        return if (n?.origin != null) n.code else raw
     }
     LaunchedEffect(Unit) { Sfx.preload(ctx, R.raw.kanki_switch) }
-
-    // صفحه‌ی ورود (۱.۳۲.۶): ظاهر شیشه‌ای ۱.۳۲ با همان متن‌ها و دکمه‌های ۱.۳۱. متن‌هایی مثل «کد را از ربات تلگرام بگیر و این‌جا بگذار»
-    // و آیکون کلید احتمالاً Play Protect را به یاد صفحه‌های دزدیدن کد تلگرام می‌انداخت (۱.۳۲.۰ تا ۱.۳۲.۵ «مضر»)؛ برنگردند.
-    // ۱.۴۱: همه‌چیز وسط صفحه (قبلاً خیلی بالا بود)؛ صفحه‌ی کوتاه یا کیبورد باز: اسکرول
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 20.dp), // بالا: هاله‌ی لوگو کامل جا شود
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Logo3D(96.dp, animate = true, glow = 1f)
-        Spacer(Modifier.height(14.dp))
-        BrandTitle(22.sp)
-        Spacer(Modifier.height(20.dp))
-
-        KCard(Modifier.fillMaxWidth(), padding = 18.dp, radius = D.RX) {
-            T("ورود به حساب", size = 21.sp, weight = FontWeight.Black, modifier = Modifier.align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(6.dp))
-            T("لذت اینترنتی ایمن، سریع و آزاد", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(16.dp))
-
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { accept(it) },
-                    modifier = Modifier.fillMaxWidth().goldGlass(RoundedCornerShape(16.dp)),
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = K.Text),
-                    // خط‌چین کل عرض کادر (نه چند خط تیره‌ی کوتاه وسط)
-                    placeholder = {
-                        Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-                            val y = size.height / 2
-                            drawLine(
-                                color = K.Sub.copy(alpha = .45f),
-                                start = Offset(0f, y), end = Offset(size.width, y),
-                                strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 6.dp.toPx())),
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = K.Gold.copy(alpha = .8f), unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = Color(0x33000000), unfocusedContainerColor = Color(0x33000000),
-                        cursorColor = K.Gold,
-                    ),
-                )
-            }
-
-            state.error?.let {
-                Spacer(Modifier.height(10.dp))
-                T(it, size = 13.sp, color = K.Red)
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GoldButton("ورود", Modifier.weight(1f), loading = state.loading) {
-                    scope.launch { state.login(text, baseHint) }
-                }
-                LineButton("جای‌گذاری", Modifier.weight(1f)) {
-                    clip.getText()?.text?.let { accept(it) }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        // تست رایگان و خرید فقط در ربات تلگرام؛ متن زیر دکمه عمداً فقط «کد فعال‌سازی» است (یادداشت Play Protect بالا)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LineButton("دریافت تست رایگان در ربات", Modifier.fillMaxWidth()) { state.trialInBot() }
-            T("کد فعال‌سازی را از ربات بگیرید و در کادر بالا وارد کنید.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
-            LineButton("خرید اشتراک", Modifier.fillMaxWidth()) { state.buyInBot() }
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-    }
+    LoginContent(
+        code, state.error, state.loading,
+        LoginActions(
+            read = ::read,
+            login = { scope.launch { state.login(code.text.toString(), baseHint) } },
+            paste = { clip.getText()?.text?.let { code.setTextAndPlaceCursorAtEnd(read(it)) } },
+            trial = { state.trialInBot() },
+            buy = { state.buyInBot() },
+            setLang = { state.setLang(it) },
+        ),
+    )
 }
 
 // ================================================================== قاب اصلی
@@ -303,7 +235,9 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     if (showSplit) SplitTunnelPanel(state) { showSplit = false }
     if (state.gameAppsOpen) GameAppsPanel(state) { state.gameAppsOpen = false }
-    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»): بالای نوار پایین، ۳ ثانیه بعد خودش محو می‌شود
+    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»)؛ با باز شدن هر پنلی همان لحظه برداشته می‌شود
+    val anySheet = state.gameSheet || state.filterSheet || state.pickerOpen || state.gameAppsOpen || showSplit
+    LaunchedEffect(anySheet) { if (anySheet) state.toast = null }
     GlassToast(state.toast) { state.toast = null }
     if (askLogout) LogoutDialog(onConfirm = { askLogout = false; scope.launch { state.logout() } }, onDismiss = { askLogout = false })
     // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
@@ -327,31 +261,30 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
 // ================================================================== تب خانه
 
+/**
+ * سرعت لحظه‌ای، زمان اتصال و پینگ زنده؛ فقط وقتی صفحه جلوی چشم است (در پس‌زمینه باتری و حجم مصرف نمی‌شود). هر عدد را فقط خانه‌ای می‌خواند که
+ * نشانش می‌دهد ([LiveUi])، پس شمارنده‌ی هر ثانیه کل صفحه را دوباره نمی‌چیند.
+ */
 @Composable
-private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val a = state.account
-
-    // سرعت لحظه‌ای، زمان اتصال و پینگ زنده؛ فقط وقتی صفحه جلوی چشم است (در پس‌زمینه باتری و حجم مصرف نمی‌شود)
-    var rx by remember { mutableLongStateOf(0L) }
-    var tx by remember { mutableLongStateOf(0L) }
-    var elapsed by remember { mutableStateOf<Long?>(null) }
+private fun rememberLive(state: AppState): LiveUi {
+    val rx = remember { mutableLongStateOf(0L) }
+    val tx = remember { mutableLongStateOf(0L) }
+    val elapsed = remember { mutableStateOf<Long?>(null) }
     val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val shown = LocalShown.current
     LaunchedEffect(state.vstate, life, shown) {
         // عددها فقط با تمام شدن خود اتصال صفر می‌شوند، نه با رفتن به تب دیگر
-        if (state.vstate != VState.ON) { rx = 0; tx = 0; elapsed = null; return@LaunchedEffect }
+        if (state.vstate != VState.ON) { rx.longValue = 0; tx.longValue = 0; elapsed.value = null; return@LaunchedEffect }
         if (!shown) return@LaunchedEffect
         life.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var last: Pair<Long, Long>? = null
             var tick = 0
             var sample: kotlinx.coroutines.Job? = null
             while (state.vstate == VState.ON) {
-                elapsed = VpnEngine.elapsedSec()
+                elapsed.value = state.shownSec()
                 val s = VpnEngine.stats()
                 if (s != null) {
-                    last?.let { p -> rx = (s.first - p.first).coerceAtLeast(0); tx = (s.second - p.second).coerceAtLeast(0) }
+                    last?.let { p -> rx.longValue = (s.first - p.first).coerceAtLeast(0); tx.longValue = (s.second - p.second).coerceAtLeast(0) }
                     last = s
                 }
                 // نمودار زنده‌ی پینگ (هر ۳ ثانیه یک نمونه‌ی سبک؛ تا قبلی تمام نشده، بعدی نه)
@@ -361,6 +294,17 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             }
         }
     }
+    return remember(state) { LiveUi({ state.ping }, { state.pingHist.toList() }, { rx.longValue }, { tx.longValue }, { elapsed.value }) }
+}
+
+@Composable
+private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val a = state.account
+
+    val live = rememberLive(state)
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     // هشدارهای زمانی (مثل روزهای باقی‌مانده) هر دقیقه دوباره بررسی شوند
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(60_000) } } }
@@ -379,10 +323,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         loading = state.loading,
         mode = state.mode,
         modesOff = KMode.entries.filterNot { state.modeAvailable(it) }.toSet(),
-        livePing = state.ping,
-        pingHist = state.pingHist.toList(),
-        rx = rx, tx = tx,
-        elapsedSec = elapsed,
+        live = live,
         sub = a?.let { subUi(it, now) },
         alert = alert,
         countries = countries,
@@ -397,8 +338,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         locationIso = locIso,
         locationIsExit = viaExit,
         sheetOpen = state.gameSheet || state.filterSheet || state.pickerOpen,
-        // رنگ اتصال: رنگ پروتکل وصل‌شده؛ قطع: رنگ حالت انتخاب‌شده
-        accent = if (state.vstate != VState.OFF) protoColor(state.proto) else modeColor(state.mode),
         // تا تونل کامل بسته نشده، کارت همان سرور را با «در حال قطع» نشان می‌دهد
         server = if (state.vstate == VState.ON || state.vstate == VState.DISCONNECTING) state.node?.let { n ->
             val iso = state.isoOfNode(n)
@@ -415,7 +354,8 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
     HomeContent(
         ui,
         HomeActions(
-            toggle = onToggle,
+            // پیام «انتخاب شد؛ …» با خود لمس دکمه می‌رود، نه وسط وصل شدن
+            toggle = { state.toast = null; onToggle() },
             tapMode = { m -> state.tapMode(m) },
             longMode = { m -> state.holdMode(m) },
             openSub = { state.tab = KTab.SUB },

@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -43,13 +44,12 @@ internal fun StatsCard(ui: HomeUi) {
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
     val txHist = remember { mutableStateListOf<Long>() }
-    val rxNow by rememberUpdatedState(ui.rx)
-    val txNow by rememberUpdatedState(ui.tx)
+    val live by rememberUpdatedState(ui.live)
     val shown = LocalShown.current
     LaunchedEffect(on, shown) {
         if (!on) { rxHist.clear(); txHist.clear() }
         while (on && shown) {
-            rxHist.add(rxNow.coerceAtLeast(0)); txHist.add(txNow.coerceAtLeast(0))
+            rxHist.add(live.rx().coerceAtLeast(0)); txHist.add(live.tx().coerceAtLeast(0))
             if (rxHist.size > 24) rxHist.removeAt(0)
             if (txHist.size > 24) txHist.removeAt(0)
             kotlinx.coroutines.delay(1000)
@@ -60,27 +60,35 @@ internal fun StatsCard(ui: HomeUi) {
             .guideTarget("stats").padding(horizontal = D.S1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1.25f).graphicsLayer { alpha = lit }, horizontalAlignment = Alignment.CenterHorizontally) {
+        val cell = Modifier.weight(1f).graphicsLayer { alpha = lit }
+        PingCell(ui.live, on, cell)
+        StatDivider()
+        SpeedCell("down", "دانلود", { if (on) ui.live.rx() else null }, rxHist, cell)
+        StatDivider()
+        SpeedCell("up", "آپلود", { if (on) ui.live.tx() else null }, txHist, cell)
+    }
+}
+
+/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد خاکستری است */
+@Composable
+private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
+    val p = if (on) live.ping() else null
+    val tint by animateColorAsState(if (p != null) pingColor(p) else K.Sub, stateTween(), label = "ping")
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MiniIcon("gauge", tint, 13.dp)
+            Spacer(Modifier.width(D.S1))
+            T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MiniIcon("gauge", K.Gold, 13.dp)
-                Spacer(Modifier.width(D.S1))
-                T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
-            }
-            val p = if (on) ui.livePing else null
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PingPulse(if (on) ui.pingHist else emptyList(), p, Modifier.width(44.dp).height(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    NumT(p?.toString() ?: "--", 14.sp, if (p != null) pingColor(p) else K.Sub)
-                    Spacer(Modifier.width(3.dp))
-                    T("ms", size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
-                }
+                PingPulse(if (on) live.pingHist() else emptyList(), p, Modifier.width(30.dp).height(16.dp))
+                Spacer(Modifier.width(8.dp))
+                NumT(p?.toString() ?: "--", 14.sp, tint)
+                Spacer(Modifier.width(3.dp))
+                T("ms", size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
             }
         }
-        StatDivider()
-        SpeedCell("down", "دانلود", K.Gold, if (on) ui.rx else null, Modifier.weight(1f).graphicsLayer { alpha = lit }, rxHist)
-        StatDivider()
-        SpeedCell("up", "آپلود", K.Gold, if (on) ui.tx else null, Modifier.weight(1f).graphicsLayer { alpha = lit }, txHist)
     }
 }
 
@@ -115,7 +123,7 @@ fun NeonBar(fraction: Float, modifier: Modifier = Modifier, warn: Boolean = fals
 
 /** خط مویی خنثی بین سه خانه */
 @Composable
-private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = .06f)))
+private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = .08f)))
 
 /**
  * سرعت لحظه‌ای با واحد مناسب، مثل شمارنده‌ی سرعت گوشی: زیر ۱ مگابایت بر ثانیه به کیلوبایت (۸۵۰ KB/s)، بالاتر به
@@ -155,7 +163,9 @@ private fun Sparkline(values: List<Long>, modifier: Modifier) {
 }
 
 @Composable
-private fun SpeedCell(icon: String, label: String, tint: Color, bytesPerSec: Long?, modifier: Modifier, hist: List<Long> = emptyList()) {
+private fun SpeedCell(icon: String, label: String, rate: () -> Long?, hist: List<Long>, modifier: Modifier) {
+    val tint = K.Gold
+    val bytesPerSec = rate()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -195,7 +205,7 @@ private val ecgBeat: List<Pair<Float, Float>> = buildList {
 @Composable
 private fun PingPulse(values: List<Long>, ping: Long?, modifier: Modifier) {
     val live = values.size >= 2
-    // خود ضربان به رنگ تم؛ فقط عدد پینگ کنارش سبز/زرد/قرمز است
+    // خود ضربان به رنگ تم؛ فقط عدد و نشان پینگ رنگ کیفیت می‌گیرند
     val col = K.Gold
     val period by rememberUpdatedState(beatPeriod(ping))
     var beat by remember { mutableFloatStateOf(0f) }

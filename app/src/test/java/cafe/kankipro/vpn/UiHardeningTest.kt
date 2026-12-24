@@ -2,9 +2,11 @@ package cafe.kankipro.vpn
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -131,8 +133,8 @@ class UiHardeningTest {
         assertEquals(listOf("1959.2", "1960", "0.8"), listOf(tab.gbLeft, tab.gbLimit, tab.gbUsed))
         val home = subUi(a, 1_900_000_000_000L)
         assertEquals("1959.2", home.gbLeft)
-        assertEquals("1959.2 گیگ مانده · 648 روز", home.quotaLine(en = false))
-        assertEquals("1959.2 GB left · 648 days", home.quotaLine(en = true))
+        assertEquals("1959.2 گیگ · 648 روز", home.quotaLine(en = false))
+        assertEquals("1959.2 GB · 648 days", home.quotaLine(en = true))
         assertEquals("نامحدود", subUi(a.copy(limitGb = 0.0, expiresAt = null), 0L).quotaLine(en = false))
         assertEquals("نامحدود · 648 روز", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = false))
         assertEquals("Unlimited · 648 days", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = true))
@@ -146,14 +148,70 @@ class UiHardeningTest {
         return (hi + .05f) / (lo + .05f)
     }
 
-    /** every filled button of every theme is readable at both ends of its gradient (WCAG 4.5); the two light themes carry dark text */
+    /** every filled button of every theme is readable at both ends of its gradient (WCAG 4.5), with the ink of that theme */
     @Test
     fun filled_buttons_are_readable_in_every_theme() {
-        for (p in Themes) for (face in listOf(p.fill, p.fillEnd, lerp(p.fill, p.fillEnd, .5f)))
-            assertTrue("${p.id}: ${contrast(face, p.onFill)}", contrast(face, p.onFill) >= 4.5f)
-        val dark = Color(0xFF0B0B0C)
-        assertEquals(setOf("malt", "tiffany"), Themes.filter { it.onFill == dark }.map { it.id }.toSet())
-        assertEquals(setOf("kanki", "vulcan"), Themes.filter { it.onFill == Color.White }.map { it.id }.toSet())
+        for (p in Themes) for (face in listOf(p.gold, p.fill, p.fillEnd, lerp(p.fill, p.fillEnd, .5f))) {
+            // vulcan's white is on the darker fill; on the bright red itself only icons and bold marks sit (WCAG 3)
+            val least = if (p.id == "vulcan" && face == p.gold) 3f else 4.5f
+            assertTrue("${p.id}: ${contrast(face, p.onPrimary)}", contrast(face, p.onPrimary) >= least)
+        }
+        val ink = Themes.associate { it.id to (it.gold to it.onPrimary) }
+        assertEquals(Color(0xFF22E584) to Color(0xFF06140D), ink["kanki"])
+        assertEquals(Color(0xFFF03E47) to Color(0xFFFFFFFF), ink["vulcan"])
+        assertEquals(Color(0xFFD8B25C) to Color(0xFF0B0D10), ink["malt"])
+        assertEquals(Color(0xFF2ED3C6) to Color(0xFF071314), ink["tiffany"])
+    }
+
+    /** «direct» and «tunnel» are two different hues in every theme, both readable on its glass */
+    @Test
+    fun the_two_routes_look_different_in_every_theme() {
+        fun hue(c: Color): Float = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }[0]
+        for (p in Themes) {
+            val d = kotlin.math.abs(hue(p.routeDirect) - hue(p.routeTunnel)).let { minOf(it, 360f - it) }
+            assertTrue("${p.id}: $d degrees apart", d >= 25f)
+            for (c in listOf(p.routeDirect, p.routeTunnel)) assertTrue("${p.id}: $c", contrast(c, p.bgMid) >= 4.5f)
+        }
+    }
+
+    /** the lights of a live route: none before its turn, each from the user's own end, unseen at both ends, 0.6 s apart; the pin's wave comes with the first arrival */
+    @Test
+    fun every_light_starts_at_the_user_and_fades_at_both_ends() {
+        for (k in 0 until PACKETS) {
+            val start = k * PACKET_GAP
+            assertEquals("light $k waits its turn", null, packetAt(k, start - .01f))
+            assertEquals("light $k starts at the user", 0f, packetAt(k, start)!!, .001f)
+            assertEquals(.5f, packetAt(k, start + PACKET_TRIP / 2)!!, .001f)
+        }
+        assertEquals(listOf(0f, 1f, 1f, 1f, 0f), listOf(0f, .1f, .5f, .9f, 1f).map { packetAlpha(it) })
+        assertTrue(packetAlpha(.05f) in .4f..(.6f))
+        assertEquals(null, arrivalWave(PACKET_TRIP - .01f))
+        assertEquals(0f, arrivalWave(PACKET_TRIP)!!, .001f)
+    }
+
+    /** a near server (Turkey from Iran) still has a curve that rises, whichever side it is on; a far one keeps its own; none leaves the map */
+    @Test
+    fun a_short_route_is_still_a_curve() {
+        val you = Offset(200f, 150f)
+        fun rise(b: Offset, c: Offset): Float { val d = b - you; return kotlin.math.abs((c - you).x * d.y - (c - you).y * d.x) / d.getDistance() }
+        for (b in listOf(Offset(150f, 140f), Offset(250f, 160f), Offset(170f, 170f), Offset(200f, 120f), Offset(188f, 150f))) {
+            val c = arcControl(you, b, 40f, 0f)
+            assertTrue("$b: ${rise(b, c)}", rise(b, c) >= 39.9f)
+            if (b.x != you.x) assertTrue("$b: up", c.y < (you.y + b.y) / 2)
+        }
+        val far = Offset(20f, 60f)
+        assertEquals((far - you).getDistance() * .32f, rise(far, arcControl(you, far, 40f, 0f)), .1f)
+        assertEquals("inside the map", 12f, arcControl(Offset(0f, 20f), Offset(300f, 20f), 40f, 12f).y, 0f)
+    }
+
+    /** two servers of one city with the same words on their cards get a number that stays theirs; a direct one and its tunnel share it */
+    @Test
+    fun servers_that_look_the_same_are_numbered() {
+        fun sv(node: String, name: String, side: String = "direct", proto: String = "wireguard", ping: Long? = null) = SheetServer(node, proto, "", name, "WireGuard", ping, side)
+        val list = listOf(sv("se-10", "سوئد · استکهلم", ping = 40), sv("se-2", "سوئد · استکهلم", ping = 90), sv("de", "آلمان · فرانکفورت"), sv("de-tun", "آلمان · فرانکفورت", "tunnel"))
+        val names = numberedNames(list)
+        assertEquals(mapOf("se-2|wireguard" to "سوئد · استکهلم 1", "se-10|wireguard" to "سوئد · استکهلم 2"), names)
+        assertEquals("the order of the pings changes nothing", names, numberedNames(list.reversed()))
     }
 
     @Test

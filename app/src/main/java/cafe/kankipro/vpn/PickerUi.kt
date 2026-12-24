@@ -127,12 +127,11 @@ fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
     val rows = state.pickerRows(proto).map { (n, p) -> state.serverRow(n, p) }
     val now by remember(state) { derivedStateOf { state.shownPick() } }
     val gaming = state.mode == KMode.GAME
-    val c = familyColor(state.protoFamily(proto))
     var side by remember { mutableStateOf("all") }
     LaunchedEffect(Unit) { state.startPingAll() }
     GlassSheet(
-        shown, c, trf("سرورهای %s", protoLabel(proto)), listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
-        icon = { MiniIcon("dns", c, 16.dp) },
+        shown, K.Gold, trf("سرورهای %s", protoLabel(proto)), listHeight(rows.size, bars = false), onClose = { state.pickerOpen = false },
+        icon = { MiniIcon("dns", K.Gold, 16.dp) },
         actions = {
             RefreshPings(state.pingingAll) { state.startPingAll(force = true) }
             SettingsButton {
@@ -142,7 +141,7 @@ fun ServerPickerSheet(state: AppState) = Lingering(state.pickerOpen) { shown ->
             }
         },
     ) {
-        ServerList(rows, c, side, { side = it }, now.first?.let { it + "|" + now.second }, state.busy, gaming) { n, p -> state.pickServer(n, p) }
+        ServerList(rows, side, { side = it }, now.first?.let { it + "|" + now.second }, state.busy, gaming) { n, p -> state.pickServer(n, p) }
         Spacer(Modifier.height(4.dp))
     }
 }

@@ -73,7 +73,7 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
             HDivider()
             SwitchRow("auto", "اتصال خودکار", "با باز کردن اپ، خودکار وصل شود", ui.autoConnect, act.setAuto)
             HDivider()
-            MenuRow("kill", "کیل‌سوییچ و همیشه‌روشن", "جلوگیری از نشت اینترنت هنگام قطعی", false, arrow = true, tint = K.Green, onClick = act.openKill)
+            MenuRow("kill", "کیل‌سوییچ و همیشه‌روشن", "جلوگیری از نشت اینترنت هنگام قطعی", false, arrow = true, tint = K.Gold, onClick = act.openKill)
             HDivider()
             MenuRow(
                 "split", "تونل‌زنی انتخابی",
@@ -193,7 +193,7 @@ fun MenuRow(
             T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
         }
         Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) {
-            if (arrow) Chevron(K.Gold) else T(if (expanded) "▲" else "▼", size = 12.sp, color = K.Gold)
+            if (arrow) Chevron(K.Gold) else ChevronDown(expanded, K.Gold)
         }
     }
 }
@@ -266,12 +266,12 @@ fun ThemePicker(onSet: (String) -> Unit) {
 }
 
 /**
- * یک تم به شکل یک گوشی کوچک: زمینه‌ی آن تم، حلقه‌ی دکمه‌ی اتصال، دو خط متن و دکمه‌ی پر با رنگ نوشته‌ی خودش. انتخاب‌شده: لبه‌ی نئونی همان
- * تم و تیک گوشه. کارت و نام با هم یک گزینه‌ی رادیویی‌اند.
+ * یک تم به شکل یک گوشی کوچک: زمینه‌ی آن تم با نور نرم بالایش، حلقه‌ی دکمه‌ی اتصال، دو خط متن و یک خط باریک به رنگ تم. انتخاب‌شده: لبه‌ی
+ * نئونی همان تم و تیک گوشه، هر دو با گذار نرم. کارت و نام با هم یک گزینه‌ی رادیویی‌اند.
  */
 @Composable
-private fun ThemeCard(p: Palette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val on by animateFloatAsState(if (sel) 1f else 0f, tween(240), label = "theme")
+private fun ThemeCard(p: KankiThemePalette, sel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val on by animateFloatAsState(if (sel) 1f else 0f, tween(THEME_MS), label = "theme")
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier.clip(shape).selectable(selected = sel, role = Role.RadioButton, onClick = onClick),
@@ -283,24 +283,26 @@ private fun ThemeCard(p: Palette, sel: Boolean, modifier: Modifier, onClick: () 
                 .border((1f + .6f * on).dp, lerp(Color.White.copy(alpha = .14f), p.gold, on), shape),
         ) {
             val u = 1.dp.toPx()
-            val c = Offset(center.x, 32f * u)
+            val top = Offset(center.x, 0f)
+            drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .20f + .10f * on), Color.Transparent), top, size.width * .75f), size.width * .75f, top)
+            val c = Offset(center.x, 34f * u)
             val r = 14f * u
-            drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .22f + .22f * on), Color.Transparent), c, r * 2.3f), r * 2.3f, c)
+            drawCircle(Brush.radialGradient(listOf(p.gold.copy(alpha = .16f + .20f * on), Color.Transparent), c, r * 2.1f), r * 2.1f, c)
             drawCircle(lerp(p.bgMid, Color.Black, .35f), r, c)
             drawCircle(p.gold.copy(alpha = .25f), r, c, style = Stroke(1.2f * u))
             drawArc(Brush.sweepGradient(listOf(p.gold2, p.gold, p.gold2), c), -90f, 270f, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = Stroke(2.6f * u, cap = StrokeCap.Round))
             drawCircle(p.gold, 3f * u, c)
-            val pad = 10f * u
+            val pad = 12f * u
             val w = size.width - pad * 2
-            drawRoundRect(p.text.copy(alpha = .55f), Offset(center.x - w * .32f, 54f * u), Size(w * .64f, 3f * u), CornerRadius(1.5f * u))
-            val btn = Offset(pad, 64f * u)
-            drawRoundRect(Brush.horizontalGradient(listOf(p.fill, p.fillEnd), pad, pad + w), btn, Size(w, 14f * u), CornerRadius(7f * u))
-            drawRoundRect(p.onFill, Offset(center.x - w * .18f, btn.y + 5.5f * u), Size(w * .36f, 3f * u), CornerRadius(1.5f * u))
+            drawRoundRect(p.text.copy(alpha = .60f), Offset(center.x - w * .32f, 57f * u), Size(w * .64f, 3f * u), CornerRadius(1.5f * u))
+            drawRoundRect(p.sub.copy(alpha = .40f), Offset(center.x - w * .20f, 64f * u), Size(w * .40f, 2.5f * u), CornerRadius(1.25f * u))
+            drawRoundRect(Brush.horizontalGradient(listOf(p.fill, p.gold2), pad, pad + w), Offset(pad, 74f * u), Size(w, 4f * u), CornerRadius(2f * u))
             if (on > 0f) {
                 val k = Offset(size.width - 13f * u, 13f * u)
-                drawCircle(p.gold.copy(alpha = on), 7.5f * u, k)
-                val tick = Path().apply { moveTo(k.x - 3.2f * u, k.y + .2f * u); lineTo(k.x - .8f * u, k.y + 2.6f * u); lineTo(k.x + 3.4f * u, k.y - 2.4f * u) }
-                drawPath(tick, p.onGold.copy(alpha = on), style = Stroke(1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val s = (.6f + .4f * on) * u
+                drawCircle(p.gold.copy(alpha = on), 7.5f * s, k)
+                val tick = Path().apply { moveTo(k.x - 3.2f * s, k.y + .2f * s); lineTo(k.x - .8f * s, k.y + 2.6f * s); lineTo(k.x + 3.4f * s, k.y - 2.4f * s) }
+                drawPath(tick, p.onPrimary.copy(alpha = on), style = Stroke(1.8f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
         Spacer(Modifier.height(6.dp))
