@@ -27,6 +27,8 @@ internal class FakeSocks(val auth: SocksAuth, port: Int = 0, private val page: P
             while (!srv.isClosed) {
                 val s = try { srv.accept() } catch (e: IOException) { break }
                 open.add(s)
+                // an accept() that was already waiting still hands over one connection after close(): a proxy that is gone answers nobody
+                if (srv.isClosed) { s.close(); break }
                 thread(isDaemon = true) { s.use { runCatching { serve(it) }.onFailure { e -> if (e !is IOException) throw e } } }
             }
         }
