@@ -1,5 +1,12 @@
 # Kanki VPN app — state
 
+## 1.57.1 (versionCode 139) — recovery on a network change, one set of user choices, live test that can fail, alive orb and modes
+- Network change: `heal(networkChanged = true)` asks `newAddress()` first (moved: straight into `renew(my, moved)`, no probe, no second lookup), else one short check (`HANDOVER_ALIVE_MS` 1.5 s, 2 tries) before `renew`; after it the usual `ALIVE_MS`. `Lookup.tunnel` (`server`, `newAddress`) has 6 reserved threads that pings never take. `TUN_MTU` 1400 (tun2socks card; an `MTU =` line wins, `tunMtu`).
+- `TunnelChoices.on(server text)` = the one place that puts MTU, keepalive, IPv6 strip, excluded apps, games gate and DNS on a config, for `connect` and `connectLast`. `LastConfig` keeps the server's own text + `lastproto` (older saves: derived, their old choices are taken off). `GameApps.allowed` drops `NEVER` before the empty check → `GAME_NONE`.
+- Gate: `packetPair` (gate end non-blocking) + `CorePipe` (one writer at a time, a full pipe drops that packet only). `WgConf.Tag` = the parsed I1–I5, canonical for UAPI and `WgHello`. Hysteria2 with `insecure` and neither `pinSHA256` nor `vcn` is refused (`CERT_FAILED`).
+- Names: `XrayCfg.kindLabel(link, via)` = the kind on every card («VLESS XHTTP · CDN»); `xrayKindOf` never reads panel 4.5+ numbered names. UI: `tails` (tapered lights from nested GPU circles), `liveRing` inside `GLOW`, clocks only while something is lit. Guards: `ChoicesFlowTest`, `HomeLookTest`, `NetworkHardeningTest`, `GateRulesTest`.
+- Live test (`.github/live/android.sh`, `live.yml` on `claude/**` or by hand): the «game» is `com.android.shell`, Chrome must be closed in gaming; any LEAK, failed connection or empty subscription = exit 1. The repo is public: only verdicts are printed.
+
 ## 1.57.0 (versionCode 138) — new logo, two-phase route animation, one theme palette, clean screen changes, tidy config names, one DNS path
 - Logo: adaptive icon in `mipmap-*` (background, foreground, monochrome) + `values-v31` splash on `window_bg`; in the app `LogoUi.KankiLogo` = neutral metal + a white glass mask tinted with the theme. `ic_launcher-playstore.png` = the 512 px store icon. `LoginUi.kt` = the login screen's look (no key icon: Play Protect).
 - Map: `WorldMap.kt` = data, frames, arc and packet maths; `WorldMapUi.kt` = three layers (cached Alpha8 land, live route, pins). `MapStage` glides between scenes; `RouteMotion` traces the arc (450 ms), then a fresh clock starts the packets.
