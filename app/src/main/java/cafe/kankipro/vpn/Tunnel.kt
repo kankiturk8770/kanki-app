@@ -1,5 +1,35 @@
 package cafe.kankipro.vpn
 
+/**
+ * انتخاب‌های فعلی کاربر که هنگام هر وصل شدن روی کانفیگ خود سرور می‌نشینند؛ برای اتصال از حساب ([connect]) و برای آخرین کانفیگ (کاشی و
+ * «همیشه روشن») یکی، پس هیچ تنظیمی از روز قبل نمی‌ماند.
+ *
+ * [gated]: از دروازه‌ی بازی‌ها می‌گذرد (گیمینگ)؛ [games]: بازی‌هایی که کاربر روشن کرده (خالی: بازی‌های پیداشده‌ی گوشی).
+ */
+internal class TunnelChoices(val mtu: String, val excluded: Set<String>, val gated: Boolean, val games: Set<String>, val dns: String) {
+    /** [server]: کانفیگ خود سرور؛ [detect]: بازی‌های نصب‌شده. گیمینگ بی هیچ بازی مجاز خطاست ([GAME_NONE])، نه تونلی بی دروازه */
+    fun on(server: String, detect: () -> Collection<String>): String {
+        val wg = HyEngine.isWg(server)
+        // کانفیگی که ۱.۵۷.۰ و قبل‌تر نگه داشته انتخاب‌های همان روز را در خود دارد. MTU لینک‌های Xray و Hysteria2 هم فقط از همان‌جاست
+        var cfg = server.lines().filterNot { l -> '=' in l && l.substringBefore('=').trim().lowercase().let { it in CHOSEN || (!wg && it == "mtu") } }.joinToString("\n")
+        cfg = applyKeepalive(applyMtu(cfg, mtu), KEEPALIVE_S)
+        if (wg) cfg = stripIpv6(cfg)
+        cfg = applyExcluded(cfg, excluded)
+        if (gated) {
+            // گیمینگ با هر پروتکلی: فقط بازی‌های همان یک فهرست («بازی‌ها») اینترنت دارند؛ بقیه‌ی برنامه‌ها تا قطع بسته‌اند
+            val open = GameApps.allowed(games, detect)
+            if (open.isEmpty()) throw IllegalStateException(GAME_NONE)
+            cfg = applyGameOnly(cfg, open)
+        }
+        return DnsOptions.apply(cfg, dns)
+    }
+
+    private companion object {
+        const val KEEPALIVE_S = 25
+        val CHOSEN = setOf("excludedapplications", "gameonly")
+    }
+}
+
 /** نگه‌داشتن مسیر NAT برای اتصال و پینگ پایدار */
 fun applyKeepalive(cfg: String, sec: Int = 15): String {
     if (cfg.lines().any { it.trim().startsWith("PersistentKeepalive", ignoreCase = true) }) return cfg

@@ -85,6 +85,32 @@ class PickFlowTest {
         assertEquals("Trojan", xrayKindOf("🇩🇪 Germany · Trojan"))
         assertEquals("Trojan", xrayKindOf("🇩🇪 Germany · Trojan (تانل)"))
         assertNull(xrayKindOf("آلمان"))
+        // panel 4.5 and later write a number and a note, never a kind; a note may hold anything
+        for (n in listOf("🇸🇪 Sweden · 1", "🇸🇪 Sweden · 2 (CDN)", "🇸🇪 Sweden · 3 (🇮🇷 Tunnel)", "🇸🇪 Sweden · 12 (fast)", "🇸🇪 Sweden · 4(x)", "🇸🇪 Sweden · 1 (MCI · VLESS)",
+            "🇸🇪 Sweden · 1 (a (b))", "🇸🇪 Sweden · 1 · CDN", "🇸🇪 Sweden · 2 (تانل)", "Sweden · VLESS · 2")) assertNull(n, xrayKindOf(n))
+    }
+
+    /** the kind on a card is the link's own: with the numbered names of panel 4.5 every VLESS looked the same */
+    @Test
+    fun the_kind_of_a_config_comes_from_its_link() {
+        fun raw(name: String, host: String, q: String, via: String) = """{"name":"$name","link":"vless://11111111-2222-3333-4444-555555555555@$host:443?$q","via":"$via","group":"$host"}"""
+        val a = account(
+            raw("🇸🇪 Sweden · 1", "s1.example.com", "security=reality&type=tcp&pbk=k", "direct"),
+            raw("🇸🇪 Sweden · 2 (CDN)", "s2.example.com", "security=tls&type=ws", "cdn"),
+            raw("🇸🇪 Sweden · 3 (🇮🇷 Tunnel)", "s3.example.com", "security=reality&type=xhttp", "tunnel"),
+            raw("🇸🇪 Sweden · 1 (note)", "s4.example.com", "type=grpc&security=tls", "direct"),
+            // before 4.5: the way was only in the name, and a name may tell more than the link
+            raw("🇩🇪 Germany → Fast · VLESS · CDN", "o1.example.com", "security=tls&type=ws", ""),
+            raw("🇩🇪 Germany · VLESS Vision", "o2.example.com", "security=tls&type=tcp", ""),
+            raw("🇩🇪 Germany · Trojan", "o3.example.com", "security=tls&type=xhttp", ""),
+            raw("🇩🇪 Germany · VLESS", "o4.example.com", "security=tls&type=xhttp", ""),
+        )
+        s.account = a
+        assertEquals(
+            listOf("VLESS · Reality", "VLESS WS · CDN", "VLESS XHTTP · Reality", "VLESS gRPC", "VLESS WS · CDN", "VLESS Vision", "VLESS XHTTP", "VLESS XHTTP"),
+            listOf("s1", "s2", "s3", "s4", "o1", "o2", "o3", "o4").map { s.xrayKind(id(a, "$it.example.com"), "xray") },
+        )
+        assertNull("other protocols have one name", s.xrayKind("de", "wireguard"))
     }
 
     /** the names of panel 4.5 («Germany · 2 (🇮🇷 Tunnel)») say no protocol: each config has its own number in the app, one name everywhere, and its kind comes from the link itself */

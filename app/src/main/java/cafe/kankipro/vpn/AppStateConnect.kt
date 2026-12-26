@@ -354,29 +354,17 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     choosing = false
     vstate = VState.CONNECTING
     activeKey = link.node + "|" + link.protocol
-    // UI state is read here, on Main; the IO block only sees these copies
-    val excludedNow = excluded.toSet()
-    val gamesNow = gameApps.toSet()
-    val gated = modeNow == KMode.GAME && AppGate.supported && !LiveTest.noGate
-    val dnsNow = dns
-    val mtuNow = mtuFor(proto)
+    // UI state is read here, on Main; the IO block only sees this copy
+    val choices = choicesNow(link.protocol, modeNow)
     try {
-        val keep = withContext(Dispatchers.IO) {
-            var cfg = applyMtu(fetchConfig(link), mtuNow)
-            cfg = applyKeepalive(cfg, 25)
-            if (HyEngine.isWg(cfg)) cfg = stripIpv6(cfg)
-            cfg = applyExcluded(cfg, excludedNow)
-            if (gated) {
-                // گیمینگ با هر پروتکلی: فقط بازی‌های همان یک فهرست («بازی‌ها») اینترنت دارند؛ بقیه‌ی برنامه‌ها تا قطع بسته‌اند
-                val games = gamesNow.ifEmpty { GameApps.detect(ctx).toSet() }
-                if (games.isEmpty()) throw IllegalStateException(GAME_NONE)
-                cfg = applyGameOnly(cfg, games)
-            }
+        val server = withContext(Dispatchers.IO) {
+            val own = fetchConfig(link)
+            val cfg = choices.on(own) { GameApps.detect(ctx) }
             if (!wantTry) throw IllegalStateException("cancelled")
-            VpnEngine.up(ctx, DnsOptions.apply(cfg, dnsNow))
+            VpnEngine.up(ctx, cfg)
             // کاربر وسط بالا آمدن «قطع» زد: همین‌جا پایین بیاید، نه اینکه بعداً «متصل» دیده شود
             if (!wantTry) { VpnEngine.down(ctx); throw IllegalStateException("cancelled") }
-            cfg
+            own
         }
         // تا وقتی واقعاً از داخل تونل جواب نیاید، «متصل» نشان داده نمی‌شود
         val ok = awaitHandshake(handshakeMs)
@@ -387,8 +375,8 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         if (mode != modeNow || !tunnelFits()) throw IllegalStateException(MODE_MISMATCH)
         vstate = VState.ON
         wantOn = true
-        // با DNS خود سرور ذخیره می‌شود؛ انتخاب کاربر هر بار هنگام وصل شدن رویش می‌آید ([connectLast])
-        LastConfig.save(ctx, keep, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${configName(link.node, link.protocol)} · ${protoTitle(link.protocol)}", modeNow)
+        // کانفیگ خود سرور نگه داشته می‌شود؛ انتخاب‌های کاربر هر بار هنگام وصل شدن رویش می‌آیند ([connectLast])
+        LastConfig.save(ctx, server, "${flagEmoji(isoOfNode(link.node)) ?: "🌐"} ${configName(link.node, link.protocol)} · ${protoTitle(link.protocol)}", modeNow, link.protocol)
         startNotif()
         // در کار جدا، تا قطع و وصل دوباره منتظر این درخواست‌ها نماند
         side("exit location") { measurePing(); locateExit() }
@@ -407,6 +395,10 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
         }
     }
 }
+
+/** تنظیم‌های همین لحظه برای اتصالی با پروتکل [p] در حالت [m]؛ رشته‌ی اصلی */
+private fun AppState.choicesNow(p: String, m: KMode) =
+    TunnelChoices(mtuFor(p), excluded.toSet(), gated = m == KMode.GAME && AppGate.supported && !LiveTest.noGate, gameApps.toSet(), dns)
 
 /** جواب واقعی از داخل تونل آمد (یعنی هندشیک واقعی انجام شده)؛ «قطع» کاربر یا تلاش تازه‌تر همان لحظه تمامش می‌کند */
 private suspend fun AppState.awaitHandshake(timeoutMs: Long): Boolean = withContext(Dispatchers.IO) {
@@ -465,8 +457,8 @@ fun AppState.tileToggle(up: Boolean, cfg: String?) {
 }
 
 /**
- * the last connected config as it was saved (Always-On, the tile without an account, or the account could not be read), with the DNS
- * chosen in the settings now. Like [connect], on means an answer came through the tunnel.
+ * the last connected config (Always-On, the tile without an account, or the account could not be read), with everything the settings say
+ * now: MTU, apps left out, games, DNS. Like [connect], on means an answer came through the tunnel.
  */
 private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = false) {
     error = null; errorDetail = null
@@ -477,8 +469,8 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
     choosing = false
     vstate = VState.CONNECTING
     try {
-        val dnsNow = dns
-        withContext(Dispatchers.IO) { VpnEngine.up(ctx, DnsOptions.apply(cfg, dnsNow)) }
+        val choices = choicesNow(LastConfig.proto(ctx), mode)
+        withContext(Dispatchers.IO) { VpnEngine.up(ctx, choices.on(cfg) { GameApps.detect(ctx) }) }
         if (stale(my)) throw kotlinx.coroutines.CancellationException("a newer attempt")
         if (!awaitHandshake(HANDSHAKE_MS)) throw IllegalStateException(HyEngine.service?.certFault() ?: NO_ANSWER)
         if (stale(my) || !wantTry) throw kotlinx.coroutines.CancellationException("cancelled")
@@ -492,7 +484,10 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
         vstate = VState.OFF
         if (e is kotlinx.coroutines.CancellationException) throw e
         android.util.Log.w("KankiVPN", "last config: ${e.javaClass.simpleName}")
-        if (!quiet) { error = connectError(e.message); errorDetail = "last: ${e.message ?: e.javaClass.simpleName}" }
+        // no game is chosen: another try changes nothing, only the user can
+        val noGame = e.message == GAME_NONE
+        if (noGame) wantTry = false
+        if (!quiet || noGame) { error = connectError(e.message); errorDetail = if (noGame) null else "last: ${e.message ?: e.javaClass.simpleName}" }
     }
 }
 

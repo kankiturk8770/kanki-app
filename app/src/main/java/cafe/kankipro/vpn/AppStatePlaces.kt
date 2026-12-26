@@ -48,20 +48,28 @@ fun AppState.cfgTag(id: String, p: String): String? = when {
 }
 
 /**
- * نوع یک لینک Xray («VLESS XHTTP»، «Trojan · CDN»)؛ null برای پروتکل‌های دیگر. اسم پنل فقط وقتی به کار می‌آید که واقعاً نوع همین لینک را بگوید:
- * پنل ۴.۵ به بعد «کشور · شماره» می‌نویسد، پس آن‌جا نوع از خود لینک و راهش می‌آید.
+ * نوع یک لینک Xray («VLESS XHTTP · Reality»، «Trojan · CDN»)؛ null برای پروتکل‌های دیگر. از خود لینک و راهش می‌آید ([XrayCfg.kindLabel])؛ اسم
+ * پنل پیش از ۴.۵ فقط وقتی به کار می‌آید که همان را کامل‌تر بگوید.
  */
 fun AppState.xrayKind(id: String, p: String): String? {
     val x = (if (p == "xray") account?.xrayById?.get(id) else null) ?: return null
-    val own = XrayCfg.protoName(x.link)
-    return xrayKindOf(x.name)?.takeIf { own in it } ?: if (x.via == "cdn") "$own · CDN" else own
+    val said = xrayKindOf(x.name)
+    // پنل قدیمی راه را نمی‌گفت (via خالی)، فقط در اسم می‌نوشت
+    val label = XrayCfg.kindLabel(x.link, x.via.ifBlank { if (said?.endsWith("CDN") == true) "cdn" else "" })
+    fun words(t: String) = t.split(' ', '·').filter { it.isNotEmpty() }.toSet()
+    return said?.takeIf { words(it).size > words(label).size && words(it).containsAll(words(label)) } ?: label
 }
 
-/** «🇩🇪 Germany · Trojan» ← «Trojan»، «🇩🇪 Germany · Trojan · CDN» ← «Trojan · CDN»؛ null اگر اسم چنین چیزی نمی‌گوید */
+/**
+ * «🇩🇪 Germany · Trojan» ← «Trojan»، «🇩🇪 Germany · Trojan · CDN» ← «Trojan · CDN»؛ null اگر اسم چنین چیزی نمی‌گوید: پنل ۴.۵ به بعد فقط
+ * شماره و یادداشت می‌نویسد («🇸🇪 Sweden · 2 (CDN)»)
+ */
 fun xrayKindOf(name: String): String? {
+    if (PANEL_NUMBER.containsMatchIn(name)) return null
     val parts = name.split('·').map { it.trim().removeSuffix("(تانل)").trim() }
-    val kind = if (parts.last() == "CDN" && parts.size > 2) parts.takeLast(2).joinToString(" · ") else parts.last()
-    return kind.takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
+    val kind = if (parts.last() == "CDN" && parts.size > 2) parts.takeLast(2) else parts.takeLast(1)
+    if (kind.any { CONFIG_NUMBER.matches(it) }) return null
+    return kind.joinToString(" · ").takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
 }
 
 /**
@@ -199,8 +207,9 @@ internal fun AppState.locateNodes() {
 /** شهر یک سرور برای نمایش، به زبان برنامه؛ null اگر معلوم نیست */
 fun AppState.placeCity(id: String): String? = isoOfNode(id)?.let { exitCityName(it, cityOf(id)) }
 
-/** «شماره (راه)» آخر اسم‌های پنل ۴.۵ به بعد («HEL1 · 5 (🇮🇷 Tunnel)»)؛ برنامه شماره‌ی خودش را می‌گذارد */
-private val PANEL_NUMBER = Regex("""\s*·\s*\d+(\s*\([^)]*\))?\s*$""")
+/** «شماره (راه یا یادداشت)» در اسم‌های پنل ۴.۵ به بعد، و همان در آخر اسم («HEL1 · 5 (🇮🇷 Tunnel)»)؛ برنامه شماره‌ی خودش را می‌گذارد */
+private val CONFIG_NUMBER = Regex("""\d+(\s*\(.*\))?""")
+private val PANEL_NUMBER = Regex("""\s*·\s*$CONFIG_NUMBER\s*$""")
 
 /**
  * کشوری که ترافیک یک سرور واقعاً از آن به اینترنت می‌رود، نه اسمی که ادمین در پنل گذاشته (مثل TeST). اگر کشورش معلوم نیست، همان اسم پنل

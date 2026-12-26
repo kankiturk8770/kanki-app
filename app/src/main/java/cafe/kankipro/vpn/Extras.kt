@@ -19,8 +19,9 @@ import androidx.core.graphics.drawable.toBitmap
 
 object LastConfig {
     private fun prefs(ctx: Context) = SecurePrefs.get(ctx)
-    fun save(ctx: Context, cfg: String, title: String, mode: KMode) {
-        prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).putString("lastmode", mode.key).apply()
+    /** [cfg]: the server's own config; what the user chose goes on it at every connect ([TunnelChoices]) */
+    fun save(ctx: Context, cfg: String, title: String, mode: KMode, proto: String = protoOf(cfg)) {
+        prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).putString("lastmode", mode.key).putString("lastproto", proto).apply()
     }
     fun cfg(ctx: Context) = prefs(ctx).getString("lastcfg", null)
 
@@ -33,6 +34,15 @@ object LastConfig {
         return p.getString("lastmode", null)?.let { KMode.of(it) } ?: if (gated(cfg(ctx).orEmpty())) KMode.GAME else KMode.FILTER
     }
 
+    /** its protocol; a config saved before 1.57.1 tells it by its own text */
+    fun proto(ctx: Context): String = prefs(ctx).getString("lastproto", null)?.takeIf { it in APP_PROTOS } ?: protoOf(cfg(ctx).orEmpty())
+
+    fun protoOf(cfg: String): String = when {
+        !HyEngine.isWg(cfg) -> if (XrayCfg.isXray(cfg)) "xray" else "hysteria2"
+        WgConf.isAmnezia(cfg) -> "amneziawg"
+        else -> "wireguard"
+    }
+
     /** a config of the retired DNS mode (before 1.54) is dropped: the tile and Always-on would bring up a dead tunnel */
     fun dropRetired(ctx: Context) { if (retired(cfg(ctx))) clear(ctx) }
     fun retired(cfg: String?): Boolean = cfg != null && cfg.lineSequence().any { it.trim().equals("[KankiDNS]", ignoreCase = true) }
@@ -40,7 +50,7 @@ object LastConfig {
 
     /** با خروج از حساب پاک می‌شود (کانفیگ شامل کلید خصوصی است) */
     fun clear(ctx: Context) {
-        prefs(ctx).edit().remove("lastcfg").remove("lasttitle").remove("lastmode").apply()
+        prefs(ctx).edit().remove("lastcfg").remove("lasttitle").remove("lastmode").remove("lastproto").apply()
     }
 }
 
@@ -198,6 +208,12 @@ object GameApps {
     val NEVER = setOf("com.android.vending", "com.android.chrome")
 
     fun isKnownGame(pkg: String) = pkg in KNOWN || PREFIXES.any { pkg.startsWith(it) }
+
+    /**
+     * بازی‌هایی که این اتصال باز می‌گذارد: انتخاب کاربر، یا اگر چیزی انتخاب نکرده بازی‌های پیداشده؛ هیچ‌وقت [NEVER]. خالی یعنی بازی‌ای نیست:
+     * قبلاً با انتخاب فقط Chrome گیمینگ «وصل» می‌شد و هیچ برنامه‌ای اینترنت نداشت.
+     */
+    fun allowed(chosen: Set<String>, detect: () -> Collection<String>): Set<String> = chosen.ifEmpty { detect().toSet() } - NEVER
 
     /** بسته‌هایی که دروازه‌ی گیمینگ باز می‌گذارد */
     fun gatePackages(games: Collection<String>): List<String> = (games.filter { it !in NEVER } + GOOGLE).distinct()
