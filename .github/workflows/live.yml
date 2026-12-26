@@ -81,6 +81,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: x86_64 test APK
+        env:
+          # the same as the release build (build.yml): without them the app cannot log in with the code alone
+          KANKI_PANEL_HOSTS: ${{ secrets.KANKI_PANEL_HOSTS }}
+          KANKI_PANEL_PINS: ${{ secrets.KANKI_PANEL_PINS }}
         run: bash .github/live/android-x86.sh
       - name: live
         env:

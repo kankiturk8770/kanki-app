@@ -21,9 +21,14 @@ fail() { echo "   FAIL: $1"; fails+=("$1"); }
 # what may be printed of a log line: no addresses, no subscription
 clean() { sed -E -e "s/$code/***/g" -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}(:[0-9]+)?/<ip>/g' -e 's#(https?|vless|vmess|trojan|ss|hysteria2|hy2)://[^ ]*#<url>#g'; }
 
-shot() { adb exec-out screencap -p > "$out/$1.png" || echo "no screenshot $1"; }
 # the screen as XML; empty when it could not be read (never the file of an earlier screen)
 dump() { adb shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; if [ -f /sdcard/ui.xml ]; then cat /sdcard/ui.xml; fi'; }
+# a screenshot becomes a public file too: none of a screen that may show the subscription (a text field), or that could not be read
+shot() {
+  local seen; seen=$(dump)
+  if [ -z "$seen" ] || [[ $seen == *EditText* || $seen == *"$code"* ]]; then echo "no screenshot $1: the screen may show the subscription"; return; fi
+  adb exec-out screencap -p > "$out/$1.png" || echo "no screenshot $1"
+}
 texts() { dump | python3 -c 'import re,sys; print(" ".join(t for t in re.findall(r"text=\"([^\"]*)\"", sys.stdin.read()) if t)[:400])' | clean; }
 # the middle of the node with this text ($1), or of the text field («edit»); empty when it is not on the screen
 where() {
@@ -87,10 +92,10 @@ echo "without the VPN: the shell and Chrome have internet"
 
 # ---- log in
 adb shell am start -W -n $P/.MainActivity >/dev/null
-wait_for 40 tap edit || { echo "no login screen: $(texts)"; shot 01-start; exit 1; }
+wait_for 40 tap edit || { echo "no login screen: $(texts)"; exit 1; }
 adb shell input text "$code"
 adb shell input keyevent 4
-wait_for 10 tap "ورود" || { echo "no login button: $(texts)"; shot 01-start; exit 1; }
+wait_for 10 tap "ورود" || { echo "no login button: $(texts)"; exit 1; }
 
 # ---- the test hook of the debug build (LiveTest in MainActivity.kt)
 log() { adb logcat -d -s KankiLive:I | sed -n 's/.*KankiLive: //p'; }
@@ -103,7 +108,7 @@ state() { log | awk '/^state / { s = $0 } END { print s }'; }
 is_on() { [[ "$(state)" == "state ON mode=$1 "* ]]; }
 configs() { log | sed -n 's/^cfg //p' | sort -u > "$work/cfgs"; [ -s "$work/cfgs" ]; }
 kk "none|none" game
-if ! wait_for 60 configs; then echo "login failed, or the subscription has no config: $(texts)"; shot 02-login; exit 1; fi
+if ! wait_for 60 configs; then echo "login failed, or the subscription has no config: $(texts)"; exit 1; fi
 shot 02-login
 echo "configs: $(sed -E 's/^[^|]*\|([^ ]*) side=([^ ]*).*/\1 \2/' "$work/cfgs" | sort | uniq -c | tr -s ' ' | tr '\n' ',')"
 pickof() { # protocol side -> its first config, «node|protocol»
