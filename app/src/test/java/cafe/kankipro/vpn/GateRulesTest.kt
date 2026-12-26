@@ -83,6 +83,74 @@ class GateRulesTest {
         assertEquals("one question for each connection", 21, asked.size)
     }
 
+    /**
+     * the core's end of the socket pair: non-blocking, whole packets only, and room for [room] of them. A write that meets another one
+     * half way mixes both, as two threads on one descriptor's buffer would.
+     */
+    private class Peer(private val room: Int) {
+        val got = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        val full = java.util.concurrent.atomic.AtomicInteger()
+        private val wire = ByteArray(1_500)
+
+        fun write(p: ByteArray, n: Int) {
+            if (got.size >= room) { full.incrementAndGet(); throw android.system.ErrnoException("write", android.system.OsConstants.EAGAIN) }
+            for (i in 0 until n) { wire[i] = p[i]; if (i % 16 == 0) Thread.yield() }
+            got.add(wire.copyOf(n))
+        }
+    }
+
+    /** every byte of the payload says the connection's port and the packet's number: a mixed packet gives itself away */
+    private fun marked(port: Int, id: Int) = packet(17, port, id = id).also { p -> for (i in 28 until p.size) p[i] = (port * 31 + id * 7 + i).toByte() }
+
+    private fun intact(p: ByteArray) = p.contentEquals(marked(u16(p, 20), u16(p, 4)))
+
+    /** the packets of running games and those of new connections (whose owner was just asked) go to the core from two threads at once */
+    @Test
+    fun a_core_that_does_not_read_costs_packets_and_never_the_gate() {
+        val peer = Peer(room = 64)
+        val lost = CopyOnWriteArrayList<Exception>()
+        val pipe = CorePipe(peer::write, lost::add)
+        GateRules(setOf(game), emptySet(), { _, _, _ -> game }, pipe::send, { error("a game was refused") }).use { gate ->
+            fun give(p: ByteArray) = gate.packet(p, p.size)
+            val read = CopyOnWriteArrayList<ByteArray>()
+            fun drain() { while (true) read.add(peer.got.poll() ?: break) }
+            give(marked(1_001, 0))
+            until("the running game") { peer.got.size == 1 }
+            // both threads at work, and a core that reads
+            val reading = java.util.concurrent.atomic.AtomicBoolean(true)
+            val reader = kotlin.concurrent.thread { while (reading.get()) { drain(); Thread.yield() }; drain() }
+            for (n in 1..4_000) { give(marked(1_001, n)); if (n % 8 == 0) give(marked(10_000 + n, n)) }
+            until("the new connections") { read.count { u16(it, 20) != 1_001 } > 50 }
+            reading.set(false); reader.join()
+            assertTrue("a packet arrived broken", read.all { intact(it) })
+            // now it reads nothing: the queue fills, only what does not fit is lost, and no thread waits
+            lost.clear()
+            val t0 = System.nanoTime()
+            for (n in 1..2_000) { give(marked(1_001, n)); if (n % 8 == 0) give(marked(20_000 + n, n)) }
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue("the gate waited for the core: $ms", ms < 5_000)
+            assertTrue(peer.full.get() > 1_000 && lost.isNotEmpty())
+            assertEquals("what fits stays", 64, peer.got.size)
+            assertTrue("a full queue broke a packet", peer.got.all { intact(it) })
+            // and it goes on by itself when the core reads again
+            read.clear(); drain()
+            until("both threads still send") {
+                give(marked(1_001, 5_000)); give(marked(30_000 + read.size, 5_000)); drain()
+                read.any { u16(it, 20) == 1_001 && u16(it, 4) == 5_000 } && read.any { u16(it, 20) >= 30_000 }
+            }
+            assertTrue(read.all { intact(it) })
+        }
+    }
+
+    /** a closed socket (EPIPE, EBADF) is reported, not thrown: the thread that asks owners would take the app down with it */
+    @Test
+    fun a_closed_core_never_ends_the_gates_threads() {
+        val lost = CopyOnWriteArrayList<Exception>()
+        CorePipe({ _, _ -> throw android.system.ErrnoException("write", android.system.OsConstants.EPIPE) }, lost::add).send(ByteArray(20), 20)
+        CorePipe({ _, _ -> throw java.io.InterruptedIOException() }, lost::add).send(ByteArray(20), 20)
+        assertEquals(2, lost.size)
+    }
+
     /** past its time the owner of a running game is asked again beside its packets; a port that went to another app is closed by that answer */
     @Test
     fun a_running_game_is_asked_about_beside_its_packets() {

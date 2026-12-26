@@ -63,7 +63,7 @@ object RealPing {
     /** مهلت این‌که معلوم شود تونلی که وصل است هنوز جواب می‌دهد */
     const val ALIVE_MS = 8_000L
     /** … و حداکثر با این تعداد درخواست: تونلی که همه را همان لحظه رد می‌کند تا آخر مهلت منتظر نمی‌ماند */
-    private const val ALIVE_TRIES = 4
+    const val ALIVE_TRIES = 4
     /** درخواستی که تا این مدت جواب نداد یک همراه می‌گیرد؛ درخواستی که همان لحظه رد شد بعد از [RETRY_MS] تکرار می‌شود */
     private const val NEXT_MS = 2_000L
     private const val RETRY_MS = 400L

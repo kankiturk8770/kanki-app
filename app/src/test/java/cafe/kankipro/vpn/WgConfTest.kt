@@ -77,6 +77,45 @@ class WgConfTest {
         assertNull("the header key needs 12 random bytes in front of every message", WgHello.of(conf("HeaderProtectionKey = ${b64(head)}\n")))
     }
 
+    private fun core(awg: String) = WgConf.parse(conf(awg)).uapi(InetAddress.getByName("203.0.113.5")).lines().filter { it.startsWith("i") }
+    private fun signs(awg: String, nowMs: Long = 0x01020304L * 1000) = requireNotNull(WgHello.of(conf(awg))).hello(nowMs).junk
+
+    /** hex as people and panels write it. The core takes only one form of it, so that one is what it gets, and the ping sends the same bytes */
+    @Test
+    fun signature_packets_are_read_in_every_spelling_and_sent_in_one() {
+        for (same in listOf("<b 0xc3000001>", "<b 0XC3000001>", "<B 0xC3000001>", "<b c3000001>", "<b 0xc3 00 00 01>", "<b  0xC300 0001 >", "< b 0xc3000001 >")) {
+            assertEquals(same, listOf("i1=<b 0xc3000001>"), core("I1 = $same\n"))
+            assertEquals(same, "c3000001", signs("I1 = $same\n").single().hex())
+        }
+        // a zero that got lost in front comes back
+        assertEquals(listOf("i2=<b 0x0c30>", "i5=<b 0x01>"), core("I2 = <b 0xc30>\nI5 = <b 1>\n"))
+        assertEquals(listOf("0c30", "01"), signs("I2 = <b 0xc30>\nI5 = <b 1>\n").map { it.hex() })
+        // the other tags of the core, in their order
+        assertEquals(listOf("i3=<t><b 0xff><r 3><rc 2><rd 2><d><ds><dz 2>"), core("I3 = <t><b 0xFF><r 3> <rc 02><rd 2><d><ds><dz 2>\n"))
+        val p = signs("I3 = <t><b 0xFF><r 3> <rc 02><rd 2><d><ds><dz 2>\n").single()
+        assertEquals("01020304ff", p.copyOf(5).hex())
+        val said = String(p.copyOfRange(8, 12), Charsets.US_ASCII)
+        assertTrue(said, said.take(2).all { it in 'a'..'z' || it in 'A'..'Z' } && said.drop(2).all { it in '0'..'9' })
+        assertEquals("0000", p.copyOfRange(12, 14).hex())
+        assertEquals(14, p.size)
+        // a line without one tag is no packet, as in the core
+        assertEquals(emptyList<String>(), core("I1 = none\n"))
+        assertEquals(0, signs("I1 = none\n").size)
+    }
+
+    @Test
+    fun a_broken_signature_packet_is_said_by_name() {
+        for (bad in listOf("<b 0xzz>", "<b 0x>", "<b>", "<b 0x12g4>", "<b 0xc3", "b 0xc3>", "<<b 0xc3>", "<b 0xc3><r 8", "<b -1>", "<r>", "<r x>", "<rc -1>", "<rd 1.5>", "<r 70000>", "<r 60000><r 60000>", "<b \u06f1\u06f2>")) {
+            val e = runCatching { WgConf.parse(conf("I4 = $bad\n")) }.exceptionOrNull()
+            assertTrue("$bad: ${e?.message}", e is IllegalStateException && e.message.orEmpty().startsWith("wireguard: bad config: I4"))
+            assertNull("and it is never pinged", WgHello.of(conf("I4 = $bad\n")))
+        }
+        for (new in listOf("<c>", "<>", "<bx 0xc3>")) {
+            val e = runCatching { WgConf.parse(conf("I1 = $new\n")) }.exceptionOrNull()
+            assertTrue("$new: ${e?.message}", "(update the app)" in e?.message.orEmpty())
+        }
+    }
+
     /** the server's side of a handshake (WireGuard paper 5.4.2-5.4.3) with the same parameters; null = it stays silent */
     private fun serve(p: ByteArray, c: WgConf, key: ByteArray = serverKey, tail: Int = 0): ByteArray? {
         fun hide(at: ByteArray, m: ByteArray) = c.headerKey?.let { KCrypto.chachaXor(it, 0, at.copyOf(12), m) } ?: m

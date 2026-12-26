@@ -80,7 +80,7 @@ class WgHello(private val conf: WgConf) {
         val junk = List(conf.num("jc").coerceAtMost(MAX_JUNK)) {
             random((jmin + (if (jmax > jmin) rnd.nextInt(jmax - jmin + 1) else 0)).coerceIn(1, MAX_PACKET))
         }
-        val signs = (1..5).mapNotNull { conf.packet(it) }.mapNotNull { signature(it, nowMs) }
+        val signs = (1..5).map { signature(conf.packet(it), nowMs) }.filter { it.isNotEmpty() }
         return Sent(signs + junk, pad + hide(pad, msg) + tail, sender, ePriv, ck, h)
     }
 
@@ -117,22 +117,20 @@ class WgHello(private val conf: WgConf) {
 
     private fun random(n: Int) = ByteArray(n).also { rnd.nextBytes(it) }
 
-    /** بسته‌ی امضا از برچسب‌هایش، مثل هسته: b بایت‌های ثابت، r تصادفی، rc حرف، rd رقم، t زمان؛ null اگر چیزی نمی‌ماند */
-    private fun signature(spec: String, nowMs: Long): ByteArray? {
-        val out = TAG.findAll(spec).fold(ByteArray(0)) { a, m ->
-            val v = m.groupValues[2].trim()
-            val n = (v.toIntOrNull() ?: 0).coerceIn(0, MAX_PACKET)
-            a + when (m.groupValues[1]) {
-                "b" -> v.removePrefix("0x").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    /** بسته‌ی امضا از برچسب‌هایش، مثل هسته: b بایت‌های ثابت، r تصادفی، rc حرف، rd رقم، t زمان، dz اندازه‌ی داده (این‌جا صفر)؛ خالی اگر چیزی نمی‌ماند */
+    private fun signature(tags: List<WgConf.Tag>, nowMs: Long): ByteArray =
+        tags.fold(ByteArray(0)) { a, tag ->
+            val n = (tag.size ?: 0).coerceAtMost(MAX_PACKET)
+            a + when (tag.kind) {
+                "b" -> tag.data ?: ByteArray(0)
                 "r" -> random(n)
                 "rc" -> ByteArray(n) { LETTERS[rnd.nextInt(LETTERS.length)].code.toByte() }
                 "rd" -> ByteArray(n) { ('0' + rnd.nextInt(10)).code.toByte() }
                 "t" -> ByteArray(4) { (nowMs / 1000 ushr (24 - 8 * it)).toByte() }
-                else -> ByteArray(0)
+                "dz" -> ByteArray(n)
+                else -> ByteArray(0)   // d, ds: the data itself, which a signature packet has none of
             }
         }
-        return out.takeIf { it.isNotEmpty() }
-    }
 
     private fun pick(r: LongRange): Long = if (r.first == r.last) r.first else r.first + (rnd.nextLong() and Long.MAX_VALUE) % (r.last - r.first + 1)
 
@@ -148,7 +146,6 @@ class WgHello(private val conf: WgConf) {
         private const val MAX_PACKET = 1280
         private const val MAX_JUNK = 16
         private const val LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        private val TAG = Regex("<([a-z]+)([^>]*)>")
 
         /** KDF وایرگارد با HMAC-BLAKE2s: n کلید ۳۲ بایتی */
         internal fun kdf(key: ByteArray, input: ByteArray, n: Int): List<ByteArray> {

@@ -24,6 +24,7 @@ class WgConf private constructor(private val iface: Map<String, String>, private
     /** فقط آی‌پی‌ها (نام دامنه در DNS یعنی دامنه‌ی جستجو، که گوشی لازم ندارد) */
     val dns: List<String> = list(iface["dns"]).filter { literal(it) != null }
     val mtu: Int? = iface["mtu"]?.let { it.toIntOrNull() ?: bad("MTU") }
+    private val packets: Map<Int, List<Tag>> = (1..5).mapNotNull { n -> iface["i$n"]?.let { v -> n to tags("I$n", v) } }.toMap()
 
     init {
         val e = peer["endpoint"] ?: bad("no server address")
@@ -51,16 +52,22 @@ class WgConf private constructor(private val iface: Map<String, String>, private
         else -> bad(key)
     }
 
-    /** بسته‌ی امضا (I1 تا I5) همان‌طور که در کانفیگ است؛ null اگر نیامده */
-    fun packet(n: Int): String? = iface["i$n"]
+    /** برچسب‌های یک بسته‌ی امضا (I1 تا I5) به ترتیب؛ خالی اگر نیامده */
+    fun packet(n: Int): List<Tag> = packets[n].orEmpty()
+
+    /** یک برچسب بسته‌ی امضا: بایت‌های ثابت ([data]، نوع b) یا [size] بایتی که هنگام فرستادن ساخته می‌شوند */
+    class Tag internal constructor(val kind: String, val data: ByteArray? = null, val size: Int? = null) {
+        /** به زبان هسته، که فقط هگز بی‌فاصله با رقم‌های زوج و «0x» کوچک را می‌پذیرد */
+        override fun toString(): String = (data?.let { "0x" + it.hex() } ?: size?.toString()).let { if (it == null) "<$kind>" else "<$kind $it>" }
+    }
 
     /** پارامترهای AmneziaWG به زبان هسته، فقط آن‌هایی که در کانفیگ هستند */
     private fun params(): List<String> = PARAMS.mapNotNull { (key, p) ->
-        val v = iface[key] ?: return@mapNotNull null
+        if (key !in iface) return@mapNotNull null
         p.uapi + "=" + when (p.kind) {
             Kind.NUM -> num(key).toString()
             Kind.RANGE -> range(key)?.let { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
-            Kind.PACKET -> v
+            Kind.PACKET -> packet(key.drop(1).toInt()).joinToString("").ifEmpty { return@mapNotNull null }   // a line without one tag sends nothing
             Kind.KEY -> headerKey?.hex()
             Kind.SWITCH -> flag(key).toString()
         }
@@ -115,6 +122,9 @@ class WgConf private constructor(private val iface: Map<String, String>, private
 
         private fun bad(what: String): Nothing = error("wireguard: bad config: $what")
 
+        /** این متن AmneziaWG است (دست‌کم یک پارامترش را دارد)، نه WireGuard ساده */
+        fun isAmnezia(text: String): Boolean = text.lineSequence().any { '=' in it && it.substringBefore('=').trim().lowercase() in PARAMS }
+
         fun parse(text: String): WgConf {
             val iface = HashMap<String, String>()
             val peer = HashMap<String, String>()
@@ -144,6 +154,37 @@ class WgConf private constructor(private val iface: Map<String, String>, private
         }
 
         private fun list(v: String?): List<String> = v.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+        private val TAG = Regex("<([^<>]*)>")
+        /** برچسب‌هایی که هسته می‌شناسد: با طول (تصادفی، حرف، رقم، اندازه‌ی داده) و بی مقدار (زمان، داده) */
+        private val SIZED = setOf("r", "rc", "rd", "dz")
+        private val PLAIN = setOf("t", "d", "ds")
+        /** بزرگ‌ترین بسته‌ی UDP */
+        private const val MAX_UDP = 0xffff
+
+        /** یک خط I1 تا I5: «<b 0xc300><r 8><t>». چیزی که هسته نمی‌پذیرد همین‌جا خطای کانفیگ است، نه وسط وصل شدن */
+        private fun tags(name: String, v: String): List<Tag> {
+            if (TAG.replace(v, "").any { it == '<' || it == '>' }) bad("$name: a tag is not closed")
+            val all = TAG.findAll(v).map { m ->
+                val kind = m.groupValues[1].trim().takeWhile { !it.isWhitespace() }.lowercase()
+                val arg = m.groupValues[1].trim().drop(kind.length).filterNot { it.isWhitespace() }
+                when (kind) {
+                    "b" -> Tag(kind, data = hexBytes(arg) ?: bad("$name: <b> is not hex"))
+                    in SIZED -> Tag(kind, size = arg.toIntOrNull()?.takeIf { it in 0..MAX_UDP } ?: bad("$name: the length of <$kind>"))
+                    in PLAIN -> Tag(kind)
+                    else -> error("wireguard: this app does not know «$name <${kind.take(20)}>» (update the app)")
+                }
+            }.toList()
+            if (all.sumOf { it.data?.size ?: it.size ?: 0 } > MAX_UDP) bad("$name is too long")
+            return all
+        }
+
+        /** هگز با یا بی «0x» (هر دو شکل حرف)؛ صفر اول جاافتاده («0xc30») سر جایش می‌آید. null: خالی یا نادرست */
+        private fun hexBytes(v: String): ByteArray? {
+            val h = v.lowercase().removePrefix("0x")
+            if (h.isEmpty() || h.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+            return h.padStart((h.length + 1) / 2 * 2, '0').chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        }
 
         /** ۳۲ بایت base64 */
         private fun key(m: Map<String, String>, name: String): ByteArray? = m[name]?.let { v ->

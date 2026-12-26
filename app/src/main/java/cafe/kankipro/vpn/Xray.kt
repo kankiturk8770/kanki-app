@@ -44,6 +44,31 @@ object XrayCfg {
         "vless" -> "VLESS"; "vmess" -> "VMess"; "trojan" -> "Trojan"; else -> "Shadowsocks"
     }
 
+    /** نام ترنسپورت در هسته از روی type لینک (در VMess: net)؛ h2 و splithttp قدیمی حالا همان XHTTP‌اند */
+    private fun network(type: String): String = when (val t = type.trim().lowercase()) {
+        "", "raw" -> "tcp"; "splithttp", "h2", "http" -> "xhttp"; "mkcp" -> "kcp"; else -> t
+    }
+
+    /**
+     * نوع کوتاه یک لینک برای کارت‌ها: پروتکل، ترنسپورت (TCP ساده گفته نمی‌شود) و حداکثر یک نشانه («VLESS XHTTP · CDN»، «VLESS · Reality»).
+     * [via]: راهی که پنل برای این لینک گفته. لینک خراب فقط اسم پروتکلش را دارد؛ خطایش هنگام وصل شدن گفته می‌شود.
+     */
+    fun kindLabel(link: String, via: String = ""): String {
+        val l = link.trim()
+        val (type, header, security) = if (l.startsWith("vmess://", ignoreCase = true)) {
+            val j = runCatching { vmessJson(l) }.getOrNull() ?: JSONObject()
+            Triple(j.optString("net"), j.optString("type"), j.optString("tls"))
+        } else query(parts(l).third).let { q -> Triple(q["type"].orEmpty(), q["headerType"].orEmpty(), q["security"].orEmpty()) }
+        val transport = when (network(type)) {
+            "xhttp" -> "XHTTP"; "ws" -> "WS"; "grpc" -> "gRPC"; "httpupgrade" -> "HTTPUpgrade"; "kcp" -> "mKCP"
+            "tcp" -> "HTTP".takeIf { header.equals("http", ignoreCase = true) }
+            else -> null
+        }
+        val mark = if (via == "cdn") "CDN" else "Reality".takeIf { security.equals("reality", ignoreCase = true) }
+        val base = protoName(l).let { if (it == "Shadowsocks" && transport != null && mark != null) "SS" else it }
+        return listOfNotNull(listOfNotNull(base, transport).joinToString(" "), mark).joinToString(" · ")
+    }
+
     private fun b64(s: String): ByteArray? {
         var t = s.trim().replace('-', '+').replace('_', '/').replace("\n", "")
         while (t.length % 4 != 0) t += "="
@@ -132,9 +157,7 @@ object XrayCfg {
      */
     private fun stream(q: Map<String, String>, host: String, defaultSecurity: String = ""): JSONObject {
         fun g(k: String) = q[k].orEmpty()
-        val net = g("type").lowercase().ifBlank { "tcp" }.let {
-            when (it) { "splithttp" -> "xhttp"; "mkcp" -> "kcp"; "h2", "http" -> "xhttp"; "raw" -> "tcp"; else -> it }
-        }
+        val net = network(g("type"))
         val st = JSONObject().put("network", net)
         val fm = json(q, "fm") ?: JSONObject()
         val path = g("path").ifBlank { "/" }
@@ -166,10 +189,10 @@ object XrayCfg {
                     fm.put("udp", JSONArray(masks + masks(fm, "udp")))
                 }
             }
-            else -> if (g("headerType") == "http") st.put(
-                "tcpSettings",
-                JSONObject().put("header", JSONObject().put("type", "http").put("request", JSONObject().put("path", csv(path)).put("headers", JSONObject().put("Host", csv(g("host")))))),
-            )
+            else -> if (g("headerType") == "http") {
+                val headers = JSONObject().apply { if (hh.isNotBlank()) put("Host", csv(hh)) }
+                st.put("tcpSettings", JSONObject().put("header", JSONObject().put("type", "http").put("request", JSONObject().put("path", csv(path)).put("headers", headers))))
+            }
         }
         val fp = g("fp").ifBlank { "chrome" }
         when (g("security").lowercase().ifBlank { defaultSecurity }) {
@@ -207,8 +230,12 @@ object XrayCfg {
      * Hysteria2 با هسته‌ی Xray. رمز obfs فقط در finalmask.udp (gecko همان ماسک است با اندازه‌ی بسته)؛ نگه‌داشتن راه NAT هر ۱۰ ثانیه؛ سرعت
      * Brutal تعیین نمی‌شود (هسته خودش با BBR اندازه می‌گیرد). port-hopping اگر لینک پورت‌هایش را داده باشد: هم پورت سرور و هم پورت
      * خود گوشی عوض می‌شوند (وگرنه همه‌ی پرش‌ها از یک پورت گوشی یک جریان دیده می‌شد)، هر چند ثانیه که لینک گفته (وگرنه پیش‌فرض هسته).
+     *
+     * لینکی که می‌گوید گواهی سرور را نسنج (insecure) و نه اثر انگشتش را دارد نه نام گواهی را، همین‌جا رد می‌شود: هسته اتصال بی‌بررسی
+     * نمی‌سازد و کاربر فقط پس از تمام شدن مهلت‌ها «وصل نشد» می‌دید.
      */
     private fun hysteria(h: HyUri, serverIp: String?): JSONObject {
+        if (h.insecure && h.pin == null && h.certName == null) error("hysteria2: the server's certificate cannot be verified (insecure, and no pinSHA256 or vcn in the link)")
         val tls = JSONObject().put("serverName", h.sni).put("alpn", JSONArray().put("h3"))
         h.pin?.let { tls.put("pinnedPeerCertSha256", it) }
         h.certName?.let { tls.put("verifyPeerCertByName", it) }

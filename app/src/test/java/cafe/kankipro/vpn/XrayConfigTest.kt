@@ -21,7 +21,7 @@ class XrayConfigTest {
 
     @Test
     fun hysteria2_runs_through_xray() {
-        val c = cfg("hysteria2://pa%3Ass@de.example.com:8443/?sni=x.example&obfs=salamander&obfs-password=ob%2Bfs&insecure=1#🇩🇪 DE")
+        val c = cfg("hysteria2://pa%3Ass@de.example.com:8443/?sni=x.example&obfs=salamander&obfs-password=ob%2Bfs#🇩🇪 DE")
         val o = c.getJSONArray("outbounds").getJSONObject(0)
         assertEquals("proxy" to "hysteria", o.getString("tag") to o.getString("protocol"))
         val s = o.getJSONObject("settings")
@@ -178,6 +178,78 @@ class XrayConfigTest {
             try { out(bad); fail(bad) } catch (e: IllegalStateException) { }
     }
 
+    /**
+     * «do not check the certificate» cannot be done by this core. With a fingerprint or a name the server is still checked; with neither, the
+     * link is refused before the DNS and the core, in the words the user's message about certificates knows
+     */
+    @Test
+    fun a_server_nobody_can_verify_is_refused_at_once() {
+        val pin = "ab".repeat(32)
+        for (blind in listOf("insecure=1", "insecure=true", "insecure=1&pinSHA256=", "sni=x.example&insecure=1&vcn=")) {
+            val e = runCatching { XrayCfg.outbound("hy2://secret@de.example.com/?$blind") }.exceptionOrNull()
+            assertTrue("$blind: $e", e is IllegalStateException)
+            assertEquals(CERT_FAILED, connectError(e?.message))
+            assertFalse("the password in the error", "secret" in e?.message.orEmpty())
+        }
+        fun tls(q: String) = out("hy2://k@de.example.com/?$q").getJSONObject("streamSettings").getJSONObject("tlsSettings")
+        assertEquals(pin, tls("insecure=1&pinSHA256=$pin").getString("pinnedPeerCertSha256"))
+        assertEquals("real.example", tls("insecure=1&vcn=real.example").getString("verifyPeerCertByName"))
+        for (valid in listOf("sni=x.example", "insecure=0")) assertFalse(tls(valid).has("pinnedPeerCertSha256"))
+        // it stays in the list with its address, like every config
+        assertEquals("de.example.com" to 443, XrayCfg.endpoint("hy2://k@de.example.com/?insecure=1"))
+    }
+
+    /** the short kind on the cards: protocol, transport, and one mark at most */
+    @Test
+    fun a_link_says_its_kind_in_a_few_words() {
+        val u = "11111111-2222-3333-4444-555555555555@de.example.com:443"
+        fun vm(json: String) = "vmess://" + b64("""{"add":"de.example.com","port":"443","id":"x",$json}""")
+        val ss = "ss://" + b64("aes-256-gcm:pw") + "@de.example.com:8388"
+        for ((link, via, kind) in listOf(
+            Triple("vless://$u?security=reality&type=tcp&pbk=k#🇸🇪 Sweden · 1", "direct", "VLESS · Reality"),
+            Triple("vless://$u?security=tls&type=xhttp", "direct", "VLESS XHTTP"),
+            Triple("vless://$u?security=reality&type=xhttp", "tunnel", "VLESS XHTTP · Reality"),
+            Triple("vless://$u?security=reality&type=grpc", "", "VLESS gRPC · Reality"),
+            Triple("vless://$u?security=tls&type=ws", "cdn", "VLESS WS · CDN"),
+            Triple("vless://$u?security=reality&type=xhttp", "cdn", "VLESS XHTTP · CDN"),
+            Triple("vless://$u", "", "VLESS"),
+            Triple("vless://$u?type=raw&security=tls", "direct", "VLESS"),
+            Triple("vless://$u?type=tcp&headerType=http", "", "VLESS HTTP"),
+            Triple("vless://$u?type=SplitHTTP", "", "VLESS XHTTP"),
+            Triple("vless://$u?type=h2", "", "VLESS XHTTP"),
+            Triple("vless://$u?type=httpupgrade", "cdn", "VLESS HTTPUpgrade · CDN"),
+            Triple("vless://$u?type=kcp&headerType=dtls", "", "VLESS mKCP"),
+            Triple("trojan://p@de.example.com:443?type=grpc&security=tls", "", "Trojan gRPC"),
+            Triple("trojan://p@de.example.com:443?security=tls", "cdn", "Trojan · CDN"),
+            Triple(vm(""""net":"ws","type":"none","tls":"tls""""), "", "VMess WS"),
+            Triple(vm(""""net":"tcp","type":"http","tls":"""""), "", "VMess HTTP"),
+            Triple(vm(""""net":"mkcp","type":"wechat-video""""), "", "VMess mKCP"),
+            Triple(vm(""""net":"xhttp","tls":"reality""""), "", "VMess XHTTP · Reality"),
+            Triple(ss, "direct", "Shadowsocks"),
+            Triple("$ss?type=ws&security=tls", "", "Shadowsocks WS"),
+            Triple(ss, "cdn", "Shadowsocks · CDN"),
+            Triple("$ss?type=ws&security=tls", "cdn", "SS WS · CDN"),
+            // a broken link is still a row of the list
+            Triple("vmess://%%%", "", "VMess"), Triple("vless://", "cdn", "VLESS · CDN"),
+        )) {
+            assertEquals("$link ($via)", kind, XrayCfg.kindLabel(link, via))
+            assertTrue(kind, kind.length <= 24)
+        }
+    }
+
+    /** the HTTP header of TCP: the name a CDN or a fake site routes by. An empty list there made a request without any Host */
+    @Test
+    fun the_http_header_of_tcp_has_a_host_or_none() {
+        val u = "vless://11111111-2222-3333-4444-555555555555@"
+        fun headers(link: String) = out(link).getJSONObject("streamSettings").getJSONObject("tcpSettings").getJSONObject("header").getJSONObject("request").getJSONObject("headers").toString()
+        assertEquals("""{"Host":["a.example","b.example"]}""", headers(u + "de.example.com:80?headerType=http&host=a.example, b.example&path=/x"))
+        assertEquals("the server's own name, as for every other transport", """{"Host":["de.example.com"]}""", headers(u + "de.example.com:80?headerType=http"))
+        assertEquals("an address is no name", "{}", headers(u + "203.0.113.9:80?type=tcp&headerType=http"))
+        assertEquals("{}", headers(u + "[2001:db8::1]:80?type=raw&headerType=http&host="))
+        val vmess = b64("""{"add":"de.example.com","port":"80","id":"11111111-2222-3333-4444-555555555555","net":"tcp","type":"http","host":"c.example","path":"/"}""")
+        assertEquals("""{"Host":["c.example"]}""", headers("vmess://$vmess"))
+    }
+
     /** allowInsecure, the header/seed of kcpSettings and the vnext/servers lists make Xray 26 refuse the whole config: they are never in it */
     @Test
     fun nothing_removed_from_xray_is_ever_sent() {
@@ -186,7 +258,7 @@ class XrayConfigTest {
         val links = listOf(
             "trojan://p@de.example.com:443?security=tls&allowInsecure=1&insecure=1&sni=x.example",
             "vless://11111111-2222-3333-4444-555555555555@de.example.com:443?type=kcp&headerType=dtls&seed=sEEd",
-            "vmess://$vmess", "hy2://k@de.example.com/?insecure=1",
+            "vmess://$vmess", "hy2://k@de.example.com/?insecure=1&pinSHA256=$pin",
         )
         for (l in links) {
             val t = cfg(l).toString()

@@ -10,8 +10,8 @@ import java.net.URLDecoder
  * ports: پورت‌های اضافه‌ی port-hopping («5000-6000,7000»)، از خود آدرس (host:443,5000-6000) یا پارامتر mport / ports.
  * hopEvery: فاصله‌ی دو پرش به ثانیه، یک عدد یا بازه («20-40»)، از hop-interval یا mportHopInt؛ null یعنی پیش‌فرض هسته (۳۰).
  * certName: نامی که گواهی سرور باید داشته باشد (vcn یا verifyPeerCertByName؛ چند نام با ویرگول)، وقتی با sni یکی نیست.
- * pin: اثر انگشت SHA-256 گواهی سرور (pinSHA256)، ۶۴ رقم هگز. insecure فقط خوانده می‌شود: هسته‌ی Xray اتصال بی‌بررسی گواهی را
- * نمی‌پذیرد، پس سرور یا گواهی معتبر دارد یا لینکش pinSHA256.
+ * pin: اثر انگشت SHA-256 گواهی سرور (pinSHA256)، ۶۴ رقم هگز. insecure: گواهی سرور معتبر نیست. هسته‌ی Xray اتصال بی‌بررسی گواهی را
+ * نمی‌پذیرد، پس چنین لینکی باید pinSHA256 یا vcn داشته باشد، وگرنه [XrayCfg.outbound] همان اول خطای گواهی می‌دهد.
  */
 data class HyUri(
     val auth: String,

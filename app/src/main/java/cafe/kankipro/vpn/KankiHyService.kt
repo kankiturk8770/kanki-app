@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.net.Inet4Address
@@ -33,11 +34,17 @@ import kotlin.concurrent.withLock
 class KankiHyService : VpnService() {
     companion object {
         const val START = "cafe.kankipro.vpn.HY_START"
-        /** MTU پیش‌فرض کارت شبکه برای tun2socks (فقط داخل گوشی است؛ بزرگ‌تر یعنی بسته‌ی کمتر و سرعت بیشتر) */
-        const val TUN_MTU = 8500
+        /**
+         * MTU پیش‌فرض کارت شبکه برای tun2socks. بسته‌ی بزرگ‌تر از یک بسته‌ی اینترنت (۸۵۰۰ تا ۱.۵۷.۰) فقط روی خود گوشی جا می‌شد: UDP بازی و
+         * QUIC که اندازه را از کارت می‌پرسند بسته‌ای می‌ساختند که در راه سرور تکه یا گم می‌شد.
+         */
+        const val TUN_MTU = 1400
         private const val HEAL_TRIES = 2
         /** مهلت پیدا کردن دوباره‌ی آدرس سرور روی شبکه‌ی تازه */
         private const val RELOOK_MS = 4_000L
+        /** شبکه عوض شد: راهی که روی شبکه‌ی تازه زنده مانده در همین مهلت جواب می‌دهد؛ راه مرده تا آخر [RealPing.ALIVE_MS] هم نمی‌داد */
+        internal const val HANDOVER_ALIVE_MS = 1_500L
+        private const val HANDOVER_TRIES = 2
         /** نگاه به شمارنده‌های tun2socks تا معلوم شود فایلش را خوانده: هر ۲۰۰ میلی‌ثانیه، حداکثر یک دقیقه */
         private const val HEV_LOOK_MS = 200L
         private const val HEV_LOOKS = 300
@@ -52,6 +59,13 @@ class KankiHyService : VpnService() {
         fun protectSocket(s: java.net.DatagramSocket): Boolean = running?.get()?.protect(s) ?: false
         /** our VPN has a tun up: an unprotected socket would go through it */
         fun tunUp(): Boolean = running?.get()?.tun != null
+
+        /** MTU کارت tun2socks: خط MTU خود کانفیگ در بازه‌ی [MTU_RANGE]، وگرنه [TUN_MTU] */
+        internal fun tunMtu(lines: List<String>): Int = value(lines, "MTU")?.toIntOrNull()?.coerceIn(MTU_RANGE) ?: TUN_MTU
+
+        /** مقدار اولین خط «کلید = مقدار» */
+        private fun value(lines: List<String>, key: String): String? =
+            lines.firstOrNull { it.startsWith(key, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
     }
 
     override fun onCreate() {
@@ -163,7 +177,7 @@ class KankiHyService : VpnService() {
             return@synchronized
         }
         healJob?.cancel()
-        healJob = scope.launch { heal(my) }
+        healJob = scope.launch { heal(my) { !isActive } }
     }
 
     private fun crash(my: Int, why: String) = synchronized(this) {
@@ -202,36 +216,50 @@ class KankiHyService : VpnService() {
             lastNet = net
             if (prev == null || prev == net) return
             healJob?.cancel()
-            healJob = scope.launch { heal(my) }
+            // a newer network (or a dead core) takes this check's place: it lets go of the lock at once, its answer is about a network that is gone
+            healJob = scope.launch { heal(my, networkChanged = true) { !isActive } }
         }
     }
 
     /**
      * تونل جواب می‌دهد؟ اگر نه، هسته از نو اجرا می‌شود ([renew]، حداکثر [HEAL_TRIES] بار). true یعنی تونل جواب داد.
      * WireGuard/AmneziaWG و TCP معمولاً خودشان روی شبکه‌ی تازه ادامه می‌دهند و همان بررسی اول کافی است.
+     *
+     * [networkChanged]: وای‌فای و دیتا جابه‌جا شدند. اول آدرس سرور روی شبکه‌ی تازه پرسیده می‌شود: اگر عوض شده، راه قبلی قطعاً مرده و بی
+     * سنجش ساخته می‌شود؛ وگرنه سنجش اول کوتاه است ([HANDOVER_ALIVE_MS])، چون سوکت جامانده روی شبکه‌ی قبلی هیچ‌وقت جواب نمی‌دهد. پس از
+     * اجرای دوباره مهلت همان مهلت کامل است، تا اینترنت کند هم برسد.
+     * [stop]: این بررسی دیگر لازم نیست (شبکه باز عوض شد)؛ بررسی تازه پشت آن نمی‌ماند.
      */
-    fun heal(my: Int = gen): Boolean = healLock.withLock {
+    fun heal(my: Int = gen, networkChanged: Boolean = false, stop: () -> Boolean = { false }): Boolean = healLock.withLock {
         // only a connection that is up: an attempt still starting has its own waits
-        if (cancelled(my) || HyEngine.state != HyEngine.UP) return false
-        repeat(HEAL_TRIES) {
-            if (alive(my)) return true
-            if (cancelled(my) || !renew(my)) return false
+        fun over() = cancelled(my) || HyEngine.state != HyEngine.UP || stop()
+        if (over()) return false
+        repeat(HEAL_TRIES) { n ->
+            val handover = networkChanged && n == 0
+            val seen = if (handover) newAddress() else null
+            val answers = when {
+                seen != null -> false
+                handover -> alive(HANDOVER_ALIVE_MS, HANDOVER_TRIES, ::over)
+                else -> alive(stop = ::over)
+            }
+            if (answers) return true
+            // on a handover the name was asked a moment ago: its answer (another address, or none) holds
+            if (over() || !renew(my, if (handover) seen else newAddress())) return false
         }
-        alive(my)
+        alive(stop = ::over)
     }
 
     /** هسته‌ای که مرده جوابی ندارد: بی صبر برای مهلت سنجش همان لحظه از نو اجرا می‌شود */
-    private fun alive(my: Int): Boolean =
-        RealPing.alive { cancelled(my) || HyEngine.state != HyEngine.UP || proc?.isAlive != true }
+    private fun alive(limitMs: Long = RealPing.ALIVE_MS, tries: Int = RealPing.ALIVE_TRIES, stop: () -> Boolean): Boolean =
+        RealPing.alive(limitMs, tries) { stop() || proc?.isAlive != true }
 
     /**
-     * هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند. آدرس سرور اول روی شبکه‌ی فعلی گوشی از نو پرسیده می‌شود:
-     *   همان آی‌پی قبلی  کارت VPN و tun2socks دست نمی‌خورند
+     * هسته‌ی قبلی کامل می‌رود و هسته‌ی تازه جایش می‌نشیند. [moved]: آنچه [newAddress] همین حالا روی شبکه‌ی فعلی گوشی دید:
+     *   null (همان آی‌پی)  کارت VPN و tun2socks دست نمی‌خورند
      *   آی‌پی دیگر        کارت تازه با مسیرهای تازه (وگرنه بسته‌های هسته به آی‌پی تازه دور خود VPN می‌چرخید). کارت قبلی تا نشستن
      *                    کارت تازه می‌ماند، پس در هیچ حالت ترافیکی بیرون نمی‌رود.
      */
-    private fun renew(my: Int): Boolean {
-        val moved = newAddress()
+    private fun renew(my: Int, moved: InetAddress?): Boolean {
         val again = rebuild
         val start = if (moved != null && again != null) ({ again(moved) }) else relaunch ?: return false
         val old = synchronized(this) {
@@ -254,7 +282,7 @@ class KankiHyService : VpnService() {
         val s = server ?: return null
         if (isIpLiteral(s.host)) return null
         val net = lastNet ?: UnderlyingNet.current(this) ?: return null
-        val now = Lookup.all(s.host, RELOOK_MS) { net.getAllByName(it) } ?: return null
+        val now = Lookup.tunnel(s.host, RELOOK_MS) { net.getAllByName(it) } ?: return null
         return movedAddress(s.ip, now)
     }
 
@@ -267,14 +295,12 @@ class KankiHyService : VpnService() {
         // the log of the attempt before never shows up in this attempt's error
         synchronized(log) { log.setLength(0) }
         val lines = text.lines().map { it.trim() }
-        fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
         if (HyEngine.isWg(text)) return startAwg(text, my)
-        startProxy(v("URI") ?: error("the config has no link"), lines, my)
+        startProxy(value(lines, "URI") ?: error("the config has no link"), lines, my)
     }
 
     private fun appList(lines: List<String>, key: String): List<String> =
-        lines.firstOrNull { it.startsWith(key, ignoreCase = true) && it.contains("=") }?.substringAfter("=").orEmpty()
-            .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        value(lines, key).orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
     /** برنامه‌هایی که کاربر از VPN بیرون گذاشته */
     private fun excludedApps(lines: List<String>) = appList(lines, "ExcludedApplications")
@@ -428,14 +454,14 @@ class KankiHyService : VpnService() {
 
     /** Hysteria2 و Xray: هر دو با هسته‌ی Xray (libxray.so)، یک پراکسی SOCKS محلی و tun2socks */
     private fun startProxy(link: String, lines: List<String>, my: Int) {
-        fun v(k: String) = lines.firstOrNull { it.startsWith(k, ignoreCase = true) && it.contains("=") }?.substringAfter("=")?.trim()
         val dns = DnsOptions.of(lines)
-        val mtu = v("MTU")?.toIntOrNull()?.coerceIn(1280, 9000) ?: TUN_MTU
+        val mtu = tunMtu(lines)
         if (!TProxyService.loaded) error("xray: tun2socks library is missing in this build")
         val bin = File(applicationInfo.nativeLibraryDir, "libxray.so")
         if (!bin.exists()) error("xray: core is missing in this build")
 
         val (host, _) = XrayCfg.endpoint(link)
+        XrayCfg.outbound(link)   // a link the core could never use is said now, not after the DNS and a start of the core
         val name = if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray"
         val excluded = excludedApps(lines)
         HyEngine.coreRx = 0

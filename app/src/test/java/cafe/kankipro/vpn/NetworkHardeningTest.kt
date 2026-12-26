@@ -74,6 +74,43 @@ class NetworkHardeningTest {
         }
     }
 
+    /** pings of a dead tunnel hold every shared thread for half a minute: the address of the tunnel's own server has threads no ping can take */
+    @Test
+    fun stuck_pings_never_hold_the_address_of_the_server() {
+        val hang = CountDownLatch(1)
+        val healthy = { _: String -> arrayOf(ip("203.0.113.5")) }
+        try {
+            holdEveryThread(hang)
+            assertNull("no thread is left for one more ping", Lookup.all("healthy.example", 1_000, healthy))
+            val (found, ms) = timed { Lookup.server("healthy.example", cancelled = { false }, ask = healthy) }
+            assertEquals(ip("203.0.113.5"), found)
+            assertTrue("at once: $ms", ms < 500)
+            assertEquals("after a network change too", listOf(ip("203.0.113.5")), Lookup.tunnel("healthy.example", 1_000, healthy))
+        } finally {
+            hang.countDown()
+        }
+    }
+
+    /** and the other way round: dead servers that hold those threads leave the next one the shared ones, never more threads than both together */
+    @Test
+    fun dead_servers_never_hold_the_next_one_nor_pile_up() {
+        val hang = CountDownLatch(1)
+        val held = AtomicInteger()
+        try {
+            val end = System.nanoTime() + 10_000_000_000L
+            while (held.get() < Lookup.RESERVED && System.nanoTime() < end) Lookup.tunnel("stuck.example", 5, stuck(hang, held))
+            assertEquals(Lookup.RESERVED, held.get())
+            assertEquals(ip("203.0.113.5"), Lookup.server("healthy.example", cancelled = { false }) { arrayOf(ip("203.0.113.5")) })
+            while (held.get() < Lookup.RESERVED + Lookup.THREADS && System.nanoTime() < end) Lookup.tunnel("stuck.example", 5, stuck(hang, held))
+            val (none, ms) = timed { Lookup.tunnel("stuck.example", 5_000, stuck(hang, held)) }
+            assertNull(none)
+            assertTrue("answered «no» at once: $ms", ms < 1_500)
+            assertEquals(Lookup.RESERVED + Lookup.THREADS, held.get())
+        } finally {
+            hang.countDown()
+        }
+    }
+
     /** the server's address before the VPN is up: a DNS that never answers holds the connect for its deadlines only, and a cancel ends it */
     @Test
     fun the_server_address_has_a_deadline_and_can_be_cancelled() {
@@ -192,17 +229,17 @@ class NetworkHardeningTest {
     fun a_dead_core_is_never_asked() {
         val svc = org.robolectric.Robolectric.buildService(KankiHyService::class.java).create().get()
         val core = KankiHyService::class.java.getDeclaredField("proc").apply { isAccessible = true }
-        val alive = KankiHyService::class.java.getDeclaredMethod("alive", Int::class.java).apply { isAccessible = true }
         val p = ProcessBuilder("sleep", "60").start()
         try {
             FakeProxy { true }.use { px ->
                 through(px.socks) {
                     core.set(svc, p)
                     HyEngine.state = HyEngine.UP
-                    assertEquals(true, alive.invoke(svc, 0))
+                    assertTrue(svc.heal())
                     assertEquals(1, px.names.size)
                     p.destroyForcibly().waitFor()
-                    assertEquals(false, alive.invoke(svc, 0))
+                    // nothing to start it again with: the check ends with the first look at the dead core
+                    assertFalse(svc.heal())
                     assertEquals("not asked again", 1, px.names.size)
                 }
             }
@@ -210,6 +247,152 @@ class NetworkHardeningTest {
             p.destroyForcibly()
             core.set(svc, null)
             HyEngine.state = HyEngine.IDLE
+        }
+    }
+
+    /** a running connection of [host], as [KankiHyService] keeps it, with real processes for the core and FakeSocks for its proxy */
+    private inner class Tunnel(old: LocalSocks, host: String = "de.example.com", private val used: String = "203.0.113.9", private val next: () -> LocalSocks) : java.io.Closeable {
+        val svc: KankiHyService = org.robolectric.Robolectric.buildService(KankiHyService::class.java).create().get()
+        private val cores = java.util.concurrent.CopyOnWriteArrayList<Process>()
+        /** how each new core began: «same» behind the same card, or the address a new card was built for */
+        val starts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val startedAt = java.util.concurrent.CopyOnWriteArrayList<Long>()
+
+        private fun field(name: String) = KankiHyService::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+        private fun core(): Process = ProcessBuilder("sleep", "60").start().also { cores.add(it) }
+
+        private fun start(how: String) {
+            Cores.awaitGone()   // as every start of a core does
+            assertTrue("the core before was not told to go", cores.none { it.isAlive })
+            startedAt.add(System.nanoTime())
+            starts.add(how)
+            HyEngine.socks = next()
+            field("proc").set(svc, core())
+        }
+
+        init {
+            val server = Class.forName(KankiHyService::class.java.name + "\$Server").declaredConstructors.single().apply { isAccessible = true }
+            field("server").set(svc, server.newInstance(host, ip(used)))
+            field("proc").set(svc, core())
+            field("lastNet").set(svc, net(100))
+            field("relaunch").set(svc, { start("same") })
+            field("rebuild").set(svc, { to: InetAddress -> start(to.hostAddress.orEmpty()); field("server").set(svc, server.newInstance(host, to)) })
+            HyEngine.socks = old
+            HyEngine.state = HyEngine.UP
+        }
+
+        fun net(id: Int): android.net.Network = org.robolectric.shadows.ShadowNetwork.newInstance(id)
+
+        /** the system says the phone is on another network now */
+        fun moveTo(id: Int) {
+            KankiHyService::class.java.getDeclaredMethod("onNetwork", android.net.Network::class.java, Int::class.java).apply { isAccessible = true }.invoke(svc, net(id), 0)
+        }
+
+        fun until(what: String, done: () -> Boolean) {
+            val end = System.nanoTime() + 20_000_000_000L
+            while (!done()) { assertTrue("waited too long: $what", System.nanoTime() < end); Thread.sleep(5) }
+        }
+
+        override fun close() {
+            HyEngine.state = HyEngine.IDLE
+            HyEngine.socks = null
+            cores.forEach { it.destroyForcibly().waitFor() }
+            field("proc").set(svc, null)
+        }
+    }
+
+    /** the phone's DNS on its new network */
+    @org.robolectric.annotation.Implements(android.net.Network::class)
+    class NetworkNames : org.robolectric.shadows.ShadowNetwork() {
+        @org.robolectric.annotation.Implementation
+        @Suppress("unused")
+        fun getAllByName(host: String): Array<InetAddress> { asked.add(host); return answer(host) }
+
+        companion object {
+            val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+            @Volatile var answer: (String) -> Array<InetAddress> = { throw java.net.UnknownHostException(it) }
+            fun say(vararg ips: String) { asked.clear(); answer = { ips.map { a -> InetAddress.getByName(a) }.toTypedArray() } }
+        }
+    }
+
+    /** Wi-Fi to mobile data, and the server's name leads elsewhere there: the way to the old address is dead for certain and is never waited for */
+    @Test
+    @Config(shadows = [NetworkNames::class])
+    fun a_server_that_moved_with_the_network_is_followed_at_once() {
+        NetworkNames.say("198.51.100.7")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth, page = Page.SILENT).use { old ->
+            FakeSocks(auth).use { fresh ->
+                Tunnel(old.socks) { fresh.socks }.use { t ->
+                    val (healed, ms) = timed { t.svc.heal(networkChanged = true) }
+                    assertTrue(healed)
+                    assertEquals("one new card, for the new address", listOf("198.51.100.7"), t.starts.toList())
+                    assertEquals("the dead way was not asked", 0, old.names.size)
+                    assertEquals("one question to the DNS", listOf("de.example.com"), NetworkNames.asked.toList())
+                    assertTrue("$ms ms", ms < KankiHyService.HANDOVER_ALIVE_MS)
+                }
+            }
+        }
+    }
+
+    /** the same address, but the core's sockets stayed on the network that is gone: 1.5 s, not 8, and then the slow line gets its full time */
+    @Test
+    @Config(shadows = [NetworkNames::class])
+    fun a_way_that_died_with_the_network_is_replaced_in_a_moment() {
+        NetworkNames.say("203.0.113.9")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth, page = Page.SILENT).use { old ->
+            FakeSocks(auth, delayMs = 2_500).use { slow ->
+                Tunnel(old.socks) { slow.socks }.use { t ->
+                    val t0 = System.nanoTime()
+                    assertTrue("a slow answer after the restart is an answer", t.svc.heal(networkChanged = true))
+                    assertEquals("once, behind the same card", listOf("same"), t.starts.toList())
+                    val ms = (t.startedAt.single() - t0) / 1_000_000
+                    assertTrue("$ms ms", ms in KankiHyService.HANDOVER_ALIVE_MS - 50..KankiHyService.HANDOVER_ALIVE_MS + 2_000)
+                    assertEquals("the name was asked a moment before", 1, NetworkNames.asked.size)
+                }
+            }
+        }
+    }
+
+    /** a tunnel that lives on after the change (WireGuard roams by itself) is left alone, and the usual health check still waits for a slow line */
+    @Test
+    @Config(shadows = [NetworkNames::class])
+    fun a_tunnel_that_answers_is_never_restarted() {
+        NetworkNames.say("203.0.113.9")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth).use { good ->
+            Tunnel(good.socks) { error("restarted") }.use { t -> assertTrue(t.svc.heal(networkChanged = true)); assertEquals(0, t.starts.size) }
+        }
+        FakeSocks(auth, delayMs = 2_500).use { slow ->
+            Tunnel(slow.socks) { error("restarted") }.use { t -> assertTrue(t.svc.heal()); assertEquals(0, t.starts.size) }
+        }
+    }
+
+    /** the lift: Wi-Fi, mobile data, Wi-Fi within seconds. The check about a network that is gone lets go at once, and only one core lives */
+    @Test
+    @Config(shadows = [NetworkNames::class])
+    fun a_second_change_never_waits_behind_the_first() {
+        NetworkNames.say("203.0.113.9")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth, page = Page.SILENT).use { silent ->
+            FakeSocks(auth).use { fresh ->
+                val proxies = java.util.concurrent.ConcurrentLinkedQueue(listOf(silent.socks, fresh.socks))
+                Tunnel(silent.socks) { proxies.remove() }.use { t ->
+                    t.moveTo(101)
+                    t.until("the core on the first network") { t.starts.size == 1 && silent.names.size == 2 }
+                    NetworkNames.say("198.51.100.7")
+                    val t0 = System.nanoTime()
+                    t.moveTo(102)
+                    t.until("the core on the second network") { t.starts.size == 2 }
+                    val ms = (t.startedAt[1] - t0) / 1_000_000
+                    assertTrue("it waited for the first check: $ms", ms < 3_000)
+                    assertEquals(listOf("same", "198.51.100.7"), t.starts.toList())
+                    t.until("the new way is checked") { fresh.names.size == 1 }
+                    assertEquals("the same network again changes nothing", 2, t.apply { moveTo(102) }.starts.size)
+                }
+            }
         }
     }
 
@@ -314,16 +497,30 @@ class NetworkHardeningTest {
     fun tun2socks_settings_are_one_file_per_run() {
         val socks = LocalSocks(SocksAuth("ku", "kp", "127.4.5.6"), 40123)
         java.io.File(app.filesDir, "hev.yaml").writeText("left by 1.54")
-        val a = HevConfig.write(app, 8500, socks)
+        val a = HevConfig.write(app, KankiHyService.tunMtu(emptyList()), socks)
         assertFalse(java.io.File(app.filesDir, "hev.yaml").exists())
-        for (line in listOf("mtu: 8500", "port: 40123", "address: 127.4.5.6", "username: 'ku'", "password: 'kp'")) assertTrue(line, line in a.readText())
+        for (line in listOf("mtu: 1400", "port: 40123", "address: 127.4.5.6", "username: 'ku'", "password: 'kp'")) assertTrue(line, line in a.readText())
         assertTrue("each new connection waits 2 x 200 ms on the phone itself", "\n  pipeline: true\n" in a.readText().substringAfter("socks5:").substringBefore("misc:"))
-        val b = HevConfig.write(app, 8500, socks)
+        val b = HevConfig.write(app, KankiHyService.TUN_MTU, socks)
         assertTrue("a name of its own", a.name != b.name)
         assertEquals("the one before is gone", listOf(b), HevConfig.files(app.noBackupFilesDir))
         assertEquals(app.noBackupFilesDir, b.parentFile)
         HevConfig.clear(app)
         assertTrue(HevConfig.files(app.noBackupFilesDir).isEmpty())
+    }
+
+    /** the card's packets must fit the road outside the phone (8500 before 1.57.1 fitted only the phone itself); the config's own line still counts */
+    @Test
+    fun the_card_of_tun2socks_has_the_size_of_an_internet_packet() {
+        val socks = LocalSocks(SocksAuth("ku", "kp"), 40123)
+        fun hev(cfg: String) = HevConfig.text(KankiHyService.tunMtu(cfg.lines().map { it.trim() }), socks).lines().first { "mtu:" in it }.trim()
+        val cfg = HyUri.wrap("hysteria2://secret@203.0.113.7:443/?sni=a.example#x")
+        assertEquals("mtu: 1400", hev(cfg))
+        assertEquals("mtu: 1320", hev(applyMtu(cfg, "1320")))
+        assertEquals("mtu: 1500", hev(cfg.replace("[Hysteria2]", "MTU = 1500\n[Hysteria2]")))
+        assertEquals("never past one packet of the internet", "mtu: 1500", hev(cfg.replace("[Hysteria2]", "MTU = 9000\n[Hysteria2]")))
+        assertEquals("nor under what IPv6 needs", "mtu: 1280", hev(cfg.replace("[Hysteria2]", "mtu=900\n[Hysteria2]")))
+        assertEquals("not a number", "mtu: 1400", hev(cfg.replace("[Hysteria2]", "MTU = auto\n[Hysteria2]")))
     }
 
     /** Android (Always-On, the VPN settings) must reach the service, and no other app can: BIND_VPN_SERVICE is the system's own signature */
