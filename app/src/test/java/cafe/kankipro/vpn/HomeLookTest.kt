@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -19,10 +21,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -132,8 +136,153 @@ class HomeLookTest {
         show { KankiBackground { MainFrame(KTab.HOME, {}, {}) { if (it == KTab.HOME) HomeContent(ui, HomeActions()) } } }
         for (theme in listOf("vulcan", "malt")) for (state in listOf(VState.OFF, VState.CONNECTING)) {
             change { ThemeState.snap(theme); ui = home(state, KMode.FILTER) }
-            val cold = pixels().count { p -> maxOf(p shr 8 and 255, p and 255) > (p shr 16 and 255) + 5 }
-            assertEquals("$theme $state: pixels bluer or greener than red", 0, cold)
+            assertEquals("$theme $state: pixels bluer or greener than red", 0, pixels().count(::cold))
+        }
+        // the live lights of the button and of both modes, on their way and at rest (the rest of a live screen has a flag and a green ping)
+        for (theme in listOf("vulcan", "malt")) for (mode in KMode.entries) for (state in listOf(VState.CONNECTING, VState.ON, VState.DISCONNECTING)) for (ms in listOf(200L, 900L)) {
+            change(ms) { ThemeState.snap(theme); ui = home(state, mode) }
+            val orb = Guide.targets.getValue("connect")
+            val row = pixels().copyOfRange(wide * orb.top.toInt(), wide * orb.bottom.toInt())
+            assertEquals("$theme $mode $state after $ms ms", 0, row.count(::cold))
+        }
+    }
+
+    private fun cold(p: Int) = maxOf(p shr 8 and 255, p and 255) > (p shr 16 and 255) + 5
+
+    /** the frames of [ms] in which something asked to be drawn again (a layer asks once until it is drawn, so each frame is drawn here) */
+    private fun redraws(ms: Long): Int {
+        var n = 0
+        val count = android.view.ViewTreeObserver.OnPreDrawListener { n++; true }
+        rule.runOnUiThread { content.viewTreeObserver.addOnPreDrawListener(count) }
+        repeat((ms / 16).toInt()) {
+            rule.mainClock.advanceTimeByFrame()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            pixels()
+        }
+        rule.runOnUiThread { content.viewTreeObserver.removeOnPreDrawListener(count) }
+        return n
+    }
+
+    /** the button and the two modes stand still while nothing is connected: a phone that waits on this screen spends nothing on them */
+    @Test
+    fun nothing_is_drawn_again_while_it_is_off() {
+        var ui by mutableStateOf(home(VState.OFF, KMode.GAME))
+        val slot = @Composable { m: KMode ->
+            ModeSlot(m, ui.mode == m, true, 52.dp, false, "m_$m", {}, {}, live = ui.vstate == VState.ON, connecting = ui.vstate == VState.CONNECTING)
+        }
+        show { Column(Modifier.background(Color.Black)) { OrbButton(ui, true, 200.dp) {}; KMode.entries.forEach { slot(it) } } }
+        fun rest() = settle(1_500)
+        rest()
+        assertEquals("off", 0, redraws(800))
+        for (mode in KMode.entries) {
+            for (state in listOf(VState.CONNECTING, VState.ON)) {
+                change { ui = home(state, mode) }
+                val first = pixels()
+                val n = redraws(800)
+                assertTrue("$mode $state lives: $n", n > 20)
+                assertFalse("$mode $state moves", first.contentEquals(pixels()))
+            }
+            change { ui = home(VState.OFF, mode) }
+            rest()
+            assertEquals("off again after $mode", 0, redraws(800))
+        }
+    }
+
+    /** whatever the state, and halfway between two of them, the button never lights a pixel outside its farthest ring, nor a mode outside its glow */
+    @Test
+    fun the_lights_stay_inside_their_own_rings() {
+        var ui by mutableStateOf(home(VState.OFF, KMode.GAME))
+        show {
+            Column(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) { OrbButton(ui, true, 200.dp) {} }
+                Box(Modifier.size(100.dp, 112.dp)) { ModeSlot(KMode.GAME, ui.mode == KMode.GAME, true, 52.dp, false, "m", {}, {}, live = ui.vstate == VState.ON, connecting = ui.vstate == VState.CONNECTING) }
+            }
+        }
+        fun outside(at: String) {
+            val p = pixels()
+            val left = wide - 300 // right to left
+            for (y in 0 until 300) for (x in 0 until 300) if (p[y * wide + left + x] != p[299 * wide + left]) {
+                assertTrue("$at: $x,$y", Offset(x + .5f - 150f, y + .5f - 150f).getDistance() <= 100 * RING_REACH + 1f)
+            }
+            val slot = wide - 100
+            // the circle's middle is the slot's; its name begins 10 dp under it
+            for (y in 300 until 356 + 26 + 10) for (x in 0 until 100) if (p[y * wide + slot + x] != p[300 * wide + slot]) {
+                assertTrue("$at: mode $x,$y", Offset(x + .5f - 50f, y + .5f - 356f).getDistance() <= 26 + 6 + 5 + 1f)
+            }
+        }
+        outside("off")
+        for (mode in KMode.entries) for (state in listOf(VState.CONNECTING, VState.ON, VState.DISCONNECTING, VState.OFF)) for (ms in listOf(90L, 180L, 900L)) {
+            change(ms) { ui = home(state, mode) }
+            outside("$mode $state $ms")
+        }
+    }
+
+    /** a touch presses the button straight in, the same on every side, and lets it out again: it never moves sideways towards a mode */
+    @Test
+    fun a_touch_presses_the_button_in_and_never_moves_it_aside() {
+        var taps = 0
+        show { Box(Modifier.size(300.dp).background(Color.Black).testTag("room"), contentAlignment = Alignment.Center) { OrbButton(home(VState.OFF, KMode.GAME), true, 200.dp) { taps++ } } }
+        val left = wide - 300
+        /** the first and the last lit pixel of the row through its middle */
+        fun edges(): Pair<Int, Int> { val p = pixels(); val lit = (0 until 300).filter { p[150 * wide + left + it] != p[299 * wide + left] }; return lit.first() to lit.last() }
+        val rest = edges()
+        assertEquals("centred", 299, rest.first + rest.second)
+        rule.onNodeWithTag("room").performTouchInput { down(center) }
+        settle(900)
+        val pressed = edges()
+        assertTrue("$rest -> $pressed", pressed.first - rest.first in 2..5)
+        assertEquals("the same on both sides", 299f, (pressed.first + pressed.second).toFloat(), 1f)
+        rule.onNodeWithTag("room").performTouchInput { up() }
+        settle(1_500)
+        assertEquals(1, taps)
+        assertEquals("out again", rest, edges())
+        // even a quick tap is seen, and no moment of it is wider or beside the middle
+        rule.onNodeWithTag("room").performTouchInput { down(center); up() }
+        val seen = (0 until 60).map { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle(); edges() }
+        assertTrue("$seen", seen.any { it.first > rest.first })
+        for (e in seen) assertEquals("$e", 299f, (e.first + e.second).toFloat(), 1f)
+    }
+
+    /** connecting lights the chosen mode without moving it: its circle and its name keep their places through every state */
+    @Test
+    fun a_mode_that_comes_alive_keeps_its_place() {
+        var ui by mutableStateOf(home(VState.OFF, KMode.GAME))
+        show { Box(Modifier.size(360.dp, 700.dp)) { HomeContent(ui, HomeActions()) } }
+        fun places() = listOf("mode_game", "mode_filter").flatMap { listOf(Guide.targets.getValue(it), bounds("label_$it")) } + Guide.targets.getValue("connect")
+        for (english in listOf(false, true)) {
+            change { en = english; LangState.lang = if (english) "en" else "fa"; ui = home(VState.OFF, KMode.GAME) }
+            val before = places()
+            for (state in listOf(VState.CONNECTING, VState.ON, VState.DISCONNECTING, VState.OFF)) for (ms in listOf(100L, 1_000L)) {
+                change(ms) { ui = home(state, KMode.GAME) }
+                assertEquals("$english $state $ms", before, places())
+            }
+        }
+    }
+
+    /** the card under the button says which mode the live tunnel has, and one name for one protocol, connected or not */
+    @Test
+    fun the_card_names_the_mode_and_the_protocol_of_the_tunnel() {
+        fun on(mode: KMode, city: String?, proto: String = "amneziawg", tunnel: Boolean? = true) = home(VState.ON, mode).copy(server = ServerChipUi("🇳🇱", "Netherlands", city, proto, tunnel))
+        var ui by mutableStateOf(on(KMode.GAME, "آمستردام"))
+        show { Box(Modifier.size(393.dp, 760.dp)) { HomeContent(ui, HomeActions()) } }
+        fun said(t: String) = assertEquals(t, 1, rule.onAllNodesWithTextCount(t))
+        said("گیمینگ · آمستردام")
+        said("Netherlands · Amnezia")
+        change { ui = on(KMode.FILTER, "آمستردام") }
+        said("آمستردام")
+        change { ui = on(KMode.FILTER, null) }
+        said("سرور انتخابی")
+        change { LangState.lang = "en"; en = true; ui = on(KMode.GAME, "Amsterdam", "amneziawg-direct", null) }
+        said("Gaming · Amsterdam")
+        said("Netherlands · Amnezia")
+        change { ui = on(KMode.GAME, null, "hysteria2", false) }
+        assertEquals("the mode's own name and the card's", 2, rule.onAllNodesWithTextCount("Gaming"))
+        said("Netherlands · Hysteria2")
+        // before the connection the same name
+        val pins = listOf(MapPin(Geo(52.4, 4.9), "NL", true))
+        for ((proto, name) in listOf("amneziawg-direct" to "Amnezia", "amneziawg" to "Amnezia", "wireguard" to "WireGuard", "hysteria2" to "Hysteria2")) for (side in listOf(null, true, false)) {
+            change { ui = home(VState.OFF, KMode.FILTER, pins).copy(cardName = "NL 1", cardProto = proto, cardTunnel = side) }
+            said("NL 1 · $name")
         }
     }
 

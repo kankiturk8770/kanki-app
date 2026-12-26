@@ -278,7 +278,12 @@ private fun ConnectRow(ui: HomeUi, act: HomeActions, sz: HomeSizes) {
 @Composable
 private fun RowScope.ModeSide(ui: HomeUi, act: HomeActions, m: KMode, target: String, sz: HomeSizes, clear: Modifier) {
     Box(Modifier.weight(1f).then(clear), contentAlignment = Alignment.Center) {
-        Appear(ui.hasAccount) { ModeSlot(m, ui.mode == m, enabled = !ui.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode) }
+        Appear(ui.hasAccount) {
+            ModeSlot(
+                m, ui.mode == m, enabled = !ui.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode,
+                live = ui.vstate == VState.ON, connecting = ui.vstate == VState.CONNECTING,
+            )
+        }
     }
 }
 
@@ -312,8 +317,8 @@ private fun LocationChip(iso: String?, exit: Boolean, modifier: Modifier) {
 
 /** نقطه‌ی وضعیت با هاله‌ی نرم؛ [beat] شدت نورش است و فقط هنگام کشیدن خوانده می‌شود */
 @Composable
-private fun LiveDot(color: Color, beat: () -> Float = { 1f }) {
-    Canvas(Modifier.size(6.dp)) {
+internal fun LiveDot(color: Color, d: Dp = 6.dp, beat: () -> Float = { 1f }) {
+    Canvas(Modifier.size(d)) {
         val r = size.minDimension / 2
         val a = beat()
         drawCircle(color.copy(alpha = color.alpha * .20f * a), r * 2.1f)
@@ -358,15 +363,17 @@ private fun ServerStrip(ui: HomeUi, onPick: () -> Unit) {
 /** نوشته‌های کارت سرور؛ [tunnel]: برچسب «مستقیم» / «تانل»، null یعنی بی برچسب */
 private data class StripText(val flag: String, val title: String, val sub: String, val tunnel: Boolean?)
 
-/** وصل: سرور همان اتصال؛ قطع: سرور انتخابی */
+/** وصل: سرور همان اتصال (گیمینگ: با نشان حالت، «گیمینگ · آمستردام»)؛ قطع: سرور انتخابی. اسم پروتکل همان اسم کارت‌های پنل‌هاست */
 private fun stripText(ui: HomeUi): StripText? {
-    fun name(proto: String, tunnel: Boolean?) = if (tunnel != null) protoLabel(proto) else protoTitle(proto)
-    ui.server?.let { return StripText(it.flag, it.country + " · " + name(it.proto, it.tunnel), it.city ?: tr("سرور انتخابی"), it.tunnel) }
+    ui.server?.let {
+        val cue = if (ui.mode == KMode.GAME) tr("گیمینگ") else null
+        return StripText(it.flag, it.country + " · " + protoLabel(it.proto), listOfNotNull(cue, it.city).joinToString(" · ").ifEmpty { tr("سرور انتخابی") }, it.tunnel)
+    }
     val pick = ui.pins.firstOrNull { it.selected }
     if (!ui.hasAccount || pick == null) return null
     return StripText(
         flagEmoji(pick.iso) ?: "🌐",
-        listOfNotNull(ui.cardName ?: countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { name(it, ui.cardTunnel) }).joinToString(" · "),
+        listOfNotNull(ui.cardName ?: countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { protoLabel(it) }).joinToString(" · "),
         listOfNotNull(tr("سرور انتخابی"), ui.cardRoute).joinToString(" · "),
         ui.cardTunnel,
     )

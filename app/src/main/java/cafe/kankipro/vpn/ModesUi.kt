@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.sin
 
 // دو دکمه‌ی حالت کنار دکمه‌ی اتصال (پنل‌هایشان: SheetsUi.kt)
 
@@ -91,16 +93,29 @@ fun DrawScope.modeLogo(m: KMode, c: Color) {
  * یک حالت کنار دکمه‌ی اتصال: مرکز دایره دقیقاً وسط قاب (هم‌تراز با مرکز دکمه‌ی اتصال) و اسمش با فاصله‌ی [LABEL_GAP] زیر دایره، بی آن‌که
  * دایره را جابه‌جا کند. پهنایش هیچ‌وقت از جایی که ردیف می‌دهد بیشتر نمی‌شود (اسم بلند کمی کوچک می‌شود). off: پلن این حالت را ندارد (کم‌رنگ؛
  * لمسش فقط پیام می‌دهد). guide: اسم این دکمه برای نور آموزش.
+ *
+ * live / connecting: تونل وصل است یا دارد وصل می‌شود. حالت همان تونل زنده دیده می‌شود (حلقه‌ی نور [liveRing] و نقطه‌ای که کنار اسمش می‌تپد) و
+ * حالت دیگر، که تا قطع شدن قفل است، نرم کم‌رنگ می‌شود. هیچ‌کدام اندازه یا جای چیزی را عوض نمی‌کند.
  */
 @Composable
-fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boolean, guide: String, onTap: (KMode) -> Unit, onLong: (KMode) -> Unit) {
+fun ModeSlot(
+    m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boolean, guide: String, onTap: (KMode) -> Unit, onLong: (KMode) -> Unit,
+    live: Boolean = false, connecting: Boolean = false,
+) {
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLong)
+    val alive = animateFloatAsState(if (selected && (live || connecting)) 1f else 0f, orbTween(), label = "modeLive")
+    val lit by remember { derivedStateOf { alive.value > 0f } }
+    // ساعت فقط تا وقتی حلقه دیده می‌شود هست؛ قطع: هیچ چیز این‌جا هر فریم دوباره کشیده نمی‌شود
+    val clock = if (lit) motionTime() else null
+    val shown = animateFloatAsState(if (selected) 1f else if (live) MODE_ASIDE else if (enabled) 1f else .5f, orbTween(), label = "modeAside")
     val under = LABEL_GAP + LABEL_H
     Box(Modifier.fillMaxWidth().height(size + under * 2), contentAlignment = Alignment.Center) {
         // قاب نور آموزش: خود دکمه و اسم زیرش
         Box(Modifier.offset(y = under / 2).requiredSize(size + GLOW * 2, size + under).guideTarget(guide))
-        Box(Modifier.alpha(if (off) .4f else 1f)) { ModeOrb(m, selected, enabled, size, { tap(it) }, { long(it) }) }
+        Box(Modifier.graphicsLayer { alpha = if (off) minOf(.4f, shown.value) else shown.value }) {
+            ModeOrb(m, selected, enabled, size, if (clock == null) Modifier else Modifier.liveRing(size, { alive.value }, clock), { tap(it) }, { long(it) })
+        }
         // حالت فعال: کنار اسمش یک فلش کوچک رو به پایین، یعنی «دوباره بزن: سرورهایش باز می‌شود». جای فلش در هر دو طرف اسم همیشه خالی است، تا
         // اسم در هر حالتی درست زیر دایره بماند
         val open by animateFloatAsState(if (selected) 1f else 0f, tween(STATE_MS), label = "modeArrow")
@@ -110,8 +125,14 @@ fun ModeSlot(m: KMode, selected: Boolean, enabled: Boolean, size: Dp, off: Boole
                 .then(if (selected) Modifier.pressable(enabled = enabled, onClick = { tap(m) }) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(Modifier.width(ARROW + ARROW_GAP))
-            T(m.title, size = 11.5.sp, color = ink, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
+            Box(Modifier.width(ARROW + ARROW_GAP), contentAlignment = Alignment.Center) {
+                if (clock != null) LiveDot(K.Gold, 4.dp) { alive.value * (.74f + .26f * sin(clock.value * 2.4f)) }
+            }
+            T(
+                m.title, size = 11.5.sp, color = ink, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true,
+                // اسم حالت کنار رفته کمتر از دایره‌اش کم‌رنگ می‌شود، تا باز هم خوانده شود
+                modifier = Modifier.weight(1f, fill = false).graphicsLayer { alpha = .5f + .5f * shown.value },
+            )
             Spacer(Modifier.width(ARROW_GAP))
             Canvas(Modifier.size(ARROW).graphicsLayer { alpha = open }) { iconPath("M4 8.5l8 8 8-8", ink, 3.4f) }
         }
@@ -129,18 +150,45 @@ private val ARROW_GAP = 2.dp
 /** درخشش حالت فعال تا این فاصله از لبه‌ی دایره */
 private val GLOW = 6.dp
 
+/** پیدایی حالتی که انتخاب نشده، تا وقتی تونل حالت دیگر وصل است */
+private const val MODE_ASIDE = .38f
+
 /**
- * دکمه‌ی گرد یک حالت، ثابت و بی چرخش: فعال: آیکون روشن، لبه‌ی تمیز رنگ تم و درخشش کم ([raisedCircle])؛ غیرفعال: شیشه‌ی تیره‌ی خاموش و
- * آیکون خاکستری. زدن: انتخاب، و وقتی انتخاب شده پنلش؛ نگه‌داشتن همیشه پنلش.
+ * حلقه‌ی نور حالت زنده دور دایره‌ای به قطر [d]: دو دنباله‌ی روبه‌روی هم با سر روشن که یک‌نواخت می‌چرخند. همه‌اش در همان حاشیه‌ی [GLOW] کشیده
+ * می‌شود. [lit]: ۰ خاموش تا ۱؛ مثل [clock] فقط هنگام کشیدن خوانده می‌شود.
+ */
+private fun Modifier.liveRing(d: Dp, lit: () -> Float, clock: State<Float>): Modifier = drawWithCache {
+    val u = 1.dp.toPx()
+    val r = d.toPx() / 2 + GLOW.toPx() / 2
+    val hot = lerp(K.Gold, Color.White, .45f)
+    val tail = listOf(0f to Color.Transparent, .10f to Color.Transparent, .34f to K.Gold2.copy(alpha = .45f), .5f to hot)
+    val sweep = Brush.sweepGradient(*(tail + tail.map { (at, c) -> at + .5f to c }).toTypedArray())
+    onDrawBehind {
+        val a = lit()
+        val t = clock.value
+        val beat = .82f + .18f * sin(t * 2.4f)
+        rotate(t * 72f % 360f - 90f) {
+            drawCircle(sweep, r, alpha = .30f * a * beat, style = Stroke(4.6f * u))
+            drawCircle(sweep, r, alpha = a, style = Stroke(1.6f * u))
+            for (side in listOf(-r, r)) {
+                drawCircle(K.Gold, 2.8f * u, center + Offset(side, 0f), alpha = .35f * a * beat)
+                drawCircle(hot, 1.5f * u, center + Offset(side, 0f), alpha = a)
+            }
+        }
+    }
+}
+
+/**
+ * دکمه‌ی گرد یک حالت: فعال: آیکون روشن، لبه‌ی تمیز رنگ تم و درخشش کم ([raisedCircle])؛ غیرفعال: شیشه‌ی تیره‌ی خاموش و آیکون خاکستری.
+ * [ring]: حلقه‌ی نور تونل زنده ([liveRing]). زدن: انتخاب، و وقتی انتخاب شده پنلش؛ نگه‌داشتن همیشه پنلش.
  */
 @Composable
-private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode) -> Unit, long: (KMode) -> Unit) {
+private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, ring: Modifier, tap: (KMode) -> Unit, long: (KMode) -> Unit) {
     val ac = K.Gold
     val selA by animateFloatAsState(if (sel) 1f else 0f, tween(300), label = "sel")
     val press = remember { Animatable(1f) }
-    val awake by animateFloatAsState(if (enabled) 1f else .5f, stateTween(), label = "awake")
     Box(
-        Modifier.size(d + GLOW * 2).graphicsLayer { alpha = awake; scaleX = press.value; scaleY = press.value }
+        Modifier.size(d + GLOW * 2).graphicsLayer { scaleX = press.value; scaleY = press.value }
             .pointerInput(m, enabled) {
                 if (enabled) detectTapGestures(
                     onPress = { press.animateTo(.92f, tween(80)); tryAwaitRelease(); press.animateTo(1f, spring(Spring.DampingRatioMediumBouncy)) },
@@ -153,5 +201,6 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, tap: (KMode
         Box(Modifier.size(d).raisedCircle(ac, selA), contentAlignment = Alignment.Center) {
             ModeIcon(m, lerp(K.Sub, lerp(ac, Color.White, .15f), selA), d * .46f)
         }
+        Box(Modifier.matchParentSize().then(ring))
     }
 }
