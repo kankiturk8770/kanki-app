@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
@@ -50,9 +51,11 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
@@ -60,6 +63,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 // رسم نقشه در سه لایه‌ی جدا، تا انیمیشن هیچ‌وقت مرز کشورها را دوباره نکشد: خشکی‌ها (عکس آماده)، خط اتصال و موج‌ها (هر فریم)، سنجاق و نام‌ها
@@ -71,21 +76,28 @@ private const val DOT = 1.7f
 
 /** حرکت دوربین نقشه: نزدیک شدن به سرور با اتصال، برگشتن با قطع، و رفتن از یک سرور به سرور دیگر */
 private const val ZOOM_IN_MS = 450
-private const val ZOOM_OUT_MS = 380
+private const val ZOOM_OUT_MS = 350
 private const val MOVE_MS = 420
 
-/** کمان اتصال: کشیده شدن از شما تا سرور (بسته‌های نور فقط بعد از آن راه می‌افتند)، و محو شدنش با قطع */
-private const val TRACE_MS = 450
-private const val ROUTE_OUT_MS = 200
+/** کمان اتصال: کمی بعد از شروع زوم از شما تا سرور کشیده می‌شود (بسته‌های نور فقط بعد از آن راه می‌افتند)، و با قطع محو می‌شود */
+private const val TRACE_AT_MS = 50
+private const val TRACE_MS = 400
+private const val ROUTE_OUT_MS = 250
 
-/** کمترین خمیدگی کمان، برای کشورهای نزدیک هم */
+/** سنجاقی که کشورش عوض شده: سر جای خودش محو و کوچک می‌شود، تا این اندازه، و تازه همین‌طور سر جای خودش پیدا می‌شود */
+private const val PIN_MS = 200
+private const val PIN_SMALL = .84f
+
+/** کمترین خمیدگی کمان، برای کشورهای نزدیک هم، و سهمی از بلندی نقشه که کمان بالاتر از آن نمی‌رود */
 private val MIN_LIFT = 40.dp
+private const val ARC_TOP = .08f
 
 /**
- * یک نمای کامل نقشه، همه با طول و عرض جغرافیایی؛ دوربین، سنجاق، نقطه‌های سرورهای دیگر ([dots]) و «شما» با هم از یک صحنه به صحنه‌ی بعدی
- * می‌روند. همه‌ی لایه‌ها فقط همین را می‌خوانند، پس هیچ فریمی نیست که نیمی از سرور تازه و نیمی از سرور قبلی باشد.
+ * یک نمای کامل نقشه، همه با طول و عرض جغرافیایی؛ دوربین، نقطه‌های سرورهای دیگر ([dots]) و «شما» با هم از یک صحنه به صحنه‌ی بعدی می‌روند. همه‌ی
+ * لایه‌ها فقط همین را می‌خوانند، پس هیچ فریمی نیست که نیمی از سرور تازه و نیمی از سرور قبلی باشد. [tag]: گوشه‌ی نوشته‌ی «شما» نسبت به نقطه‌اش
+ * (پیکسل، [youLabel]).
  */
-private data class MapScene(val view: MapView, val pin: MapPin?, val dots: List<Geo>, val you: Geo?, val userIso: String?, val live: Boolean)
+internal data class MapScene(val view: MapView, val pin: MapPin?, val dots: List<Geo>, val you: Geo?, val tag: Offset, val userIso: String?, val live: Boolean)
 
 private fun glide(a: Geo?, b: Geo?, t: Float): Geo? = when {
     a == null -> b
@@ -95,7 +107,7 @@ private fun glide(a: Geo?, b: Geo?, t: Float): Geo? = when {
 
 /** صحنه‌ی روی صفحه و راه رسیدن به آن: [t] از ۰ (همان که روی صفحه بود، [from]) تا ۱ ([scene]) */
 @Stable
-private class MapStage(first: MapScene, private var size: IntSize) {
+internal class MapStage(first: MapScene, private var size: IntSize) {
     var scene by mutableStateOf(first)
         private set
     var from by mutableStateOf(first)
@@ -103,38 +115,59 @@ private class MapStage(first: MapScene, private var size: IntSize) {
     var t by mutableFloatStateOf(1f)
         private set
 
+    /** سنجاقی که دارد می‌رود، و پیدایی‌اش وقتی رفتنش شروع شد */
+    var gone by mutableStateOf<MapPin?>(null)
+        private set
+    private var goneFrom = 1f
+
+    /** پیدایی سنجاق این صحنه؛ همان ساعتی که [gone] را می‌برد */
+    var pinSeen by mutableFloatStateOf(1f)
+        private set
+
     val view: MapView get() = from.view.lerp(scene.view, t)
     val you: Geo? get() = glide(from.you, scene.you, t)
-    val pinGeo: Geo? get() = glide(from.pin?.geo, scene.pin?.geo, t)
+    val tag: Offset get() = lerp(from.tag, scene.tag, t)
+
+    /** جای سنجاق این صحنه: فقط در همان کشور جابه‌جا می‌شود (جای دقیق‌تر خروجی)، هیچ‌وقت از کشوری به کشور دیگر سر نمی‌خورد */
+    val pinGeo: Geo? get() = scene.pin?.let { p -> from.pin?.takeIf { it.iso == p.iso }?.let { glide(it.geo, p.geo, t) } ?: p.geo }
+    val goneSeen: Float get() = goneFrom * (1f - pinSeen)
 
     /** پیدایی چیزی که در صحنه‌ی قبلی بود ([before]) یا در این صحنه هست ([now])؛ آنچه تازه آمده یا رفته نرم پیدا و محو می‌شود */
     fun seen(before: Boolean, now: Boolean): Float = if (before && now) 1f else if (now) t else if (before) 1f - t else 0f
 
     /**
-     * رفتن به صحنه‌ی تازه از همان جایی که الان روی صفحه است، حتی وسط حرکت قبلی. با عوض شدن اندازه‌ی قاب، یا وقتی خود صفحه هنوز دارد پیدا می‌شود
-     * ([jump])، حرکتی نیست.
+     * رفتن به صحنه‌ی تازه از همان جایی که الان روی صفحه است، حتی وسط حرکت قبلی. فقط اندازه‌ی تازه‌ی قاب، آن هم پیش از آن که صفحه جا افتاده باشد
+     * ([settled])، بی حرکت است؛ عوض شدن سرور یا هشدار روی نقشه، هم‌زمان با وصل یا قطع هم، هیچ‌وقت نمی‌پرد.
      */
-    suspend fun go(next: MapScene, frame: IntSize, jump: Boolean) {
+    suspend fun go(next: MapScene, frame: IntSize, settled: Boolean) {
         if (next == scene && frame == size) return
-        val resized = jump || frame != size
+        val jump = frame != size && !settled
         val ms = when {
             next.live && !scene.live -> ZOOM_IN_MS
             !next.live && scene.live -> ZOOM_OUT_MS
             else -> MOVE_MS
         }
-        val now = scene.copy(view = view, you = you, pin = scene.pin?.let { p -> pinGeo?.let { p.copy(geo = it) } })
+        val now = scene.copy(view = view, you = you, tag = tag, pin = scene.pin?.let { p -> pinGeo?.let { p.copy(geo = it) } })
+        val swap = next.pin?.iso != scene.pin?.iso
+        if (swap) { gone = now.pin; goneFrom = pinSeen; pinSeen = 0f }
         size = frame
         scene = next
-        from = if (resized) next else now
-        t = if (resized) 1f else 0f
-        if (!resized) animate(0f, 1f, animationSpec = tween(ms, easing = FastOutSlowInEasing)) { v, _ -> t = v }
+        from = if (jump) next else now
+        t = if (jump) 1f else 0f
+        if (jump) pinSeen = 1f
+        coroutineScope {
+            if (pinSeen < 1f) launch {
+                animate(pinSeen, 1f, animationSpec = tween((PIN_MS * (1f - pinSeen)).toInt(), easing = FastOutSlowInEasing)) { v, _ -> pinSeen = v }
+            }
+            if (t < 1f) animate(0f, 1f, animationSpec = tween(ms, easing = FastOutSlowInEasing)) { v, _ -> t = v }
+        }
     }
 }
 
 /**
  * نقشه‌ی جهان (فقط نمایش، لمس نمی‌شود). تمام کشورهای جهان از داده‌ی Natural Earth؛ کشور شما به لهجه‌ی روشن تم و کشور سرور به رنگ اصلی آن.
  * زمینه‌اش کاملاً شفاف است. فقط سرور فعال سنجاق «پرچم روی میله» و برچسب دارد؛ بقیه‌ی سرورها نقطه‌های کوچک‌اند. «شما» یک نقطه‌ی راداری روی زمین است
- * (اگر هم‌کشور سرور باشد کمی کنار می‌رود). قطع: نمای کلی دور شما و سرورها، بی هیچ خطی؛ در حال اتصال: خط‌چین محو ([route])؛ وصل: زوم متعادل
+ * (اگر هم‌کشور سرور باشد کمی کنار می‌رود) و اسمش همیشه آن طرف نقطه که کمان نیست. قطع: نمای کلی دور شما و سرورها، بی هیچ خطی؛ در حال اتصال: خط‌چین محو ([route])؛ وصل: زوم متعادل
  * روی جعبه‌ی شما و سرور، کمانی که از پای شما تا پای میله‌ی سرور کشیده می‌شود و بعد نورهایی که رویش به سرور می‌روند.
  * [topInset]: نوار بالای نقشه که زیر یک هشدار است: پرچم، برچسب و «شما» همه زیر آن قاب می‌شوند.
  */
@@ -145,46 +178,60 @@ fun WorldMap(countries: List<Country>?, pins: List<MapPin>, user: Geo?, userIso:
         val size = IntSize(constraints.maxWidth, constraints.maxHeight)
         if (size.width < 2 || size.height < 2) return@BoxWithConstraints
         val cover = with(density) { topInset.toPx() }.coerceIn(0f, size.height * .5f)
-        val live = route == RouteMode.LIVE
-        val next = remember(size, density, cover, pins, user, userIso, live) { mapScene(size, density, cover, pins, user, userIso, live) }
+        val tm = rememberTextMeasurer(cacheSize = 24)
+        val font = if (LangState.en) Poppins else Vazir
+        // اندازه‌ی متن‌های نقشه با dp است، نه فونت گوشی؛ نقشه یک تصویر است
+        val label = remember(tm, font, density, LangState.en) { tm.measure(tr("شما"), TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = with(density) { 10.dp.toSp() })) }
+        val next = remember(size, density, cover, pins, user, userIso, route, label) { mapScene(size, density, cover, pins, user, userIso, route, label.size) }
         val stage = remember { MapStage(next, size) }
         val settled = LocalSettled.current
-        LaunchedEffect(next, size) { stage.go(next, size, jump = !settled()) }
+        LaunchedEffect(next, size) { stage.go(next, size, settled()) }
 
         // نقشه‌ای که هنوز خوانده نشده: خشکی‌ها، سنجاق‌ها و «شما» یک‌جا و با هم پیدا می‌شوند، نه سنجاق‌ها تنها روی سیاهی
         val shown by animateFloatAsState(if (countries != null) 1f else 0f, tween(400, easing = LinearOutSlowInEasing), label = "map")
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) {
             LandLayer(countries, stage)
-            RouteLayer(stage, route, live, next.pin?.geo)
-            MarkLayer(stage, cover)
+            RouteLayer(stage, route, next.pin)
+            MarkLayer(stage, cover, tm, font, label)
         }
     }
 }
 
-/** قاب نقشه و جای همه‌چیز در آن */
-private fun mapScene(size: IntSize, density: Density, cover: Float, pins: List<MapPin>, user: Geo?, userIso: String?, live: Boolean): MapScene = with(density) {
+/** قاب نقشه و جای همه‌چیز در آن. [label]: اندازه‌ی نوشته‌ی «شما» */
+internal fun mapScene(size: IntSize, density: Density, cover: Float, pins: List<MapPin>, user: Geo?, userIso: String?, route: RouteMode, label: IntSize): MapScene = with(density) {
     val w = size.width.toFloat()
     val h = size.height.toFloat()
     val aspect = (w / h).toDouble()
-    // حاشیه‌ی امن: دست‌کم ۲۸٪ / ۱۸٪، و روی کارت کوتاه به اندازه‌ی واقعی میله، پرچم و برچسب (dp)، تا هیچ‌کدام بریده نشود
+    val live = route == RouteMode.LIVE
+    val inset = 4.dp.toPx()
+    // جای دقیق کاربر هنوز معلوم نیست: همان کشورش
+    val home = user ?: geoOfIso(userIso)
+    // حاشیه‌ی امن: دست‌کم ۲۸٪ / ۱۸٪، و روی کارت کوتاه به اندازه‌ی واقعی میله، پرچم و برچسب (dp)، تا هیچ‌کدام بریده نشود؛ پایین به اندازه‌ی «شما» زیر نقطه‌اش
     val top = maxOf(SAFE_TOP, (((POLE_ON + BADGE_ON + 34f).dp.toPx() + cover) / h).toDouble()).coerceAtMost(if (cover > 0f) .78 else .6)
     val side = maxOf(SAFE_SIDE, (52.dp.toPx() / w).toDouble()).coerceAtMost(.4)
-    val bottom = maxOf(SAFE_BOTTOM, (24.dp.toPx() / h).toDouble()).coerceAtMost(.9 - top)
+    val bottom = maxOf(SAFE_BOTTOM, ((YOU_GAP.dp.toPx() + label.height + inset) / h).toDouble()).coerceAtMost(.9 - top)
     val sel = pins.firstOrNull { it.selected }
-    val all = pins.map { it.geo } + listOfNotNull(user)
-    val view = if (live) frameView(listOfNotNull(user, sel?.geo).ifEmpty { all }, aspect, 16.0, top, side, bottom) else frameView(all, aspect, 30.0, top, side, bottom)
+    val safe = safePoints(home, userIso)
+    val all = pins.map { it.geo } + listOfNotNull(home) + safe
+    val view = if (live) frameView(if (home == null && sel == null) all else listOfNotNull(home, sel?.geo) + safe, aspect, 16.0, top, side, bottom)
+        else frameView(all, aspect, 30.0, top, side, bottom)
     // شما: روی زمین، همیشه داخل کشور خودتان. اگر روی پای میله‌ی سرور می‌افتد (هم‌شهر یا خیلی نزدیک)، به نقطه‌ی داخلی کشورتان (نقطه‌ی برچسب
     // Natural Earth) می‌رود؛ اگر آن هم نزدیک است، کمی پایین‌تر از پای میله (هرگز به کشور دیگر)
     val apart = 18.dp.toPx()
     val server = sel?.let { view.project(it.geo, w, h) }
-    val you = user?.let { u ->
+    val you = home?.let { u ->
         fun clear(g: Geo) = server == null || (view.project(g, w, h) - server).getDistance() >= apart
         when {
             clear(u) -> u
             else -> MapData.label(userIso)?.takeIf { clear(it) } ?: sel?.geo?.let { Geo(it.lat - apart / h * (view.lat0 - view.lat1), it.lon) }
         }
     }
-    MapScene(view, sel, pins.filter { !it.selected }.map { it.geo }, you, userIso, live)
+    // نوشته‌ی «شما» آن طرف نقطه که کمان (یا خط‌چین اتصال) از آن بیرون نمی‌رود؛ بی خط، زیر نقطه
+    val tag = you?.let { view.project(it, w, h) }?.let { at ->
+        val leave = if (server == null || route == RouteMode.NONE) Offset.Zero else arcControl(at, server, MIN_LIFT.toPx(), h * ARC_TOP) - at
+        youLabel(at, leave, Size(label.width.toFloat(), label.height.toFloat()), YOU_GAP.dp.toPx(), Size(w, h), inset) - at
+    } ?: Offset.Zero
+    MapScene(view, sel, pins.filter { !it.selected }.map { it.geo }, you, tag, userIso, live)
 }
 
 // ------------------------------------------------------------------ لایه‌ی ثابت: خشکی‌ها
@@ -318,17 +365,43 @@ private val edgeMaskH = Brush.horizontalGradient(0f to Color.Transparent, .08f t
 
 // ------------------------------------------------------------------ لایه‌ی زنده: خط اتصال، بسته‌های نور و موج‌ها
 
-/** کمان اتصال: [trace] چقدرش کشیده شده، [alpha] پیدا بودنش، [to] سروری که کمان به آن می‌رود (تا پایان محو شدن همان می‌ماند) */
+/**
+ * کمان اتصال: [trace] چقدرش کشیده شده، [alpha] پیدا بودنش، [to] سروری که کمان به آن می‌رود (تا پایان محو شدن همان می‌ماند). [gen] نسل کمان است: هر
+ * شروع و هر پایان نسل تازه‌ای است، و بسته‌های نور فقط با ساعت نسلی راه می‌روند که کمانش همین حالا کامل شده ([whole])، از ثانیه‌ی صفر.
+ */
 @Stable
-private class RouteMotion {
+internal class RouteMotion {
     var trace by mutableFloatStateOf(0f)
+        private set
     var alpha by mutableFloatStateOf(0f)
-    var to by mutableStateOf<Geo?>(null)
+        private set
+    var to by mutableStateOf<MapPin?>(null)
+        private set
+    var gen by mutableIntStateOf(0)
+        private set
+    private var drawn by mutableIntStateOf(-1)
 
-    /** کمان کامل شده و هنوز پیداست: بسته‌های نور فقط همین وقت هستند */
-    val whole by derivedStateOf { trace >= 1f && alpha > 0f }
+    val whole: Boolean get() = drawn == gen
 
-    suspend fun hide() = animate(alpha, 0f, animationSpec = tween(ROUTE_OUT_MS, easing = LinearEasing)) { v, _ -> alpha = v }
+    /** جای دقیق‌تر همان سرور (کشورش همان است): کمان با سنجاق می‌رود، از نو کشیده نمی‌شود */
+    fun follow(pin: MapPin?) { if (pin != null && pin.iso == to?.iso) to = pin }
+
+    suspend fun draw(pin: MapPin) {
+        gen++
+        trace = 0f
+        to = pin
+        alpha = 1f
+        animate(0f, 1f, animationSpec = tween(TRACE_MS, TRACE_AT_MS, FastOutSlowInEasing)) { v, _ -> trace = v }
+        drawn = gen
+    }
+
+    suspend fun hide() {
+        if (alpha <= 0f) return
+        // نورهایش هم با خود خط محو می‌شوند، و با رفتنش نسل تمام است
+        animate(alpha, 0f, animationSpec = tween(ROUTE_OUT_MS, easing = LinearEasing)) { v, _ -> alpha = v }
+        gen++
+        trace = 0f
+    }
 }
 
 /** کمان و طولش برای دو سر [a] و [b]؛ فقط وقتی دو سر جابه‌جا شوند (حرکت دوربین) از نو ساخته می‌شود */
@@ -350,49 +423,68 @@ private class ArcShape {
     fun at(q: Float): Offset = measure.getPosition(measure.length * q.coerceIn(0f, 1f))
 }
 
+/** کمان اتصال به [server] تا [live] است. فقط اتصال تازه یا کشور دیگر آن را از نو می‌کشد، نه جای دقیق‌تر خروجی که کمی بعد از وصل شدن می‌رسد */
 @Composable
-private fun RouteLayer(stage: MapStage, route: RouteMode, live: Boolean, server: Geo?) {
+internal fun rememberRoute(live: Boolean, server: MapPin?): RouteMotion {
     val m = remember { RouteMotion() }
-    LaunchedEffect(live, server) {
-        if (!live || server == null) { if (m.alpha > 0f) m.hide(); return@LaunchedEffect }
-        if (m.alpha > 0f && m.to != server) m.hide()
-        m.to = server
-        m.trace = 0f
-        m.alpha = 1f
-        animate(0f, 1f, animationSpec = tween(TRACE_MS, easing = FastOutSlowInEasing)) { v, _ -> m.trace = v }
+    LaunchedEffect(live, server?.iso) {
+        m.hide()
+        if (live && server != null) m.draw(server)
     }
+    LaunchedEffect(server) { m.follow(server) }
+    return m
+}
+
+/**
+ * ثانیه‌های گذشته از کامل شدن همین نسل کمان (null: هنوز کامل نیست). هر نسل ساعت خودش را دارد که از صفر راه می‌افتد: اولین نور همیشه از «شما»
+ * بیرون می‌آید، هیچ‌وقت از وسط راه. [whole] موقع کشیدن هم پرسیده می‌شود، تا نور نسل قبلی حتی یک فریم روی کمان تازه نماند.
+ */
+@Composable
+internal fun RouteMotion.seconds(): () -> Float? {
+    val clock = if (whole) key(gen) { motionTime() } else null
+    return { clock?.value?.takeIf { whole } }
+}
+
+@Composable
+private fun RouteLayer(stage: MapStage, route: RouteMode, server: MapPin?) {
+    val m = rememberRoute(route == RouteMode.LIVE, server)
     // خط‌چین محو فقط وقتی واقعاً در حال وصل شدن است؛ قطع هیچ خطی نیست که اتصال به نظر بیاید
     val pend by animateFloatAsState(if (route == RouteMode.PENDING) 1f else 0f, tween(if (route == RouteMode.PENDING) 350 else ROUTE_OUT_MS), label = "pend")
     val clock = motionTime()
-    // ساعت بسته‌ها هر بار تازه از صفر ساخته می‌شود، درست وقتی کمان کامل شد: هیچ نوری وسط راه پیدا نمی‌شود
-    val packets = if (m.whole) key(m.to) { motionTime() } else null
+    val packets = m.seconds()
     val arc = remember { ArcShape() }
+    val dashes = remember { listOf(ArcShape(), ArcShape()) }
     Spacer(
         Modifier.fillMaxSize().graphicsLayer { }.drawBehind {
             val w = size.width
             val h = size.height
             val v = stage.view
             val you = stage.you?.let { v.project(it, w, h) }
-            val top = h * .08f
+            val top = h * ARC_TOP
             if (you != null) {
                 val ring = 4.dp.toPx()
+                val room = YOU_WAVE.dp.toPx() - ring
                 for (k in 0 until 2) {
                     val p = (clock.value / 2f + k * .5f) % 1f
-                    drawCircle(K.UserCountry.copy(alpha = (1 - p) * .6f * stage.seen(stage.from.you != null, stage.scene.you != null)), ring * (1f + p * 2.2f), you, style = Stroke(1.dp.toPx()))
+                    drawCircle(K.UserCountry.copy(alpha = (1 - p) * .6f * stage.seen(stage.from.you != null, stage.scene.you != null)), ring + room * p, you, style = Stroke(1.dp.toPx()))
                 }
             }
-            val pinPt = stage.pinGeo?.let { v.project(it, w, h) }
-            if (you != null && pinPt != null && pend > .01f) {
+            if (you != null && pend > .01f) {
                 val sw = 1.3.dp.toPx()
-                arc.set(you, pinPt, MIN_LIFT.toPx(), top)
-                drawPath(
-                    arc.path, K.Gold.copy(alpha = .38f * pend),
-                    style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 2.4f, sw * 3.6f), -(clock.value / 1.8f % 1f) * sw * 6f)),
-                )
+                // سرور که وسط اتصال پیدا یا عوض شود، خط‌چین قبلی با سنجاقش محو و خط‌چین تازه با سنجاق تازه پیدا می‌شود
+                for ((shape, geo, a) in listOf(Triple(dashes[0], stage.pinGeo, stage.pinSeen), Triple(dashes[1], stage.gone?.geo, stage.goneSeen))) {
+                    if (geo == null || a <= .01f) continue
+                    shape.set(you, v.project(geo, w, h), MIN_LIFT.toPx(), top)
+                    drawPath(
+                        shape.path, K.Gold.copy(alpha = .38f * pend * a),
+                        style = Stroke(sw, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(sw * 2.4f, sw * 3.6f), -(clock.value / 1.8f % 1f) * sw * 6f)),
+                    )
+                }
             }
-            val end = m.to?.let { v.project(it, w, h) }
-            if (m.alpha <= 0f || end == null) return@drawBehind
-            val sec = packets?.value
+            val to = m.to
+            if (m.alpha <= 0f || to == null) return@drawBehind
+            val end = v.project(stage.pinGeo?.takeIf { stage.scene.pin?.iso == to.iso } ?: to.geo, w, h)
+            val sec = packets()
             sec?.let { arrivalWave(it) }?.let { p -> drawCircle(K.Gold.copy(alpha = (1 - p) * (1 - p) * .55f * m.alpha), (3f + 15f * p).dp.toPx(), end, style = Stroke((1.5f - .9f * p).dp.toPx())) }
             if (you == null) return@drawBehind
             arc.set(you, end, MIN_LIFT.toPx(), top)
@@ -438,9 +530,7 @@ private fun DrawScope.glowDot(o: Offset, halo: Float, core: Float, alpha: Float)
 // ------------------------------------------------------------------ لایه‌ی نشان‌ها: سنجاق سرور، سرورهای دیگر و «شما»
 
 @Composable
-private fun MarkLayer(stage: MapStage, cover: Float) {
-    val tm = rememberTextMeasurer(cacheSize = 24)
-    val font = if (LangState.en) Poppins else Vazir
+private fun MarkLayer(stage: MapStage, cover: Float, tm: TextMeasurer, font: FontFamily, label: TextLayoutResult) {
     Spacer(
         Modifier.fillMaxSize().graphicsLayer { }.drawBehind {
             val w = size.width
@@ -464,29 +554,27 @@ private fun MarkLayer(stage: MapStage, cover: Float) {
                 drawCircle(K.Gold.copy(alpha = .16f * a), dot * 2f, g)
                 drawCircle(K.Gold.copy(alpha = .60f * a), dot, g)
             }
-            if (server != null) {
-                // سرور که عوض شود سنجاق سر می‌خورد و پرچم و نامش وسط راه جای هم را می‌گیرند
-                val old = stage.from.pin
-                val new = stage.scene.pin
-                val t = if (old?.iso == new?.iso) 1f else stage.t
-                val seen = if (new == null) 1f - stage.t else if (old == null) stage.t else 1f
-                pinBase(server, pole, seen)
-                pinFace(server.y - pole - r, server.x, r, seen) {
-                    if (t < 1f) flag(tm, old?.iso, r, 1f)
-                    flag(tm, new?.iso, r, if (old == null) 1f else t)
+            // سرور که عوض شود سنجاق قبلی سر جای خودش محو و سنجاق تازه سر جای خودش پیدا می‌شود
+            val name = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text)
+            fun pin(p: MapPin?, geo: Geo?, a: Float) {
+                if (p == null || geo == null || a <= 0f) return
+                val foot = v.project(geo, w, h)
+                val k = PIN_SMALL + (1f - PIN_SMALL) * a
+                withTransform({ scale(k, k, pivot = foot) }) {
+                    pinBase(foot, pole, a)
+                    pinFace(foot.y - pole - r, foot.x, r, a) { flag(tm, p.iso, r, a) }
+                    nameTag(tm, name, p.iso, foot.x, foot.y - pole - r * 2 - 5.dp.toPx(), cover + inset, inset, a)
                 }
-                val style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.5.dp.toSp(), color = K.Text)
-                val top = server.y - pole - r * 2 - 5.dp.toPx()
-                if (t < 1f) old?.let { nameTag(tm, style, it.iso, server.x, top, cover + inset, inset, seen * (1f - 2f * t).coerceAtLeast(0f)) }
-                new?.let { nameTag(tm, style, it.iso, server.x, top, cover + inset, inset, seen * (2f * t - 1f).coerceAtLeast(0f)) }
             }
-            // شما: نقطه‌ی نورانی روی زمین با «شما» زیرش (همیشه داخل قاب)
+            pin(stage.gone, stage.gone?.geo, stage.goneSeen)
+            pin(stage.scene.pin, stage.pinGeo, stage.pinSeen)
+            // شما: نقطه‌ی نورانی روی زمین و نوشته‌ی «شما» کنارش، دور از کمان و همیشه داخل قاب
             stage.you?.let { v.project(it, w, h) }?.let { o ->
                 val a = stage.seen(stage.from.you != null, stage.scene.you != null)
                 neonDot(K.UserCountry.copy(alpha = a), o, 2.6.dp.toPx())
-                val layout = tm.measure(tr("شما"), TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.dp.toSp(), color = K.Sub))
-                val x = (o.x - layout.size.width / 2f).coerceIn(inset, (w - layout.size.width - inset).coerceAtLeast(inset))
-                drawText(layout, topLeft = Offset(x, (o.y + 7.dp.toPx()).coerceAtMost(h - layout.size.height - inset)), alpha = a)
+                val at = o + stage.tag
+                val x = at.x.coerceIn(inset, (w - label.size.width - inset).coerceAtLeast(inset))
+                drawText(label, K.Sub, Offset(x, at.y.coerceAtMost(h - label.size.height - inset)), alpha = a)
             }
         },
     )
@@ -516,12 +604,12 @@ private fun DrawScope.pinBase(ground: Offset, pole: Float, alpha: Float) {
     neonDot(c.copy(alpha = alpha), ground, 2.4.dp.toPx())
 }
 
-/** سر سنجاق: دایره‌ی تیره با لبه‌ی نازک سفید و رنگ تم، و پرچم(ها) داخلش */
-private inline fun DrawScope.pinFace(y: Float, x: Float, r: Float, alpha: Float, crossinline flags: DrawScope.() -> Unit) {
+/** سر سنجاق: دایره‌ی تیره با لبه‌ی نازک سفید و رنگ تم، و پرچم داخلش */
+private inline fun DrawScope.pinFace(y: Float, x: Float, r: Float, alpha: Float, crossinline flag: DrawScope.() -> Unit) {
     val o = Offset(x, y)
     drawCircle(Color.Black.copy(alpha = .5f * alpha), r * 1.12f, o + Offset(0f, r * .12f))
     drawCircle(lerp(K.BgMid, Color.White, .04f), r, o, alpha = alpha)
-    clipPath(Path().apply { addOval(Rect(o, r)) }) { withTransform({ translate(o.x, o.y) }) { flags() } }
+    clipPath(Path().apply { addOval(Rect(o, r)) }) { withTransform({ translate(o.x, o.y) }) { flag() } }
     drawCircle(Color.White.copy(alpha = .9f * alpha), r, o, style = Stroke(.9.dp.toPx()))
     drawCircle(K.Gold.copy(alpha = alpha), r + 1.6.dp.toPx(), o, style = Stroke(1.2.dp.toPx()))
 }

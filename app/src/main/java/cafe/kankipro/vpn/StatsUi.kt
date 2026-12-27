@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -36,20 +38,24 @@ import kotlin.math.sin
 
 // ردیف زنده‌ی پایین صفحه‌ی خانه: پینگ و سرعت
 
-/** سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عدد یا نموداری ندارد */
+/**
+ * سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عدد یا نموداری ندارد؛ سرعت هم تا اولین سنجش واقعی «--»
+ * است، نه صفر.
+ */
 @Composable
-internal fun StatsCard(ui: HomeUi) {
-    val on = ui.link.live
-    val lit by animateFloatAsState(if (on) 1f else .5f, tween(400), label = "stats")
+internal fun StatsCard(now: LiveUi, conn: UiConnState) {
+    val on = conn.live
+    val lit by animateFloatAsState(if (on) 1f else .5f, conn.lights(), label = "stats")
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
     val txHist = remember { mutableStateListOf<Long>() }
-    val live by rememberUpdatedState(ui.live)
+    val live by rememberUpdatedState(now)
     val shown = LocalShown.current
     LaunchedEffect(on, shown) {
         if (!on) { rxHist.clear(); txHist.clear() }
         while (on && shown) {
-            rxHist.add(live.rx().coerceAtLeast(0)); txHist.add(live.tx().coerceAtLeast(0))
+            live.rx()?.let { rxHist.add(it.coerceAtLeast(0)) }
+            live.tx()?.let { txHist.add(it.coerceAtLeast(0)) }
             if (rxHist.size > 24) rxHist.removeAt(0)
             if (txHist.size > 24) txHist.removeAt(0)
             kotlinx.coroutines.delay(1000)
@@ -60,16 +66,16 @@ internal fun StatsCard(ui: HomeUi) {
             .guideTarget("stats").padding(horizontal = D.S1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val cell = Modifier.weight(1f).graphicsLayer { alpha = lit }
-        PingCell(ui.live, on, cell)
+        val cell = Modifier.weight(1f).graphicsLayer { alpha = lit }.padding(horizontal = 3.dp)
+        PingCell(now, on, cell)
         StatDivider()
-        SpeedCell("down", "دانلود", { if (on) ui.live.rx() else null }, rxHist, cell)
+        SpeedCell("down", "دانلود", { if (on) now.rx() else null }, rxHist, cell)
         StatDivider()
-        SpeedCell("up", "آپلود", { if (on) ui.live.tx() else null }, txHist, cell)
+        SpeedCell("up", "آپلود", { if (on) now.tx() else null }, txHist, cell)
     }
 }
 
-/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد خاکستری است */
+/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد خاکستری است. وصل، تا رسیدن اولین عدد: یک نوار نور که آرام می‌تپد */
 @Composable
 private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
     val p = if (on) live.ping() else null
@@ -82,13 +88,32 @@ private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PingPulse(if (on) live.pingHist() else emptyList(), p, Modifier.width(30.dp).height(16.dp))
-                Spacer(Modifier.width(8.dp))
-                NumT(p?.toString() ?: "--", 14.sp, tint)
+                // روی گوشی باریک یا فونت بزرگ نمودار هر خانه کوتاه‌تر می‌شود، نه عدد و واحدش
+                PingPulse(if (on) live.pingHist() else emptyList(), p, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(16.dp))
+                Spacer(Modifier.width(5.dp))
+                NumSlot("000") { if (on && p == null) Waiting() else NumT(p?.toString() ?: "--", 14.sp, tint) }
                 Spacer(Modifier.width(3.dp))
                 T("ms", size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
             }
         }
+    }
+}
+
+/** جای ثابت یک عدد زنده به پهنای [widest]، چسبیده به واحدش: با کم و زیاد شدن رقم‌ها نه واحد تکان می‌خورد نه نمودار کنارش */
+@Composable
+private fun NumSlot(widest: String, content: @Composable () -> Unit) = Box(contentAlignment = Alignment.CenterEnd) {
+    NumT(widest, 14.sp, Color.Transparent, Modifier.clearAndSetSemantics { })
+    content()
+}
+
+/** «هنوز در راه است»: نوار باریکی به رنگ تم که برقی آرام از رویش رد می‌شود */
+@Composable
+private fun Waiting() {
+    val clock = motionTime()
+    Canvas(Modifier.testTag("ping_wait").size(20.dp, 7.dp)) {
+        val at = size.width * (-.6f + 2.2f * (clock.value / 1.1f % 1f))
+        val glint = Brush.horizontalGradient(listOf(K.Gold.copy(alpha = .18f), K.Gold.copy(alpha = .75f), K.Gold.copy(alpha = .18f)), at - size.width * .6f, at + size.width * .6f)
+        drawRoundRect(glint, cornerRadius = CornerRadius(size.height / 2))
     }
 }
 
@@ -132,7 +157,8 @@ private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(Co
 fun rateParts(bytesPerSec: Long): Pair<String, String> {
     val b = bytesPerSec.coerceAtLeast(0)
     return when {
-        b >= 1_000_000 -> String.format(java.util.Locale.US, if (b >= 100_000_000) "%.0f" else "%.1f", b / 1_000_000.0) to "MB/s"
+        // از همان‌جا که به «1000 KB/s» گرد می‌شد: هیچ عددی بیشتر از سه رقم ندارد
+        b >= 999_500 -> String.format(java.util.Locale.US, if (b >= 100_000_000) "%.0f" else "%.1f", b / 1_000_000.0) to "MB/s"
         b >= 10_000 -> String.format(java.util.Locale.US, "%.0f", b / 1_000.0) to "KB/s"
         else -> String.format(java.util.Locale.US, "%.1f", b / 1_000.0) to "KB/s"
     }
@@ -178,15 +204,23 @@ private fun SpeedCell(icon: String, label: String, rate: () -> Long?, hist: List
         val (v, unit) = bytesPerSec?.let { rateParts(it) } ?: ("--" to "KB/s")
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Sparkline(hist, Modifier.width(30.dp).height(14.dp))
+                Sparkline(hist, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(14.dp))
                 Spacer(Modifier.width(5.dp))
-                NumT(v, 14.sp, if (bytesPerSec == null) K.Sub else K.Text)
+                NumSlot("00.0") { NumT(v, 14.sp, if (bytesPerSec == null) K.Sub else K.Text) }
                 Spacer(Modifier.width(3.dp))
-                T(unit, size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true, modifier = Modifier.padding(bottom = 2.dp))
+                Box(Modifier.padding(bottom = 2.dp)) {
+                    RateUnit("MB/s", Modifier.alpha(0f).clearAndSetSemantics { })
+                    RateUnit(unit)
+                }
             }
         }
     }
 }
+
+/** واحد سرعت؛ جایش همیشه به اندازه‌ی واحد پهن‌تر است */
+@Composable
+private fun RateUnit(text: String, modifier: Modifier = Modifier) =
+    T(text, size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true, maxLines = 1, modifier = modifier)
 
 /** شکل یک ضربان نوار قلب (u = ۰..۱ از دوره، خروجی نسبت به خط پایه): برآمدگی کوچک، جهش بلند، فرورفتگی، موج آرام */
 private val ecgBeat: List<Pair<Float, Float>> = buildList {

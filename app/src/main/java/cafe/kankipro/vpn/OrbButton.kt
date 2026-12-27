@@ -3,7 +3,6 @@ package cafe.kankipro.vpn
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.AnimatedContent
@@ -12,8 +11,8 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -57,22 +56,46 @@ private val pressSpring = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMe
 /** خط‌های ریز شیار خاموش؛ هر چهارمی بلندتر */
 private const val TICKS = 48
 
+/** سرعت چرخش حلقه‌ها (درجه بر ثانیه): دنباله‌ی «در حال اتصال»، کمان نازک برعکس داخلش، سه کمان وصل، و سه نور گیمینگ */
+private const val SPIN_CONNECTING = 210f
+private const val SPIN_INNER = 140f
+private const val SPIN_ON = 9f
+private const val SPIN_GAME = 70f
+
+/**
+ * چرخش حلقه‌ها: زاویه‌ها فریم‌به‌فریم جمع می‌شوند، نه از روی ساعت ضرب در سرعت. پس سرعت هرچه بشود زاویه هیچ‌وقت نمی‌پرد: دنباله‌ی تند اتصال
+ * همان‌جا که هست آرام می‌گیرد و کمان‌های وصل از همان زاویه ادامه می‌دهند. [time]: ثانیه، برای نفس کشیدن هاله.
+ */
+@Stable
+internal class OrbSpin {
+    var time by mutableFloatStateOf(0f)
+        private set
+    var ring by mutableFloatStateOf(0f)
+        private set
+    var inner by mutableFloatStateOf(0f)
+        private set
+
+    fun step(dt: Float, on: Float, connecting: Float, game: Float) {
+        time = (time + dt) % 3600f
+        ring = (ring + dt * (SPIN_CONNECTING * connecting + (SPIN_ON + (SPIN_GAME - SPIN_ON) * game) * on)) % 360f
+        inner = (inner + dt * SPIN_INNER * connecting) % 360f
+    }
+}
+
 /**
  * دکمه‌ی اتصال: چند حلقه‌ی نازک هم‌مرکز روی شیشه‌ی تیره، یک شیار که وضعیت رویش دیده می‌شود، و وسطش گنبد گود با نشان پاور، اسم حالت و
- * زمان اتصال. خاموش: درجه‌های ریز شیار، ثابت و بی هیچ دوباره کشیدن؛ در حال اتصال: دنباله‌ای با سر روشن دور شیار می‌چرخد و یک کمان نازک
- * داخلش برعکس؛ وصل: سه کمان آرام (گیمینگ: سه نور با دنباله) و هاله‌ی باریکی که نرم نفس می‌کشد، و وسطش زمان اتصال و «لمس برای قطع»؛ در حال
- * قطع: همه خاموش می‌شوند. خود گنبد هیچ‌وقت رنگی و پر نمی‌شود.
+ * زمان اتصال. خاموش: درجه‌های ریز شیار و لبه‌ی نئونی آرام دور دکمه و گنبد، ثابت و بی هیچ دوباره کشیدن؛ در حال اتصال: دنباله‌ای با سر روشن دور
+ * شیار می‌چرخد و یک کمان نازک داخلش برعکس؛ وصل: سه کمان آرام (گیمینگ: سه نور با دنباله) و هاله‌ی باریکی که نرم نفس می‌کشد، و وسطش زمان اتصال و
+ * «لمس برای قطع»؛ در حال قطع: همه خاموش می‌شوند. خود گنبد هیچ‌وقت رنگی و پر نمی‌شود. وضعیتش فقط [conn] است، همان که بقیه‌ی خانه دارد.
  */
 @Composable
-fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () -> Unit) {
-    val clock = motionTime()
-    // هر عوض شدن وضعیت یک گذار نرم است: حلقه‌ها، هاله و نشان همه در [ORB_MS] از یک شکل به شکل بعدی می‌رسند
-    val onA by animateFloatAsState(if (ui.vstate == VState.ON) 1f else 0f, orbTween(), label = "on")
-    val conA by animateFloatAsState(if (ui.vstate == VState.CONNECTING) 1f else 0f, orbTween(), label = "con")
+fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConnState = UiConnState.of(ui.vstate), onClick: () -> Unit) {
+    // هر عوض شدن وضعیت یک گذار نرم است: حلقه‌ها، هاله و نشان همه با هم ([lights]) از یک شکل به شکل بعدی می‌رسند
+    val onA by animateFloatAsState(if (conn.live) 1f else 0f, conn.lights(), label = "on")
+    val conA by animateFloatAsState(if (conn == UiConnState.Connecting) 1f else 0f, conn.lights(), label = "con")
     val ac = K.Gold
     val s = diameter / OrbBase
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val press = remember { Animatable(1f) }
     val touch = remember { MutableInteractionSource() }
     LaunchedEffect(touch) {
@@ -84,6 +107,20 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
     }
     // ۱.۳۴: گذار نرم بین حالت عادی و گیمینگ (نور، ضربان و نشان وسط تدریجی عوض می‌شوند) و موج شیشه‌ای لمس
     val gameA by animateFloatAsState(if (ui.mode == KMode.GAME) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "gameMorph")
+    // چرخش فقط تا وقتی نوری روشن است پیش می‌رود؛ خاموش هیچ فریمی خواسته نمی‌شود
+    val spin = remember { OrbSpin() }
+    val lit by remember { derivedStateOf { onA > 0f || conA > 0f } }
+    val seen = LocalShown.current
+    LaunchedEffect(lit, seen) {
+        if (!lit || !seen) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) withFrameNanos { now ->
+            if (now - last < Motion.frameNs) return@withFrameNanos
+            // برگشتن از پس‌زمینه یا یک فریم خیلی دیر، حلقه را یک‌باره جلو نمی‌اندازد
+            spin.step(((now - last) / 1e9f).coerceAtMost(.1f), onA, conA, gameA)
+            last = now
+        }
+    }
     val ripple = remember { Animatable(1f) }
     val waves = rememberCoroutineScope()
     val awake by animateFloatAsState(if (enabled) 1f else .55f, stateTween(), label = "awake")
@@ -102,14 +139,17 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            // خاموش هیچ‌چیز نمی‌چرخد، پس ساعت هم خوانده نمی‌شود و دکمه دوباره کشیده نمی‌شود
-            val t = if (onA > 0f || conA > 0f) clock.value else 0f
+            // خاموش هیچ‌چیز نمی‌چرخد، پس [spin] هم خوانده نمی‌شود و دکمه دوباره کشیده نمی‌شود
+            val moving = onA > 0f || conA > 0f
+            val t = if (moving) spin.time else 0f
+            val turn = if (moving) spin.ring else 0f
+            val idle = 1f - (onA + conA).coerceAtMost(1f)
             val r = size.minDimension / 2
             val c = center
             val u = 1.dp.toPx()
-            // ---- هاله‌ی پشت دکمه: خاموش تقریباً هیچ؛ وصل آرام نفس می‌کشد (گیمینگ تندتر، با گذار نرم بین دو)
+            // ---- هاله‌ی پشت دکمه: خاموش آرام و ثابت، تا دکمه در نگاه اول مرکز صفحه باشد؛ وصل نفس می‌کشد (گیمینگ تندتر، با گذار نرم بین دو)
             val breathe = (.5f + .5f * sin(t * 1.7f)) * (1f - gameA) + (.5f + .5f * sin(t * 3.4f)) * gameA
-            val haloA = .12f + .20f * conA + onA * (.42f + .30f * breathe)
+            val haloA = .42f * idle + .36f * conA + onA * (.54f + .30f * breathe)
             val reach = r * RING_REACH
             drawCircle(
                 Brush.radialGradient(.88f to ac.copy(alpha = .50f * haloA), .95f to ac.copy(alpha = .16f * haloA), 1f to Color.Transparent, center = c, radius = reach),
@@ -121,6 +161,11 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
             // ---- صفحه‌ی شیشه‌ای تیره و حلقه‌های نازک هم‌مرکز
             drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .10f), lerp(K.BgMid, Color.Black, .42f)), startY = c.y - r, endY = c.y + r), r, c)
             drawCircle(Brush.verticalGradient(listOf(K.Rim.copy(alpha = .30f), K.Rim.copy(alpha = .05f)), startY = c.y - r, endY = c.y + r), r - .5f * u, c, style = Stroke(u))
+            // خاموش: لبه‌ی دکمه یک حلقه‌ی نئونی آرام از دو رنگ تم است
+            if (idle > .01f) {
+                drawCircle(ac.copy(alpha = .10f * idle), r - 2.5f * u, c, style = Stroke(5f * u))
+                drawCircle(Brush.verticalGradient(listOf(ac.copy(alpha = .85f), K.Gold2.copy(alpha = .40f)), startY = c.y - r, endY = c.y + r), r - .8f * u, c, alpha = idle, style = Stroke(1.6f * u))
+            }
             drawCircle(K.Rim.copy(alpha = .06f), r * .925f, c, style = Stroke(u))
             drawCircle(Color.Black.copy(alpha = .35f), r * .735f, c, style = Stroke(u))
             drawCircle(K.Rim.copy(alpha = .07f), r * .72f, c, style = Stroke(u))
@@ -136,7 +181,6 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
             val ac2 = K.Gold2
             val inner = r * .74f
             // ---- خاموش: درجه‌های ریز یک صفحه‌ی دقیق؛ با جان گرفتن حلقه‌ها محو می‌شوند و با قطع برمی‌گردند
-            val idle = 1f - (onA + conA).coerceAtMost(1f)
             if (idle > .01f) for (i in 0 until TICKS) {
                 val main = i % 4 == 0
                 val a = 2 * PI.toFloat() * i / TICKS
@@ -147,7 +191,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
             // ---- در حال اتصال: دنباله‌ای که تا سر روشنش پهن می‌شود دور شیار، و یک کمان نازک که داخلش برعکس می‌چرخد
             if (conA > .01f) {
                 val hot = lerp(ac, Color.White, .55f)
-                rotate(t * 210f % 360f - 90f, c) {
+                rotate(turn - 90f, c) {
                     val span = 60f + 230f * conA
                     tails(1, sr, sw * (.4f + .5f * conA), span, ac2, ac, .26f * conA, layers = 1)
                     tails(1, sr, sw * .40f * conA, span, ac2, hot, conA)
@@ -155,7 +199,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
                     drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .55f * conA), Color.Transparent), tip, sw * 1.5f), sw * 1.5f, tip)
                     drawCircle(hot.copy(alpha = conA), sw * .36f * conA, tip)
                 }
-                withTransform({ rotate(-(t * 140f % 360f) + 90f, c); scale(1f, -1f, c) }) {
+                withTransform({ rotate(90f - spin.inner, c); scale(1f, -1f, c) }) {
                     tails(1, inner, sw * .13f, 40f + 90f * conA, ac2, lerp(ac, Color.White, .3f), .9f * conA, layers = 1)
                     drawCircle(hot.copy(alpha = conA), sw * .15f, Offset(c.x + inner, c.y))
                 }
@@ -167,7 +211,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
                 // کمان‌ها از وسط خودشان باز می‌شوند و جان می‌گیرند، و با قطع همان‌جا جمع می‌شوند
                 val span = 65f * arcA
                 for (k in 0 until 3) {
-                    val st = t * 9f + k * 120f - 90f + (65f - span) / 2
+                    val st = turn + k * 120f - 90f + (65f - span) / 2
                     drawArc(ac.copy(alpha = (.12f + .12f * breathe) * arcA), st, span, false, tl, sz, style = Stroke(sw * (.5f + .85f * arcA), cap = StrokeCap.Round))
                     drawArc(arcBrush, st, span, false, tl, sz, alpha = arcA, style = Stroke(sw * (.20f + .28f * arcA), cap = StrokeCap.Round))
                     // مغز روشن کمان، کوتاه‌تر از خودش: مثل لوله‌ی نئون
@@ -179,7 +223,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
             if (cometA > .01f) {
                 val tw = sw * .46f
                 val hp = Offset(c.x + sr, c.y)
-                rotate(t * 70f % 360f - 90f, c) {
+                rotate(turn - 90f, c) {
                     tails(3, sr, tw, 20f + 38f * cometA, ac2, lerp(ac, Color.White, .1f), cometA)
                     for (k in 0 until 3) rotate(k * 120f, c) {
                         drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = (.34f + .16f * breathe) * cometA), Color.Transparent), hp, tw * 3f), tw * 3f, hp)
@@ -195,8 +239,13 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
             val dr = r * DOME
             drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .62f), lerp(K.BgMid, Color.White, .055f)), startY = c.y - dr, endY = c.y + dr), dr, c)
             drawCircle(Brush.radialGradient(.62f to Color.Transparent, 1f to Color.Black.copy(alpha = .42f), center = c + Offset(0f, dr * .10f), radius = dr * 1.08f), dr, c)
-            drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .05f + .05f * onA + .06f * conA), Color.Transparent), Offset(c.x, c.y + dr * .9f), dr * 1.2f), dr, c)
+            drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .10f * idle + .10f * onA + .11f * conA), Color.Transparent), Offset(c.x, c.y + dr * .9f), dr * 1.2f), dr, c)
             drawCircle(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .5f), K.Rim.copy(alpha = .22f)), startY = c.y - dr, endY = c.y + dr), dr, c, style = Stroke(1.1f * u))
+            // خاموش: لبه‌ی گنبد هم همان نئون آرام دور دکمه را دارد
+            if (idle > .01f) {
+                drawCircle(ac.copy(alpha = .06f * idle), dr + 2f * u, c, style = Stroke(4f * u))
+                drawCircle(Brush.verticalGradient(listOf(K.Gold2.copy(alpha = .30f), ac.copy(alpha = .55f)), startY = c.y - dr, endY = c.y + dr), dr, c, alpha = idle, style = Stroke(1.2f * u))
+            }
             // وصل: فقط لبه‌ی گنبد نئونی می‌شود و با هاله نفس می‌کشد؛ درخشش همیشه بیرون گنبد می‌ماند، نه روی نوشته‌ها
             if (onA > .01f) {
                 drawCircle(ac.copy(alpha = (.06f + .08f * breathe) * onA), dr + 2f * u, c, style = Stroke(4f * u))
@@ -220,7 +269,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
         Column(Modifier.offset(y = -(2.dp * s)).width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
             PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { gameA })
             Spacer(Modifier.height(3.dp * s))
-            AnimatedContent(OrbWords.of(ui), transitionSpec = { orbSwap(with(density) { WORDS_RISE.roundToPx() }) }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
+            AnimatedContent(OrbWords.of(conn, ui.mode), transitionSpec = { orbSwap() }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (w.title == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
                     else T(
@@ -233,10 +282,6 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, onClick: () 
         }
     }
 }
-
-/** گذار شکل دکمه بین وضعیت‌ها */
-private const val ORB_MS = 420
-internal fun orbTween() = tween<Float>(ORB_MS, easing = FastOutSlowInEasing)
 
 /**
  * [n] دنباله‌ی هم‌فاصله روی دایره‌ی [r] دور مرکز؛ هر کدام [span] درجه پیش از سرش (زاویه‌ی صفر و …) از هیچ شروع می‌شود و تا سر به پهنای [w] و از رنگ
@@ -262,30 +307,26 @@ private fun DrawScope.tails(n: Int, r: Float, w: Float, span: Float, from: Color
 }
 
 /**
- * عوض شدن نوشته‌ی وسط: قبلی رو به بالا می‌رود و هم‌زمان بعدی از پایین جایش می‌نشیند؛ یک حرکت پیوسته، نه یک نوشته که خاموش و دوباره روشن
- * می‌شود.
+ * عوض شدن نوشته‌ی وسط، سر جای خودش: قبلی زود محو می‌شود و بعدی، کمی کوچک‌تر، همان‌جا نرم پیدا می‌شود و به اندازه‌ی خودش می‌رسد. هیچ نوشته‌ای بالا یا
+ * پایین نمی‌رود و از گنبد بیرون نمی‌زند.
  */
-private fun orbSwap(rise: Int): ContentTransform = ContentTransform(
-    slideInVertically(tween(WORDS_MS, easing = LinearOutSlowInEasing)) { rise } + fadeIn(tween(WORDS_MS - WORDS_IN_MS, WORDS_IN_MS, LinearOutSlowInEasing)),
-    slideOutVertically(tween(WORDS_OUT_MS, easing = FastOutLinearInEasing)) { -rise } + fadeOut(tween(WORDS_OUT_MS, easing = LinearEasing)),
-    sizeTransform = SizeTransform(clip = false) { _, _ -> tween(WORDS_MS, easing = LinearOutSlowInEasing) },
+private fun orbSwap(): ContentTransform = ContentTransform(
+    fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(WORDS_MS, WORDS_AT_MS, FastOutSlowInEasing), initialScale = .92f),
+    fadeOut(tween(90)) + scaleOut(tween(90), targetScale = .96f),
+    sizeTransform = SizeTransform(clip = false) { _, _ -> tween(WORDS_MS, WORDS_AT_MS, FastOutSlowInEasing) },
 )
 
-private const val WORDS_MS = 280
-private const val WORDS_OUT_MS = 110
-
-/** نوشته‌ی تازه وقتی پیدا می‌شود که قبلی تقریباً رفته: نه جای خالی، نه دو نوشته‌ی خوانا روی هم */
-private const val WORDS_IN_MS = 90
-private val WORDS_RISE = 12.dp
+private const val WORDS_MS = 240
+private const val WORDS_AT_MS = 70
 
 /** نوشته‌های وسط دکمه: اسم وضعیت (null: وصل است و زمان اتصال جایش می‌آید) و خط کوچک زیرش */
 private data class OrbWords(val title: String?, val hint: String, val busy: Boolean, val lit: Boolean) {
     companion object {
-        fun of(ui: HomeUi) = when (ui.vstate) {
-            VState.ON -> OrbWords(null, "لمس برای قطع", busy = false, lit = false)
-            VState.CONNECTING -> OrbWords(ui.link.pill, "لمس برای لغو", busy = true, lit = true)
-            VState.DISCONNECTING -> OrbWords(ui.link.pill, "لحظه‌ای صبر کنید", busy = true, lit = false)
-            VState.OFF -> OrbWords(if (LangState.en) "Connect" else "اتصال", ui.mode.title, busy = false, lit = false)
+        fun of(conn: UiConnState, mode: KMode) = when (conn) {
+            UiConnState.Connected -> OrbWords(null, "لمس برای قطع", busy = false, lit = false)
+            UiConnState.Connecting -> OrbWords(conn.pill, "لمس برای لغو", busy = true, lit = true)
+            UiConnState.Disconnecting -> OrbWords(conn.pill, "لحظه‌ای صبر کنید", busy = true, lit = false)
+            UiConnState.Disconnected -> OrbWords(if (LangState.en) "Connect" else "اتصال", mode.title, busy = false, lit = false)
         }
     }
 }

@@ -31,8 +31,8 @@ class LocaleThemeTest {
     fun every_persian_text_has_an_english_one() {
         // these files carry their own English next to the Persian (guide steps, country and city names)
         val own = setOf("I18n.kt", "Guide.kt", "Names.kt")
-        // the language's own name, two halves of the home card's line ([SubUi.quotaLine]) and marks read from the panel
-        val data = setOf("فارسی", " گیگ", " روز", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
+        // the language's own name and marks read from the panel
+        val data = setOf("فارسی", "(تانل)", "\$p (تانل)", "∞ / نامحدود")
         val token = Regex("\"\"\"[\\s\\S]*?\"\"\"+|\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\"|//[^\\n]*|/\\*[\\s\\S]*?\\*/|'(?:\\\\.[^']*|[^'\\\\])'")
         val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") && f.name !in own }!!
         assertTrue("the sources are found", files.size > 40)
@@ -93,7 +93,7 @@ class LocaleThemeTest {
     @Test
     fun there_are_four_themes_and_a_retired_one_becomes_the_default() {
         assertEquals(listOf("kanki", "vulcan", "malt", "tiffany"), Themes.map { it.id })
-        assertEquals(listOf("Kanki Default", "Vulcanico", "Gold Matt", "Tiffany Pro"), Themes.map { ThemeNames[it.id] })
+        assertEquals(listOf("Kanki Default", "Vulcanico", "Gold Matte", "Tiffany Pro"), Themes.map { ThemeNames[it.id] })
         assertEquals("every accent is its own", 4, Themes.map { it.gold }.distinct().size)
         val prefs = SecurePrefs.get(app)
         for (old in listOf("cyber", "cyprus")) {

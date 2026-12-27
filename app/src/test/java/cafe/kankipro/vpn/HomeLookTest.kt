@@ -76,7 +76,7 @@ class HomeLookTest {
 
     private fun home(state: VState, mode: KMode, pins: List<MapPin> = emptyList(), countries: List<Country>? = null) = HomeUi(
         vstate = state, hasAccount = true, loading = false, mode = mode, live = LiveUi(ping = { 74 }, elapsedSec = { 40_088 }),
-        sub = SubUi("1959.2", "648", "Active", .02f), alert = null, countries = countries, pins = pins, userGeo = null, userIso = null, locationIso = "IR", sheetOpen = false,
+        alert = null, countries = countries, pins = pins, userGeo = null, userIso = null, sheetOpen = false,
     )
 
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -259,7 +259,7 @@ class HomeLookTest {
         }
     }
 
-    /** the card under the button says which mode the live tunnel has, and one name for one protocol, connected or not */
+    /** the card under the button says which mode the live tunnel has, one name for one protocol and one short second line, connected or not */
     @Test
     fun the_card_names_the_mode_and_the_protocol_of_the_tunnel() {
         fun on(mode: KMode, city: String?, proto: String = "amneziawg", tunnel: Boolean? = true) = home(VState.ON, mode).copy(server = ServerChipUi("🇳🇱", "Netherlands", city, proto, tunnel))
@@ -271,7 +271,9 @@ class HomeLookTest {
         change { ui = on(KMode.FILTER, "آمستردام") }
         said("آمستردام")
         change { ui = on(KMode.FILTER, null) }
-        said("سرور انتخابی")
+        assertEquals("no city, no way: the mode's own name and the card's", 2, rule.onAllNodesWithTextCount("ضد فیلتر"))
+        change { ui = on(KMode.FILTER, "استکهلم", "xray").let { it.copy(server = it.server?.copy(route = "Reality")) } }
+        said("استکهلم · Reality")
         change { LangState.lang = "en"; en = true; ui = on(KMode.GAME, "Amsterdam", "amneziawg-direct", null) }
         said("Gaming · Amsterdam")
         said("Netherlands · Amnezia")
@@ -284,6 +286,10 @@ class HomeLookTest {
             change { ui = home(VState.OFF, KMode.FILTER, pins).copy(cardName = "NL 1", cardProto = proto, cardTunnel = side) }
             said("NL 1 · $name")
         }
+        change { ui = home(VState.OFF, KMode.FILTER, pins).copy(cardName = "NL 1", cardProto = "xray", cardCity = "Amsterdam", cardRoute = "CDN") }
+        said("Amsterdam · CDN")
+        change { ui = home(VState.OFF, KMode.GAME, pins).copy(cardName = "NL 1", cardProto = "wireguard", cardCity = "Amsterdam") }
+        said("Gaming · Amsterdam")
     }
 
     /** the map is back on the whole view well before a second after the tunnel is down, with the button and the card */

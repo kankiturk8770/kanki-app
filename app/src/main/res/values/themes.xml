@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window is already the app's dark background before the first frame: no grey flash on a cold start -->
-    <style name="Theme.Kanki" parent="@android:style/Theme.Material.NoActionBar">
+    <!--
+        The window is already the app's dark background before the first frame: no grey flash on a cold start. It reaches the physical edges of
+        the screen: the system bars are transparent here too, before the app draws anything (camera cutout: values-v28, bar scrim: values-v29).
+    -->
+    <style name="Theme.Kanki.Edges" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:colorBackground">@color/window_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <style name="Theme.Kanki.Base" parent="Theme.Kanki.Edges" />
+    <style name="Theme.Kanki" parent="Theme.Kanki.Base" />
 </resources>

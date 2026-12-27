@@ -111,16 +111,15 @@ abstract class ShotsBase {
         loading = false,
         mode = mode,
         live = if (on) LiveUi({ hist.takeLast(3).min() }, { hist }, { 1_350_000 }, { 124_000 }, { 754 }) else LiveUi(),
-        sub = SubUi("1959.2", "23", "Active", .02f),
         alert = alert,
         countries = countries(),
         pins = pins.map { if (it.iso == "DE") it.copy(selected = true) else it },
         userGeo = Geo(35.7, 51.4),
         userIso = "IR",
-        locationIso = if (on) "DE" else "IR",
-        locationIsExit = on,
+        exitIso = "DE".takeIf { on },
         sheetOpen = false,
         server = if (on) ServerChipUi("🇩🇪", countryName("DE").orEmpty(), cityName("DE"), "amneziawg", tunnel = true) else null,
+        cardCity = cityName("DE"),
         cardProto = "AmneziaWG",
         cardTunnel = true,
     )
@@ -447,7 +446,7 @@ class Shots : ShotsBase() {
     @Test fun v10() = shot("vulcan-10b-filter-settings", "vulcan", pgFilter(settings = true))
     @Test fun v11() = shot("vulcan-11-game-on", "vulcan", pgHomeGameOn())
 
-    // ------------------------------------------------------------------ Gold Matt
+    // ------------------------------------------------------------------ Gold Matte
     @Test fun g01() = shot("malt-01-home-off", "malt", pgHomeOff())
     @Test fun g02() = shot("malt-02-home-on", "malt", pgHomeOn())
     @Test fun g05() = shot("malt-05-sub", "malt", pgSub())

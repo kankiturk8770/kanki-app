@@ -46,7 +46,7 @@ private fun AppState.isRecent(k: String): Boolean =
     measuredAt[k]?.let { it.net == Modes.networkKey(ctx) && android.os.SystemClock.elapsedRealtime() - it.at < RECENT_MS } == true
 
 /** همین تازگی و روی همین شبکه به دست‌دادن واقعی (پینگ پنل‌ها) جواب نداده */
-private fun AppState.isSilent(c: Pair<String, String>): Boolean = isRecent(keyOf(c)) && (pings[keyOf(c)] ?: 0L) < 0
+internal fun AppState.isSilent(c: Pair<String, String>): Boolean = isRecent(keyOf(c)) && (pings[keyOf(c)] ?: 0L) < 0
 
 /** سنجشی که در همین تلاش (از [since]) تمام شد و جوابی نگرفت؛ سنجش نیمه‌کاره چیزی را ثابت نمی‌کند */
 private fun AppState.provenDead(c: Pair<String, String>, since: Long): Boolean =

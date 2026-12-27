@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -149,13 +151,14 @@ private fun CodeField(code: TextFieldState, read: (String) -> String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(FIELD_SIDE), contentAlignment = Alignment.Center) { Canvas(Modifier.size(20.dp)) { passIcon(if (focused) K.Gold else K.Sub) } }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        // کد بلند هیچ‌وقت زیر دو ستون کناری نمی‌رود: بین آن‌ها بریده می‌شود، با لبه‌ی محو و کمی فاصله
+        Box(Modifier.weight(1f).padding(horizontal = D.S2), contentAlignment = Alignment.Center) {
             if (empty) T("کد اشتراک را وارد کنید", size = 14.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
             // خود کد همیشه چپ‌به‌راست است
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 BasicTextField(
                     state = code,
-                    modifier = Modifier.fillMaxWidth().sideFade(scroll),
+                    modifier = Modifier.fillMaxWidth().testTag("code").clipToBounds().sideFade(scroll),
                     inputTransformation = remember {
                         InputTransformation {
                             val raw = asCharSequence().toString()

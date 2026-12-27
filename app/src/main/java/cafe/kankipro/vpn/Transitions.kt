@@ -3,6 +3,7 @@ package cafe.kankipro.vpn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -13,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -25,6 +28,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.first
 
 // گذرهای مشترک برنامه. یک قاعده برای همه: چیزی که می‌رود کامل محو می‌شود، بعد چیز تازه می‌آید؛ هیچ‌وقت دو صفحه روی هم دیده نمی‌شوند.
@@ -38,6 +42,28 @@ private const val STAGE_SHRINK = .96f
 
 /** صفحه کامل پیدا شده و گذری در جریان نیست؛ کارهای سنگین پشت صحنه تا آن موقع صبر می‌کنند تا گذر نلرزد */
 val LocalSettled = compositionLocalOf<() -> Boolean> { { true } }
+
+/** محو شدن صفحه‌ی شروع از روی صفحه‌ی آماده */
+private const val CURTAIN_MS = 270
+
+/**
+ * صفحه‌ی مات [cover] روی [content] که از همان فریم اول زیرش ساخته و کشیده شده: با تمام شدن کارش ([down] = false) فقط خودش محو می‌شود، پس هیچ فریم
+ * خالی بین دو صفحه نیست. تا وقتی پایین است صفحه‌ی زیرش نه انیمیشن دارد ([LocalShown])، نه لمس، نه خوانده می‌شود (صفحه‌خوان)؛ کارهای سنگینش هم
+ * تا رفتن کامل پرده صبر می‌کنند ([LocalSettled]).
+ */
+@Composable
+fun Curtain(down: Boolean, cover: @Composable () -> Unit, content: @Composable () -> Unit) {
+    val seen = remember { Animatable(if (down) 1f else 0f) }
+    LaunchedEffect(down) { seen.animateTo(if (down) 1f else 0f, tween(CURTAIN_MS, easing = FastOutSlowInEasing)) }
+    val gone by remember { derivedStateOf { seen.value <= 0f } }
+    val settled = remember { { seen.value <= 0f } }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalSettled provides settled, LocalShown provides !down) {
+            Box(Modifier.fillMaxSize().then(if (down) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
+        }
+        if (!gone) Box(Modifier.fillMaxSize().touchable(false).graphicsLayer { alpha = seen.value }) { cover() }
+    }
+}
 
 /**
  * یک صفحه در هر لحظه. صفحه‌ی تازه فقط وقتی ساخته می‌شود که قبلی کامل رفته، پس نه دو صفحه روی هم می‌افتند و نه ساختن صفحه‌ی سنگین
@@ -55,7 +81,8 @@ fun <S> StageFade(target: S, shrinks: (S) -> Boolean = { false }, content: @Comp
         }
         seen.animateTo(1f, tween(STAGE_IN_MS, easing = LinearOutSlowInEasing))
     }
-    val settled = remember { { seen.value >= 1f } }
+    val outer = LocalSettled.current
+    val settled = remember(outer) { { outer() && seen.value >= 1f } }
     Box(
         Modifier.fillMaxSize().touchable(shown == target).graphicsLayer {
             alpha = seen.value
@@ -91,7 +118,7 @@ fun Lingering(visible: Boolean, content: @Composable (MutableTransitionState<Boo
  * [onGone]: بعد از پایان کامل محو شدنش.
  */
 @Composable
-fun Overlay(visible: Boolean, onGone: () -> Unit = {}, content: @Composable () -> Unit) {
+fun Overlay(visible: Boolean, onGone: () -> Unit = {}, content: @Composable AnimatedVisibilityScope.() -> Unit) {
     val shown = rememberVisible(visible)
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
@@ -103,6 +130,17 @@ fun Overlay(visible: Boolean, onGone: () -> Unit = {}, content: @Composable () -
         shown, enter = fadeIn(tween(OVERLAY_IN_MS, easing = LinearOutSlowInEasing)), exit = fadeOut(tween(OVERLAY_OUT_MS, easing = FastOutLinearInEasing)),
     ) { Box(Modifier.fillMaxSize().touchable(visible)) { content() } }
 }
+
+/** کارت وسط یک [Overlay]: از کمی کوچک‌تر نرم به اندازه‌اش می‌رسد و موقع رفتن کمی جمع می‌شود؛ زمینه‌ی تیره‌ی پشتش فقط پیدا و محو می‌شود */
+@Composable
+fun Modifier.cardPop(scope: AnimatedVisibilityScope): Modifier = with(scope) {
+    this@cardPop.animateEnterExit(
+        enter = scaleIn(tween(CARD_IN_MS, easing = FastOutSlowInEasing), initialScale = .94f) + fadeIn(tween(CARD_IN_MS - 40)),
+        exit = scaleOut(tween(OVERLAY_OUT_MS, easing = FastOutLinearInEasing), targetScale = .95f) + fadeOut(tween(OVERLAY_OUT_MS)),
+    )
+}
+
+private const val CARD_IN_MS = 220
 
 private const val OVERLAY_IN_MS = 200
 private const val OVERLAY_OUT_MS = 160

@@ -1,5 +1,17 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,9 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,12 +34,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 // تب «اشتراک من» (۱.۵۵): کارت پلن و مصرف، دو کارت کوچک زمان و دستگاه، کپی کد و دکمه‌ها. خود کد اشتراک هیچ‌جا روی صفحه نمی‌آید.
@@ -66,14 +79,15 @@ data class SubTabUi(
 class SubTabActions(
     val renew: () -> Unit = {},
     val refresh: () -> Unit = {},
-    val copyCode: () -> Unit = {},
+    /** true: کد واقعاً کپی شد (آیکونش یک لحظه تیک می‌شود) */
+    val copyCode: () -> Boolean = { false },
     val support: () -> Unit = {},
 )
 
 private const val DAY_MS = 86_400_000L
 
-/** حجم به گیگابایت با رقم لاتین: عدد کسری با یک رقم اعشار در هر اندازه‌ای («1959.2»)، عدد کامل بدون اعشار («60») */
-fun gbText(v: Double): String = String.format(Locale.US, "%.1f", v).removeSuffix(".0")
+/** حجم به گیگابایت با رقم لاتین: زیر صد با یک رقم اعشار («7.5»)، عدد کامل («60») و هر چه از صد بیشتر است بی اعشار («1959») */
+fun gbText(v: Double): String = if (v >= 100.0) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v).removeSuffix(".0")
 
 /**
  * داده‌ی تب «اشتراک من» از حساب. حجم صفر در پنل یعنی بی‌سقف (∞)، هرگز «۰ گیگابایت». code: کد اشتراک، فقط برای اینکه اگر پنل
@@ -140,7 +154,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 )
                 val dev = ui?.devices
                 MiniCard(
-                    { devicesGlyph(it) }, "دستگاه‌های متصل",
+                    { devicesGlyph(it) }, "اتصال‌های فعال",
                     value = when { dev == null -> "—"; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
                     foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
                 )
@@ -155,9 +169,10 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 }, onClick = act.renew)
                 Spacer(Modifier.height(gap + D.S2))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
-                    ActionTile("کپی کد اشتراک", act.copyCode) { copyGlyph(it) }
-                    ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { refreshGlyph(it) }
-                    ActionTile("پشتیبانی", act.support) { supportGlyph(it) }
+                    CopyTile(act.copyCode)
+                    val turn = rememberTurn(refreshing)
+                    ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { ActionIcon(Modifier.graphicsLayer { rotationZ = turn.value }) { refreshGlyph(it) } }
+                    ActionTile("پشتیبانی", act.support) { ActionIcon { supportGlyph(it) } }
                 }
             }
         }
@@ -200,13 +215,13 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         T(
             when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.gbLeft) },
-            size = 30.sp, color = if (warn) K.Warn else K.Text, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.Black, maxLines = 1,
+            size = 30.sp, color = if (warn) K.Warn else K.Text, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.Black, maxLines = 1, tnum = true,
         )
         if (ui != null && !endless) {
             Spacer(Modifier.width(6.dp))
             T(
                 ui.gbLimit?.let { trf("گیگابایت از %s", latinDigits(it)) } ?: tr("گیگابایت"),
-                size = 14.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(bottom = 6.dp),
+                size = 14.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, tnum = true, modifier = Modifier.padding(bottom = 6.dp),
             )
         }
     }
@@ -215,7 +230,7 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     if (ui == null || endless || ui.gbFrac != null) NeonBar(if (ui == null) 0f else ui.gbFrac ?: 1f, warn = warn)
     ui?.gbUsed?.let {
         Spacer(Modifier.height(gap))
-        T(trf("حجم مصرف‌شده: %s گیگابایت", latinDigits(it)), size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
+        T(trf("حجم مصرف‌شده: %s گیگابایت", latinDigits(it)), size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, tnum = true)
     }
 }
 
@@ -229,8 +244,8 @@ private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, va
             T(label, size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
         }
         Spacer(Modifier.height(D.S2))
-        T(value, size = 20.sp, color = color, weight = FontWeight.Black, maxLines = 1, fit = true)
-        if (foot.isNotEmpty()) T(foot, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+        T(value, size = 20.sp, color = color, weight = FontWeight.Black, maxLines = 1, fit = true, tnum = true)
+        if (foot.isNotEmpty()) T(foot, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true, tnum = true)
     }
 }
 
@@ -255,16 +270,54 @@ private fun StatusPill(on: Boolean, text: String) {
 
 /** یک کار فرعی: کاشی شیشه‌ای کم‌رنگ، آیکون بالا و اسم زیرش؛ هر سه هم‌اندازه. busy: در حال انجام، تا تمام شدنش دوباره زده نمی‌شود */
 @Composable
-private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolean = false, icon: DrawScope.(Color) -> Unit) {
+private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolean = false, icon: @Composable () -> Unit) {
+    val ink by animateColorAsState(if (busy) K.Sub else K.Text, stateTween(), label = "tile")
     Column(
         Modifier.weight(1f).height(62.dp).softGlass(RoundedCornerShape(D.RM)).pressable(enabled = !busy, onClick = onClick).padding(horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        if (busy) Spinner(20.dp) else Canvas(Modifier.size(20.dp)) { icon(K.Gold) }
+        icon()
         Spacer(Modifier.height(5.dp))
-        T(label, size = 11.5.sp, color = if (busy) K.Sub else K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
+        T(label, size = 11.5.sp, color = ink, weight = FontWeight.Bold, maxLines = 1, fit = true)
     }
 }
+
+@Composable
+private fun ActionIcon(modifier: Modifier = Modifier, glyph: DrawScope.(Color) -> Unit) = Canvas(modifier.size(20.dp)) { glyph(K.Gold) }
+
+/** کپی کد: آیکونش بعد از هر کپی واقعی [COPIED_MS] تیک می‌شود و نرم برمی‌گردد؛ کپی دوباره زمان را از اول می‌گیرد */
+@Composable
+private fun RowScope.CopyTile(onCopy: () -> Boolean) {
+    var copies by remember { mutableIntStateOf(0) }
+    LaunchedEffect(copies) { if (copies > 0) { delay(COPIED_MS); copies = 0 } }
+    ActionTile("کپی کد اشتراک", { if (onCopy()) copies++ }) {
+        AnimatedContent(
+            copies > 0, label = "copied",
+            transitionSpec = { ContentTransform(fadeIn(tween(160, 80)) + scaleIn(tween(200, 80, FastOutSlowInEasing), .7f), fadeOut(tween(100)) + scaleOut(tween(100), .8f), sizeTransform = null) },
+        ) { done -> ActionIcon(Modifier.testTag(if (done) "copied" else "copy")) { if (done) checkGlyph(it) else copyGlyph(it) } }
+    }
+}
+
+private const val COPIED_MS = 1_200L
+
+/** چرخش پیوسته تا [on] است (و دیده می‌شود)؛ بعد همان دور را نرم تمام می‌کند و سر جایش می‌ایستد، بی هیچ پرش زاویه */
+@Composable
+private fun rememberTurn(on: Boolean): State<Float> {
+    val turn = remember { Animatable(0f) }
+    val go = on && LocalShown.current
+    LaunchedEffect(go) {
+        if (go) while (true) {
+            turn.animateTo(360f, tween(turnMs(360f - turn.value), easing = LinearEasing))
+            turn.snapTo(0f)
+        }
+        if (turn.value > 0f) turn.animateTo(360f, tween(turnMs(360f - turn.value) * 3 / 2, easing = LinearOutSlowInEasing))
+        turn.snapTo(0f)
+    }
+    return turn.asState()
+}
+
+/** زمان چرخیدن به اندازه‌ی [deg] درجه، یک دور در ۹۰۰ میلی‌ثانیه */
+private fun turnMs(deg: Float): Int = (deg * 2.5f).toInt().coerceAtLeast(1)
 
 /** ۱.۵۳: تمدید یا خرید در ربات روی همین حساب نشست: چه شد و حجم و انقضای تازه (همان عددهای تب «اشتراک من») */
 data class PurchaseDone(val change: PurchaseChange, val gbLeft: String?, val expiry: String?)
@@ -285,7 +338,7 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         KCard(
-            Modifier.padding(D.PagePad).fillMaxWidth()
+            Modifier.safeEdges().padding(D.PagePad).fillMaxWidth()
                 .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
             padding = D.S5, radius = D.RX, border = K.Gold.copy(alpha = .45f),
         ) {
@@ -297,7 +350,7 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
                     drawCircle(K.Gold, r * .72f, style = Stroke(1.75.dp.toPx()))
                     val inner = r * .9f
                     translate((size.width - inner) / 2, (size.height - inner) / 2) {
-                        scale(inner / size.width, inner / size.width, pivot = Offset.Zero) { iconPath("M7 12.4l3.2 3.2L17.2 8.6", K.Gold, 2.2f) }
+                        scale(inner / size.width, inner / size.width, pivot = Offset.Zero) { checkGlyph(K.Gold) }
                     }
                 }
                 Spacer(Modifier.height(D.S3))
@@ -320,16 +373,16 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
     }
 }
 
-/** «خروج از حساب» اول می‌پرسد: اشتراک و کانفیگ‌ها از گوشی پاک می‌شوند و برای برگشتن کد لازم است */
+/** «خروج از حساب» اول می‌پرسد: اشتراک و کانفیگ‌ها از گوشی پاک می‌شوند و برای برگشتن کد لازم است. [modifier]: حرکت خود کارت روی زمینه‌ی تیره ([cardPop]) */
 @Composable
-fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).tapOutside(onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
-            Modifier.padding(D.PagePad).widthIn(max = 420.dp).fillMaxWidth()
+            Modifier.safeEdges().padding(D.PagePad).then(modifier).widthIn(max = 420.dp).fillMaxWidth()
                 .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
             padding = D.S5, radius = D.RX, border = K.Red.copy(alpha = .45f),
         ) {
@@ -359,6 +412,8 @@ fun DrawScope.clockGlyph(c: Color) {
     iconPath("M12 3.8a8.2 8.2 0 1 0 0 16.4a8.2 8.2 0 1 0 0-16.4z", c, 1.9f, Brush.verticalGradient(listOf(c.copy(alpha = .22f), c.copy(alpha = .04f))))
     iconPath("M12 7.6V12l3 2", c, 1.9f)
 }
+
+fun DrawScope.checkGlyph(c: Color) = iconPath("M7 12.4l3.2 3.2L17.2 8.6", c, 2.2f)
 
 fun DrawScope.refreshGlyph(c: Color) {
     iconPath("M19.5 12a7.5 7.5 0 1 1-2.2-5.3", c, 1.9f)

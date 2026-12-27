@@ -32,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -153,9 +154,11 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     var countries by remember { mutableStateOf(MapData.countries) }
     LaunchedEffect(Unit) { if (countries == null) countries = withContext(Dispatchers.Default) { MapData.load(ctx) } }
 
-    // آموزش ربات: بار اول بعد از ورود، ربات اول می‌پرسد آموزش بدهد یا نه (با صدا یا فقط متن)
+    // آموزش ربات: بار اول بعد از ورود، ربات اول می‌پرسد آموزش بدهد یا نه (با صدا یا فقط متن)، وقتی خانه کامل دیده شد
+    val settled = LocalSettled.current
     LaunchedEffect(state.account != null) {
         if (state.account != null && !state.guideDone && !Guide.active && !Guide.asking) {
+            snapshotFlow(settled).first { it }
             delay(900)
             state.tab = KTab.HOME
             Guide.asking = true
@@ -189,7 +192,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                 act = SubTabActions(
                     renew = { state.renewInBot() },
                     refresh = { scope.launch { state.refresh(); if (state.error == null) state.toast = tr("اطلاعات بروز شد") } },
-                    copyCode = { state.toast = tr(copyCode(ctx, state.code)) },
+                    copyCode = { state.toast = tr(copyCode(ctx, state.code)); !state.code.isNullOrBlank() },
                     support = { state.openSupport() },
                 ),
             )
@@ -242,7 +245,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     GlassToast(state.toast, top = tab == KTab.HOME) { state.toast = null }
     // اول پرسش کامل می‌رود، بعد خروج؛ در محدوده‌ی خود برنامه، تا با بسته شدن صفحه نیمه‌کاره نماند
     Overlay(askLogout, onGone = { if (signOut) { signOut = false; state.bg.launch { state.logout() } } }) {
-        LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false })
+        LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false }, modifier = Modifier.cardPop(this))
     }
     // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
     val bought = rememberLast(state.purchaseDone)
@@ -272,14 +275,14 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
  */
 @Composable
 private fun rememberLive(state: AppState): LiveUi {
-    val rx = remember { mutableLongStateOf(0L) }
-    val tx = remember { mutableLongStateOf(0L) }
+    val rx = remember { mutableStateOf<Long?>(null) }
+    val tx = remember { mutableStateOf<Long?>(null) }
     val elapsed = remember { mutableStateOf<Long?>(null) }
     val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val shown = LocalShown.current
     LaunchedEffect(state.vstate, life, shown) {
-        // عددها فقط با تمام شدن خود اتصال صفر می‌شوند، نه با رفتن به تب دیگر
-        if (state.vstate != VState.ON) { rx.longValue = 0; tx.longValue = 0; elapsed.value = null; return@LaunchedEffect }
+        // عددها فقط با تمام شدن خود اتصال پاک می‌شوند، نه با رفتن به تب دیگر؛ تا اولین اختلاف واقعی دو شمارش هم هیچ سرعتی گفته نمی‌شود
+        if (state.vstate != VState.ON) { rx.value = null; tx.value = null; elapsed.value = null; return@LaunchedEffect }
         if (!shown) return@LaunchedEffect
         life.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var last: Pair<Long, Long>? = null
@@ -289,7 +292,7 @@ private fun rememberLive(state: AppState): LiveUi {
                 elapsed.value = state.shownSec()
                 val s = VpnEngine.stats()
                 if (s != null) {
-                    last?.let { p -> rx.longValue = (s.first - p.first).coerceAtLeast(0); tx.longValue = (s.second - p.second).coerceAtLeast(0) }
+                    last?.let { p -> rx.value = (s.first - p.first).coerceAtLeast(0); tx.value = (s.second - p.second).coerceAtLeast(0) }
                     last = s
                 }
                 // نمودار زنده‌ی پینگ (هر ۳ ثانیه یک نمونه‌ی سبک؛ تا قبلی تمام نشده، بعدی نه)
@@ -299,8 +302,11 @@ private fun rememberLive(state: AppState): LiveUi {
             }
         }
     }
-    return remember(state) { LiveUi({ state.ping }, { state.pingHist.toList() }, { rx.longValue }, { tx.longValue }, { elapsed.value }) }
+    return remember(state) { LiveUi({ state.ping }, { state.pingHist.toList() }, { rx.value }, { tx.value }, { elapsed.value }) }
 }
+
+/** کشور خروجی که هیچ راهی برای دانستنش نبود */
+private const val NO_COUNTRY = "—"
 
 @Composable
 private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> Unit) {
@@ -317,10 +323,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
 
     // سرور و پروتکل کارت «سرور» و نقشه: وقتی وصل است همان اتصال، وگرنه انتخاب همین حالت
     val (shownNode, shownProto) = remember(state) { derivedStateOf { state.shownPick() } }.value
-    // چیپ بالای نقشه: قبل از اتصال کشور واقعی کاربر؛ بعد از اتصال کشور IP خروجی
-    // (که از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور)
-    val viaExit = state.vstate == VState.ON
-    val locIso = if (viaExit) state.exitIso ?: state.node?.let { state.isoOfNode(it) } else state.userIso
+    val pick = shownNode?.takeIf { state.hasCfg(it, shownProto) }
 
     val ui = HomeUi(
         vstate = state.vstate,
@@ -329,7 +332,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         mode = state.mode,
         modesOff = KMode.entries.filterNot { state.modeAvailable(it) }.toSet(),
         live = live,
-        sub = a?.let { subUi(it, now) },
         alert = alert,
         noted = state.toast != null,
         countries = countries,
@@ -341,21 +343,21 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         }?.sortedByDescending { it.selected }?.distinctBy { it.iso } ?: emptyList(),
         userGeo = state.userGeo,
         userIso = state.userIso,
-        locationIso = locIso,
-        locationIsExit = viaExit,
+        // کشور IP خروجی از داخل تونل گرفته می‌شود؛ تا آن موقع کشور خروجی همان سرور
+        exitIso = if (state.vstate == VState.ON) state.exitIso ?: state.node?.let { state.isoOfNode(it) } ?: NO_COUNTRY else null,
         sheetOpen = state.gameSheet || state.filterSheet || state.pickerOpen,
         // تا تونل کامل بسته نشده، کارت همان سرور را با «در حال قطع» نشان می‌دهد
         server = if (state.vstate == VState.ON || state.vstate == VState.DISCONNECTING) state.node?.let { n ->
             val iso = state.isoOfNode(n)
-            // ۱.۴۶: همیشه راه کانفیگ (تانل یا مستقیم) و برای Xray نوعش (VLESS، Trojan…)
-            ServerChipUi(flagEmoji(iso) ?: "🌐", state.configName(n, state.proto),
-                listOfNotNull(state.placeCity(n), state.xrayKind(n, state.proto)).joinToString(" · ").ifBlank { null }, state.proto,
-                tunnel = state.cfgSide(n, state.proto) == "tunnel")
+            ServerChipUi(flagEmoji(iso) ?: "🌐", state.configName(n, state.proto), state.placeCity(n), state.proto,
+                tunnel = state.cfgSide(n, state.proto) == "tunnel", route = state.xrayRoute(n, state.proto))
         } else null,
+        searching = state.searching,
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
-        cardName = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.configName(n, shownProto) },
-        cardRoute = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.xrayKind(n, shownProto) },
-        cardTunnel = shownNode?.takeIf { state.hasCfg(it, shownProto) }?.let { n -> state.cfgSide(n, shownProto) == "tunnel" },
+        cardName = pick?.let { state.configName(it, shownProto) },
+        cardCity = pick?.let { state.placeCity(it) },
+        cardRoute = pick?.let { state.xrayRoute(it, shownProto) },
+        cardTunnel = pick?.let { state.cfgSide(it, shownProto) == "tunnel" },
     )
 
     HomeContent(
@@ -365,7 +367,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             toggle = { state.toast = null; onToggle() },
             tapMode = { m -> state.tapMode(m) },
             longMode = { m -> state.holdMode(m) },
-            openSub = { state.tab = KTab.SUB },
             alertAction = { id ->
                 when (id) {
                     "renew" -> state.renewInBot()
@@ -384,13 +385,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             openPicker = { state.pickerProto = shownProto; state.pickerOpen = true },
         ),
     )
-}
-
-/** حجم و روز باقی‌مانده برای چیپ بالای خانه: همان عددهای تب «اشتراک من» ([subTabUi]) */
-fun subUi(a: Account, now: Long): SubUi {
-    val s = subTabUi(a, now)
-    val days = a.expiresAt?.let { e -> ((e - now).coerceAtLeast(0) / 86_400_000L).toString() } ?: "∞"
-    return SubUi(s.gbLeft, days, a.status, s.gbFrac?.let { 1f - it })
 }
 
 // ================================================================== تونل‌زنی انتخابی
@@ -443,7 +437,7 @@ internal fun AppPicker(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(K.BgTop, K.BgMid, K.BgBottom)))
             .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } },
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = D.PagePad, vertical = D.S3)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = D.PagePad, vertical = D.S3)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Heading(title)

@@ -10,7 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        // نوار ناوبری سه‌دکمه‌ای هم شیشه‌ای بماند: بعضی گوشی‌ها رویش نوار تیره می‌کشند (بریدگی دوربین در values-v28)
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         LiveTest.take(this, intent)
         // زبان ذخیره‌شده پیش از اولین فریم خوانده می‌شود (AppState آن را بار می‌کند)، تا جهت صفحه از همان اول درست باشد
@@ -183,26 +185,28 @@ fun App() {
         }
     }
 
-    // یک صفحه در هر لحظه، روی یک زمینه‌ی مات ثابت: قبلی کامل محو می‌شود، بعد تازه می‌آید ([StageFade])
+    // یک صفحه در هر لحظه، روی یک زمینه‌ی مات ثابت: قبلی کامل محو می‌شود، بعد تازه می‌آید ([StageFade]). صفحه‌ی شروع روی همه‌ی این‌هاست و از روی
+    // خانه‌ی آماده کنار می‌رود ([Curtain])
     val stage = when {
-        splash -> Stage.SPLASH
         state.unlocking -> Stage.UNLOCK
         state.leaving -> Stage.LEAVING
         state.loggedIn -> Stage.HOME
         else -> Stage.LOGIN
     }
-    KankiBackground(calm = stage != Stage.HOME) {
-        StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
-            when (s) {
-                Stage.SPLASH -> SplashScreen { splash = false }
-                Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
-                Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-                Stage.HOME -> Box(Modifier.systemBarsPadding()) { MainScreen(state) { toggle() } }
-                Stage.LOGIN -> Box(Modifier.systemBarsPadding()) { LoginScreen(state) }
+    Curtain(splash, cover = { SplashScreen { splash = false } }) {
+        KankiBackground(calm = stage != Stage.HOME) {
+            StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
+                when (s) {
+                    Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
+                    Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                    Stage.HOME -> MainScreen(state) { toggle() }
+                    // با کیبورد هم: فرم کوتاه می‌شود و اسکرول می‌خورد، نه این که دکمه‌ی «ورود» زیر کیبورد بماند
+                    Stage.LOGIN -> Box(Modifier.safeDrawingPadding()) { LoginScreen(state) }
+                }
             }
         }
     }
 }
 
 /** صفحه‌های اصلی برنامه. [LEAVING]: خروج از حساب تا بسته شدن کامل تونل؛ اگر وصل نباشد آن‌قدر کوتاه است که دیده نمی‌شود */
-private enum class Stage { SPLASH, LOGIN, UNLOCK, HOME, LEAVING }
+private enum class Stage { LOGIN, UNLOCK, HOME, LEAVING }

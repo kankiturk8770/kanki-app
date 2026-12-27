@@ -106,11 +106,18 @@ fun movedXray(old: Map<String, XrayLink>, now: Map<String, XrayLink>, id: String
     return (same.entries.firstOrNull { it.value.name == was.name } ?: same.entries.firstOrNull())?.key
 }
 
+/** نشانه‌ی کوتاه یک لینک Xray برای کارت خانه («Reality»، «CDN»، «gRPC»)؛ null برای پروتکل‌های دیگر، که اسم خودشان همه‌چیز را می‌گوید */
+fun AppState.xrayRoute(id: String, p: String): String? = xrayKind(id, p)?.let { XrayCfg.routeLabel(it) }
+
+/** حالت خودکار وسط اتصال است ولی هنوز سروری انتخاب نکرده */
+val AppState.searching: Boolean get() = vstate == VState.CONNECTING && choosing && (if (mode == KMode.GAME) gameAuto else filterAuto)
+
 /**
  * سرور و پروتکلی که صفحه‌ی اول نشان می‌دهد. وصل یا در حال اتصال: همان اتصال. قطع، یا تا وقتی حالت خودکار هنوز اولین کانفیگ را انتخاب نکرده
  * (وگرنه سنجاق نقشه یک لحظه روی سرور قبلی می‌پرید و برمی‌گشت): انتخاب دستی همین حالت؛ در حالت خودکار آخرین
  * سروری که همین حالت روی همین اینترنت با آن وصل شد، بعد آخرین سرور اگر پروتکلش فقط مال همین حالت است (Amnezia در هر دو هست: آخرین
- * سرور گیمینگ سرور ضد فیلتر نیست)، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت.
+ * سرور گیمینگ سرور ضد فیلتر نیست)، وگرنه کم‌پینگ‌ترین کانفیگ همین حالت. سروری که همین تازگی جواب نداده ([isSilent]) هیچ‌وقت به‌جای سروری
+ * که پینگ دارد گفته نمی‌شود: اتصال خودکار هم سراغ آن نمی‌رود.
  */
 fun AppState.shownPick(): Pair<String?, String> {
     val last = node to proto
@@ -118,9 +125,9 @@ fun AppState.shownPick(): Pair<String?, String> {
     if (mode == KMode.GAME && !gameAuto) return gameNode to gameProto
     if (mode == KMode.FILTER && !filterAuto) return if (filterProto.startsWith("xray-")) filterProto to "xray" else filterNode to filterProto.ifBlank { "amneziawg" }
     val pool = if (mode == KMode.GAME) gameConfigs(Modes.familyOf(gameProto) ?: "amnezia") else filterPool()
-    lastGood(mode, pool)?.let { return it }
+    lastGood(mode, pool)?.takeUnless { isSilent(it) }?.let { return it }
     val both = if (mode == KMode.GAME) FILTER_PROTOS else Modes.GAME_FAMILIES.flatMap { it.second }
-    if (last in pool && proto !in both) return last
+    if (last in pool && proto !in both && !isSilent(node.orEmpty() to proto)) return last
     return pool.minByOrNull { (n, p) -> protoPing(n, p)?.takeIf { it > 0 } ?: Long.MAX_VALUE } ?: last
 }
 

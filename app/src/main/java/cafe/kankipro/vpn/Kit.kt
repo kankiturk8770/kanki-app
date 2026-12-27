@@ -20,21 +20,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 // اجزای مشترک طراحی جدید (کارت، دکمه‌ی چندگزینه‌ای، پرچم، پینگ و …)
 
@@ -129,12 +133,21 @@ fun clockParts(seconds: Long): List<String> =
 @Composable
 fun ClockT(seconds: Long, size: TextUnit, color: Color) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(Modifier.semantics(mergeDescendants = true) { }) {
+        Row(Modifier.shrinkToFit().semantics(mergeDescendants = true) { }) {
             clockParts(seconds).forEachIndexed { i, part ->
                 if (i > 0) NumT(":", size, color)
                 NumT(part, size, color)
             }
         }
+    }
+}
+
+/** چیزی که در پهنای جایش جا نشود (فونت بزرگ گوشی)، یک‌جا و به یک نسبت کوچک می‌شود؛ نه بریده می‌شود نه «…» می‌گیرد */
+private fun Modifier.shrinkToFit() = layout { m, c ->
+    val p = m.measure(c.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val k = if (p.width > c.maxWidth) c.maxWidth / p.width.toFloat() else 1f
+    layout((p.width * k).roundToInt(), (p.height * k).roundToInt()) {
+        p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) }
     }
 }
 
@@ -350,8 +363,14 @@ fun Heading(title: String) = T(title, size = D.TxtPage, color = K.Text, weight =
 /** پیام کوتاه تا این مدت می‌ماند */
 private const val TOAST_MS = 2_200L
 
+/** لبه‌های امن صفحه: نوارهای سیستم و بریدگی دوربین. زمینه‌ها تا خود لبه‌ی نمایشگر می‌روند و فقط محتوا از این لبه‌ها فاصله می‌گیرد */
+val SafeEdges: WindowInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+@Composable
+fun Modifier.safeEdges(): Modifier = windowInsetsPadding(SafeEdges)
+
 /**
- * پیام کوتاه شیشه‌ای شناور. در خانه ([top]) زیر سربرگ و چیپ‌ها و روی نقشه، در جای هشدار ربات که تا رفتن پیام کنار می‌رود؛ در تب‌های دیگر پایین، درست بالای نوار تب‌ها. هیچ‌وقت روی دکمه‌ی
+ * پیام کوتاه شیشه‌ای شناور. در خانه ([top]) زیر سربرگ و کپسول بالا و روی نقشه، در جای هشدار ربات که تا رفتن پیام کنار می‌رود؛ در تب‌های دیگر پایین، درست بالای نوار تب‌ها. هیچ‌وقت روی دکمه‌ی
  * اتصال، ردیف پینگ و سرعت یا نوار تب‌ها نمی‌آید. لمس را نمی‌گیرد و بعد از [TOAST_MS] خودش محو می‌شود؛ پیام تازه زمان را از اول می‌گیرد. تا
  * پایان محو شدن متن و جایش همان می‌ماند، حتی اگر تب عوض شده باشد.
  */
@@ -363,13 +382,15 @@ fun GlassToast(text: String?, top: Boolean, onGone: () -> Unit) {
         said = text
         if (text != null) shown = text to top
     }
-    LaunchedEffect(text) {
-        if (text != null) { kotlinx.coroutines.delay(TOAST_MS); onGone() }
+    // پیامی که زیر صفحه‌ی شروع آمده تا دیده شدن خانه می‌ماند
+    val seen = LocalShown.current
+    LaunchedEffect(text, seen) {
+        if (text != null && seen) { kotlinx.coroutines.delay(TOAST_MS); onGone() }
     }
     val (words, above) = shown
     val from = if (above) -1 else 1
     Box(
-        Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = HEADER_H + CHIP_H + D.S3, bottom = NAV_ROOM + D.S2),
+        Modifier.fillMaxSize().safeEdges().padding(start = 20.dp, end = 20.dp, top = HEADER_H + CHIP_H + D.S3, bottom = NAV_ROOM + D.S2),
         contentAlignment = if (above) Alignment.TopCenter else Alignment.BottomCenter,
     ) {
         androidx.compose.animation.AnimatedVisibility(

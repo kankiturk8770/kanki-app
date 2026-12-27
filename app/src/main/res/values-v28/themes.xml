@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The background goes behind the camera cutout instead of a black strip above the clock -->
+    <style name="Theme.Kanki.Base" parent="Theme.Kanki.Edges">
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

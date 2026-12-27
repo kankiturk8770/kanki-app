@@ -6,13 +6,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-// اتصال سه پنل سرور (گیمینگ، ضد فیلتر، فهرست سریع کارت «سرور انتخابی») به وضعیت برنامه؛ ظاهرشان در SheetsUi و SheetKit
+// اتصال سه پنل سرور (گیمینگ، ضد فیلتر، فهرست سریع کارت سرور خانه) به وضعیت برنامه؛ ظاهرشان در SheetsUi و SheetKit
 
-/** کانفیگ‌های یک خانواده‌ی پروتکل به شکل ردیف پنل‌ها: پرچم، کشور، شهر و شماره، نوع، پینگ، راه و پایداری */
+/** کانفیگ‌های یک خانواده‌ی پروتکل به شکل ردیف پنل‌ها: پرچم، کشور، شهر و شماره، نوع، پینگ، راه، پایداری و کار تونل با آن */
 private fun AppState.serverRows(configs: List<Pair<String, String>>): List<SheetServer> {
     val numbers = configNumbers(configs.firstOrNull()?.second ?: return emptyList())
+    val link = when (vstate) {
+        VState.ON -> ServerLink.CONNECTED
+        VState.CONNECTING -> ServerLink.CONNECTING.takeUnless { choosing } // تا انتخاب نشده، سرور قبلی «در حال اتصال» نیست
+        else -> null
+    }
     return configs.map { (n, p) ->
-        SheetServer(n, p, flagEmoji(isoOfNode(n)) ?: "🌐", placeName(n), xrayKind(n, p) ?: protoLabel(p), protoPing(n, p), cfgSide(n, p), gameQ["$n/$p"], placeCity(n), numbers[n to p] ?: 0)
+        SheetServer(n, p, flagEmoji(isoOfNode(n)) ?: "🌐", placeName(n), xrayKind(n, p) ?: protoLabel(p), protoPing(n, p), cfgSide(n, p), gameQ["$n/$p"], placeCity(n), numbers[n to p] ?: 0, link.takeIf { n == node && p == proto })
     }
 }
 
@@ -112,7 +117,7 @@ fun ModeSheets(state: AppState) {
 }
 
 /**
- * کارت «سرور انتخابی» ← سرورهای همان پروتکل، با همان سربرگ، فیلتر و کارت‌های دو پنل دیگر. لمس یکی = همان پروتکل روی آن سرور؛
+ * کارت سرور خانه ← سرورهای همان پروتکل، با همان سربرگ، فیلتر و کارت‌های دو پنل دیگر. لمس یکی = همان پروتکل روی آن سرور؛
  * چرخ‌دنده تنظیمات پنل همین حالت را باز می‌کند.
  */
 @Composable

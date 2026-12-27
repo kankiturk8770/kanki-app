@@ -108,6 +108,7 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
 
 /**
  * پنل پایین صفحه: شیشه‌ی تیره‌ی شناور با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا.
+ * - صفحه‌ای که راه برگشت دارد ([back]) به‌جای نشان پنل، در شروع سربرگ «بازگشت» می‌گیرد و در پایان فقط ✕.
  * - صفحه‌ی دیگر همان پنل ([page]، مثل تنظیمات) سربرگ و محتوا را با هم ورق می‌زند ([pageTurn])؛ خود پنل مات سر جایش می‌ماند.
  * - با سر خوردن کامل به پایین بسته می‌شود، مات و بی محو شدن.
  * - بلندی‌اش از روی [want] (بلندترین فهرست پنل) یک بار معلوم می‌شود، پس با عوض کردن پروتکل یا فیلتر نمی‌پرد.
@@ -121,6 +122,7 @@ fun GlassSheet(
     icon: @Composable () -> Unit,
     actions: @Composable RowScope.(page: Int) -> Unit,
     page: Int = 0,
+    back: (page: Int) -> (() -> Unit)? = { null },
     content: @Composable ColumnScope.(page: Int) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -149,11 +151,12 @@ fun GlassSheet(
     }
     val move = rememberTransition(shown, label = "sheet")
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val bars = WindowInsets.navigationBars
+    val bars = SafeEdges
     // راهی که پنل می‌رود تا کامل از صفحه بیرون برود: بلندی خودش، فاصله‌ی زیرش و نوار سیستم یا کیبورد
     val away: (Int) -> Int = { it + with(density) { (D.S2 + SHEET_LIFT).roundToPx() } + maxOf(bars.getBottom(density), ime.getBottom(density)) }
+    // پرده تا لبه‌ی نمایشگر می‌رود، پشت نوارهای سیستم هم؛ خود پنل در لبه‌های امن است و بلندی‌اش سهمی از همان جا
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val full = maxHeight
+        val full = maxHeight - with(density) { (bars.getTop(this) + bars.getBottom(this)).toDp() }
         move.AnimatedVisibility({ it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(220))) {
             Box(
                 Modifier.fillMaxSize()
@@ -162,7 +165,7 @@ fun GlassSheet(
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (typing) focus.clearFocus() else onClose() },
             )
         }
-        BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(start = SHEET_GAP, end = SHEET_GAP, top = SHEET_GAP, bottom = D.S2), contentAlignment = Alignment.BottomCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeEdges().imePadding().padding(start = SHEET_GAP, end = SHEET_GAP, top = SHEET_GAP, bottom = D.S2), contentAlignment = Alignment.BottomCenter) {
             val room = maxHeight
             val h by animateDpAsState(sheetHeight(full, want), tween(260, easing = FastOutSlowInEasing), label = "sheetH")
             move.AnimatedVisibility(
@@ -195,13 +198,15 @@ fun GlassSheet(
                     AnimatedContent(page, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { pageTurn(rtl) }, label = "sheetPage") { p ->
                         Column(Modifier.fillMaxSize()) {
                             Row(grip.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(34.dp).softGlass(CircleShape, selected = true, tint = accent), contentAlignment = Alignment.Center) { icon() }
+                                val goBack = back(p)
+                                if (goBack != null) RoundIcon("بازگشت", SHEET_BTN, onClick = goBack) { Canvas(Modifier.size(13.dp)) { backArrow(K.Text) } }
+                                else Box(Modifier.size(SHEET_BTN).softGlass(CircleShape, selected = true, tint = accent), contentAlignment = Alignment.Center) { icon() }
                                 Spacer(Modifier.width(D.S2))
                                 T(title(p), size = 16.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true, modifier = Modifier.weight(1f))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     actions(p)
                                     // «بستن» کمی جدا، پشت یک خط مویی: موقع زدن پینگ یا تنظیمات پنل ناخواسته بسته نمی‌شود
-                                    Box(Modifier.padding(horizontal = D.S1).size(1.dp, 18.dp).background(K.Rim.copy(alpha = .16f)))
+                                    if (goBack == null) Box(Modifier.padding(horizontal = D.S1).size(1.dp, 18.dp).background(K.Rim.copy(alpha = .16f)))
                                     RoundIcon("بستن", SHEET_BTN, onClick = onClose) { Canvas(Modifier.size(12.dp)) { crossIcon(K.Text) } }
                                 }
                             }

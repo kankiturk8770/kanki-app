@@ -1,7 +1,12 @@
 package cafe.kankipro.vpn
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 // نقشه‌ی جهان: داده‌های جغرافیایی، قاب نقشه و هندسه‌ی کمان (رسم: WorldMapUi.kt؛ خواندن فایل نقشه: MapView.kt)
 
@@ -116,10 +121,13 @@ fun frameView(pts: List<Geo>, aspect: Double, minSpan: Double, top: Double = SAF
 /** بلندی کمان نسبت به فاصله‌ی دو سر */
 private const val ARC_LIFT = .32f
 
+/** پاره‌خط کوتاه تا این اندازه شیب‌دار (عمود آن کمتر از این رو به بالا یا پایین) «ایستاده» است */
+private const val STEEP = .35f
+
 /**
  * نقطه‌ی کنترل کمان اتصال از شما ([a]) به سرور ([b]): وسط دو سر، عمود بر خط بینشان و رو به بالا. دو کشور نزدیک هم (ایران و ترکیه) هم
- * دست‌کم [minLift] خم می‌شوند تا کمان خط صاف نباشد؛ و خیلی نزدیک، خم به طرف شما می‌رود تا نور از روی پرچم سرور (بالای پای میله) رد نشود.
- * هیچ‌وقت بالاتر از [top] نمی‌رود.
+ * دست‌کم [minLift] خم می‌شوند تا کمان خط صاف نباشد؛ و اگر سرور نزدیک درست بالا یا پایین شماست (هر دو در یک کشور) خم همیشه به چپ است، پس
+ * کمان از کنار رد می‌شود، نه از روی پرچم سرور یا نوشته‌ی «شما». هیچ‌وقت بالاتر از [top] نمی‌رود.
  */
 internal fun arcControl(a: Offset, b: Offset, minLift: Float, top: Float): Offset {
     val d = b - a
@@ -127,9 +135,50 @@ internal fun arcControl(a: Offset, b: Offset, minLift: Float, top: Float): Offse
     val mid = (a + b) / 2f
     if (len < 1f) return Offset(mid.x, (mid.y - minLift).coerceAtLeast(top))
     val n = Offset(d.y, -d.x) / len
-    val up = if (n.y > 0f) -n else n
-    val c = mid + up * maxOf(len * ARC_LIFT, minLift) - d / len * (minLift - len).coerceAtLeast(0f)
+    val aside = len * ARC_LIFT < minLift && abs(n.y) < STEEP
+    val way = if (if (aside) n.x > 0f else n.y > 0f) -n else n
+    val c = mid + way * maxOf(len * ARC_LIFT, minLift)
     return Offset(c.x, c.y.coerceAtLeast(top))
+}
+
+/** فاصله‌ی نوشته‌ی «شما» از نقطه‌اش: بیرون بزرگ‌ترین موج دور آن (dp) */
+internal const val YOU_GAP = 12f
+
+/** موج دور «شما» تا این شعاع باز می‌شود (dp)؛ همیشه کمتر از [YOU_GAP] */
+internal const val YOU_WAVE = 11f
+
+/**
+ * گوشه‌ی بالا-چپ نوشته‌ی «شما» به اندازه‌ی [label] کنار نقطه‌ی [you]: درست در جهت مخالف [leave] (راهی که کمان از شما بیرون می‌رود؛ بی کمان: زیر
+ * نقطه)، با فاصله‌ی [gap] از آن. اگر آن طرف در قاب جا نشد، نزدیک‌ترین جهتی که جا می‌شود و هنوز روی کمان نیست.
+ */
+internal fun youLabel(you: Offset, leave: Offset, label: Size, gap: Float, frame: Size, inset: Float): Offset {
+    val far = leave.getDistance()
+    val away = if (far < .001f) Offset(0f, 1f) else -leave / far
+    fun at(u: Offset): Offset {
+        // مرکز نوشته آن‌قدر دور که نزدیک‌ترین گوشه‌اش هم [gap] از نقطه فاصله داشته باشد
+        val c = you + u * (gap + abs(u.x) * label.width / 2 + abs(u.y) * label.height / 2)
+        return Offset(c.x - label.width / 2, c.y - label.height / 2)
+    }
+    fun fits(o: Offset) = o.x >= inset && o.y >= inset && o.x + label.width <= frame.width - inset && o.y + label.height <= frame.height - inset
+    for (turn in listOf(0f, 25f, -25f, 50f, -50f, 75f, -75f, 90f, -90f)) {
+        val r = turn * PI.toFloat() / 180f
+        val o = at(Offset(away.x * cos(r) - away.y * sin(r), away.x * sin(r) + away.y * cos(r)))
+        if (fits(o)) return o
+    }
+    val o = at(away)
+    return Offset(
+        o.x.coerceIn(inset, (frame.width - label.width - inset).coerceAtLeast(inset)),
+        o.y.coerceIn(inset, (frame.height - label.height - inset).coerceAtLeast(inset)),
+    )
+}
+
+/** دو گوشه‌ی امن ایران (شمال غرب و جنوب شرق): برای کاربر داخل ایران همیشه در قاب‌اند، تا «شما» هیچ‌جای کشور لب نقشه نیفتد */
+private val IRAN = listOf(Geo(39.0, 45.0), Geo(25.8, 61.2))
+
+/** نقطه‌هایی که با «شما» ([you]) باید در قاب باشند */
+internal fun safePoints(you: Geo?, userIso: String?): List<Geo> {
+    val inside = if (userIso != null) userIso.equals("IR", ignoreCase = true) else you != null && you.lat in 25.0..39.8 && you.lon in 44.0..63.4
+    return if (you != null && inside) IRAN else emptyList()
 }
 
 /** بسته‌های نور روی کمان: چند تا، فاصله‌ی راه افتادنشان و زمان یک سفر (ثانیه) */
@@ -146,5 +195,9 @@ internal fun packetAt(k: Int, sec: Float): Float? {
 /** پیدا شدن نرم بسته در ۱۰٪ اول راه و محو شدنش در ۱۰٪ آخر */
 internal fun packetAlpha(q: Float): Float = smooth((minOf(q, 1f - q) / .10f).coerceIn(0f, 1f))
 
-/** موج پای سرور با رسیدن هر بسته (۰ تا ۱)؛ null: هنوز هیچ بسته‌ای نرسیده */
-internal fun arrivalWave(sec: Float): Float? = if (sec < PACKET_TRIP) null else (sec - PACKET_TRIP) / PACKET_GAP % 1f
+/** موج پای سرور (۰ تا ۱)، [sec] ثانیه پس از کامل شدن کمان: یکی درست با رسیدن خود کمان، و بعد یکی با رسیدن هر بسته؛ null: موجی نیست */
+internal fun arrivalWave(sec: Float): Float? = when {
+    sec < PACKET_GAP -> sec / PACKET_GAP
+    sec < PACKET_TRIP -> null
+    else -> (sec - PACKET_TRIP) / PACKET_GAP % 1f
+}

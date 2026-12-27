@@ -165,6 +165,7 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
     if (now != null) idx = now
     // the phone's back ends the tour like «skip» (it never reaches the screen behind the overlay)
     androidx.activity.compose.BackHandler(enabled = Guide.active) { Guide.stop(); onFinish() }
+    val edges = SafeEdges
     AnimatedVisibility(visible = now != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
         val density = LocalDensity.current
         val tour = remember { TourMotion(idx) }
@@ -212,17 +213,19 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
             // فقط در همان لبه‌ای که حباب به آن می‌رسد کم می‌شود، تا روی گوشی کوچک جای متن هدر نرود
             val top = spots.minOfOrNull { it.top } ?: 0f
             val bottom = spots.maxOfOrNull { it.bottom } ?: 0f
-            val below = box.height - bottom >= top
+            val over = edges.getTop(density).toFloat()
+            val under = edges.getBottom(density).toFloat()
+            val below = box.height - under - bottom >= top - over
             val place = when {
-                spots.isEmpty() -> Modifier.align(Alignment.Center).systemBarsPadding().padding(vertical = D.S2)
-                below -> Modifier.align(Alignment.TopCenter).navigationBarsPadding()
+                spots.isEmpty() -> Modifier.align(Alignment.Center).safeEdges().padding(vertical = D.S2)
+                below -> Modifier.align(Alignment.TopCenter).windowInsetsPadding(edges.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(top = with(density) { bottom.coerceAtLeast(0f).toDp() } + BUBBLE_GAP, bottom = D.S2)
-                else -> Modifier.align(Alignment.BottomCenter).statusBarsPadding()
+                else -> Modifier.align(Alignment.BottomCenter).windowInsetsPadding(edges.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(bottom = with(density) { (box.height - top).coerceAtLeast(0f).toDp() } + BUBBLE_GAP, top = D.S2)
             }.padding(horizontal = D.PagePad).graphicsLayer { alpha = tour.card; compositingStrategy = CompositingStrategy.ModulateAlpha }
             val step = tour.shown
             if (step == ASK) WelcomeAsk(place, onAnswer)
-            else GuideBubble(guideSteps[step], step, step == guideSteps.lastIndex, tight = box.height < with(density) { SHORT.toPx() }, place, onNext = ::next, onBack = { Guide.back() }, onSkip = { Guide.stop(); onFinish() })
+            else GuideBubble(guideSteps[step], step, step == guideSteps.lastIndex, tight = box.height - over - under < with(density) { SHORT.toPx() }, place, onNext = ::next, onBack = { Guide.back() }, onSkip = { Guide.stop(); onFinish() })
             // نوک حباب: از لبه‌ی کارت درست به هر بخش روشن
             Canvas(Modifier.fillMaxSize()) {
                 val half = minOf(BUBBLE_MAX.toPx() / 2, size.width / 2 - D.PagePad.toPx()) - 34.dp.toPx()

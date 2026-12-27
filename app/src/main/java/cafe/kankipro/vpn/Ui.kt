@@ -100,7 +100,7 @@ val Themes: List<KankiThemePalette> = listOf(
 )
 
 /** نام هر تم در تنظیمات */
-val ThemeNames = mapOf("kanki" to "Kanki Default", "vulcan" to "Vulcanico", "malt" to "Gold Matt", "tiffany" to "Tiffany Pro")
+val ThemeNames = mapOf("kanki" to "Kanki Default", "vulcan" to "Vulcanico", "malt" to "Gold Matte", "tiffany" to "Tiffany Pro")
 
 /** ترکیب دو پالت (برای تغییر نرم تم) */
 fun lerpPalette(a: KankiThemePalette, b: KankiThemePalette, f: Float) = KankiThemePalette(
@@ -221,9 +221,9 @@ object D {
     /** ارتفاع ثابت ردیف‌های لیستی: ردیف اصلی (کشور، تنظیمات، سرور پنل) و ردیف داخلی (کانفیگ داخل کارت باز) */
     val RowH = 52.dp
     val RowS = 40.dp
-    /** پنل‌های سرور: قرص پروتکل و سوییچ «همه / مستقیم / تانل» */
+    /** پنل‌های سرور: قرص پروتکل، و چیپ‌های سبک‌تر «همه / مستقیم / تانل» زیرش */
     val PillH = 32.dp
-    val SideH = 36.dp
+    val SideH = 30.dp
     /** آیکون ردیف‌ها، ظرف آیکون و پرچم */
     val Icon = 20.dp
     val IconBox = 36.dp

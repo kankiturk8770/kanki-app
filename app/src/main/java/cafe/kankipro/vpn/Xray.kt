@@ -69,6 +69,12 @@ object XrayCfg {
         return listOfNotNull(listOfNotNull(base, transport).joinToString(" "), mark).joinToString(" · ")
     }
 
+    /**
+     * کوتاه‌ترین اسم گویای یک نوع ([kindLabel]) برای کارت خانه: نشانه‌اش («VLESS XHTTP · Reality» ← «Reality»، «Trojan · CDN» ← «CDN»)، وگرنه
+     * ترنسپورتش («VLESS gRPC» ← «gRPC»)، وگرنه خود پروتکل («VLESS»).
+     */
+    fun routeLabel(kind: String): String = kind.substringAfterLast('·').trim().substringAfterLast(' ')
+
     private fun b64(s: String): ByteArray? {
         var t = s.trim().replace('-', '+').replace('_', '/').replace("\n", "")
         while (t.length % 4 != 0) t += "="

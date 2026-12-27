@@ -186,6 +186,11 @@ class PingFlowTest {
         assertEquals("de" to "hysteria2", s.shownPick())
         s.changeMode(KMode.GAME)
         assertEquals(games[0], s.shownPick())
+        // but never one that has just been found silent while another answers: the automatic connection leaves it out too
+        s.pings["${games[0].first}/${games[0].second}"] = -1L
+        assertEquals("an old silence proves nothing", games[0], s.shownPick())
+        s.measuredAt["${games[0].first}/${games[0].second}"] = MeasuredAt(android.os.SystemClock.elapsedRealtime(), net)
+        assertEquals(games[1], s.shownPick())
     }
 
     /** the refresh button measures again however short ago the sheet did, and never twice at the same time */

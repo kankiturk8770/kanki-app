@@ -113,33 +113,26 @@ class UiHardeningTest {
             "https://t.me:81/kankivpn_bot", "tg://resolve?domain=x", "javascript:alert(1)", "")) assertNull(bad, telegramDeepLink(bad))
     }
 
-    /** the card's pill, the map's line and the live numbers come from the button's own state, all four of it */
+    /** the card's pill, the map's line and the live numbers come from one state, all four of it */
     @Test
     fun one_state_drives_the_whole_home_screen() {
-        assertEquals(listOf("آماده", "در حال اتصال", "اتصال پایدار", "در حال قطع"), VState.entries.sortedBy { listOf(VState.OFF, VState.CONNECTING, VState.ON, VState.DISCONNECTING).indexOf(it) }.map { LinkView.of(it).pill })
+        assertEquals(listOf("آماده", "در حال اتصال", "اتصال پایدار", "در حال قطع"), listOf(VState.OFF, VState.CONNECTING, VState.ON, VState.DISCONNECTING).map { UiConnState.of(it).pill })
         for (s in VState.entries) {
-            val v = LinkView.of(s)
+            val v = UiConnState.of(s)
             assertEquals("$s", s == VState.ON, v.live)
             assertEquals("$s", s == VState.ON, v.route == RouteMode.LIVE)
             assertEquals("$s", s == VState.CONNECTING, v.route == RouteMode.PENDING)
+            assertEquals("$s", s == VState.CONNECTING || s == VState.DISCONNECTING, v.busy)
         }
     }
 
-    /** 0.8 of 1960 GB used is 1959.2 left, not 1959; the home chip and the subscription tab say the same */
+    /** below a hundred a volume keeps its one decimal; above it the decimal says nothing: 1959, not 1959.2 */
     @Test
-    fun a_fraction_of_a_gigabyte_is_never_dropped() {
+    fun a_large_volume_has_no_decimal_and_a_small_one_keeps_it() {
         val a = Account("u", "Active", "", "", "", emptyList(), expiresAt = 1_900_000_000_000L + 86_400_000L * 648, limitGb = 1960.0, usedGb = 0.8)
         val tab = subTabUi(a, 1_900_000_000_000L)
-        assertEquals(listOf("1959.2", "1960", "0.8"), listOf(tab.gbLeft, tab.gbLimit, tab.gbUsed))
-        val home = subUi(a, 1_900_000_000_000L)
-        assertEquals("1959.2", home.gbLeft)
-        assertEquals("1959.2 گیگ · 648 روز", home.quotaLine(en = false))
-        assertEquals("1959.2 GB · 648 days", home.quotaLine(en = true))
-        assertEquals("نامحدود", subUi(a.copy(limitGb = 0.0, expiresAt = null), 0L).quotaLine(en = false))
-        assertEquals("نامحدود · 648 روز", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = false))
-        assertEquals("Unlimited · 648 days", subUi(a.copy(limitGb = 0.0), 1_900_000_000_000L).quotaLine(en = true))
-        assertEquals("60", gbText(60.0))
-        assertEquals("12.5", gbText(12.46))
+        assertEquals(listOf("1959", "1960", "0.8"), listOf(tab.gbLeft, tab.gbLimit, tab.gbUsed))
+        assertEquals(listOf("60", "12.5", "7.5", "99.9", "100", "100", "840"), listOf(60.0, 12.46, 7.5, 99.94, 99.96, 100.4, 839.6).map { gbText(it) })
     }
 
     /** the contrast of two colours (WCAG): 1 is the same colour, 21 is black on white */
@@ -174,7 +167,7 @@ class UiHardeningTest {
         }
     }
 
-    /** the lights of a live route: none before its turn, each from the user's own end, unseen at both ends, 0.6 s apart; the pin's wave comes with the first arrival */
+    /** the lights of a live route: none before its turn, each from the user's own end, unseen at both ends, 0.6 s apart; the pin's wave comes the moment the line itself is there, then with every arrival */
     @Test
     fun every_light_starts_at_the_user_and_fades_at_both_ends() {
         for (k in 0 until PACKETS) {
@@ -185,11 +178,13 @@ class UiHardeningTest {
         }
         assertEquals(listOf(0f, 1f, 1f, 1f, 0f), listOf(0f, .1f, .5f, .9f, 1f).map { packetAlpha(it) })
         assertTrue(packetAlpha(.05f) in .4f..(.6f))
-        assertEquals(null, arrivalWave(PACKET_TRIP - .01f))
+        assertEquals(0f, arrivalWave(0f)!!, 0f)
+        assertEquals(.5f, arrivalWave(PACKET_GAP / 2)!!, .001f)
+        assertEquals(listOf(null, null), listOf(PACKET_GAP, PACKET_TRIP - .01f).map { arrivalWave(it) })
         assertEquals(0f, arrivalWave(PACKET_TRIP)!!, .001f)
     }
 
-    /** a near server (Turkey from Iran) still has a curve that rises, whichever side it is on; a far one keeps its own; none leaves the map */
+    /** a near server (Turkey from Iran) still has a curve that rises, whichever side it is on; one right above or below bends to the left, never down over «شما»; a far one keeps its own; none leaves the map */
     @Test
     fun a_short_route_is_still_a_curve() {
         val you = Offset(200f, 150f)
@@ -198,6 +193,11 @@ class UiHardeningTest {
             val c = arcControl(you, b, 40f, 0f)
             assertTrue("$b: ${rise(b, c)}", rise(b, c) >= 39.9f)
             if (b.x != you.x) assertTrue("$b: up", c.y < (you.y + b.y) / 2)
+        }
+        for (b in listOf(Offset(200f, 120f), Offset(203f, 112f), Offset(196f, 112f), Offset(200f, 185f), Offset(206f, 185f))) {
+            val c = arcControl(you, b, 40f, 0f)
+            assertTrue("$b: to the left", c.x <= (you.x + b.x) / 2 - 37f)
+            assertTrue("$b: beside the two, not past them", c.y in minOf(you.y, b.y)..maxOf(you.y, b.y))
         }
         val far = Offset(20f, 60f)
         assertEquals((far - you).getDistance() * .32f, rise(far, arcControl(you, far, 40f, 0f)), .1f)

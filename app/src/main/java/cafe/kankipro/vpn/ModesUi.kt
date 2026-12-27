@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -104,11 +107,11 @@ fun ModeSlot(
 ) {
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLong)
-    val alive = animateFloatAsState(if (selected && (live || connecting)) 1f else 0f, orbTween(), label = "modeLive")
+    val alive = animateFloatAsState(if (selected && (live || connecting)) 1f else 0f, lights(live || connecting), label = "modeLive")
     val lit by remember { derivedStateOf { alive.value > 0f } }
     // ساعت فقط تا وقتی حلقه دیده می‌شود هست؛ قطع: هیچ چیز این‌جا هر فریم دوباره کشیده نمی‌شود
     val clock = if (lit) motionTime() else null
-    val shown = animateFloatAsState(if (selected) 1f else if (live) MODE_ASIDE else if (enabled) 1f else .5f, orbTween(), label = "modeAside")
+    val shown = animateFloatAsState(if (selected) 1f else if (live) MODE_ASIDE else if (enabled) 1f else .5f, lights(live || connecting), label = "modeAside")
     val under = LABEL_GAP + LABEL_H
     Box(Modifier.fillMaxWidth().height(size + under * 2), contentAlignment = Alignment.Center) {
         // قاب نور آموزش: خود دکمه و اسم زیرش
@@ -116,16 +119,19 @@ fun ModeSlot(
         Box(Modifier.graphicsLayer { alpha = if (off) minOf(.4f, shown.value) else shown.value }) {
             ModeOrb(m, selected, enabled, size, if (clock == null) Modifier else Modifier.liveRing(size, { alive.value }, clock), { tap(it) }, { long(it) })
         }
-        // حالت فعال: کنار اسمش یک فلش کوچک رو به پایین، یعنی «دوباره بزن: سرورهایش باز می‌شود». جای فلش در هر دو طرف اسم همیشه خالی است، تا
-        // اسم در هر حالتی درست زیر دایره بماند
+        // حالت فعال: اسمش در یک کپسول شیشه‌ای ظریف با فلش رو به پایین است، یعنی «دوباره بزن: سرورهایش باز می‌شود». جای کپسول و فلش در هر دو طرف
+        // اسم همیشه هست، تا با انتخاب یا اتصال هیچ چیز جابه‌جا نشود و اسم درست زیر دایره بماند
         val open by animateFloatAsState(if (selected) 1f else 0f, tween(STATE_MS), label = "modeArrow")
         val ink = lerp(K.Sub, lerp(K.Gold, Color.White, .35f), open)
         Row(
             Modifier.align(Alignment.BottomCenter).height(LABEL_H).testTag("label_$guide")
-                .then(if (selected) Modifier.pressable(enabled = enabled, onClick = { tap(m) }) else Modifier),
+                .then(if (selected) Modifier.pressable(enabled = enabled, onClick = { tap(m) }) else Modifier)
+                .drawBehind { labelPill(open) }.padding(horizontal = LABEL_PAD),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(ARROW + ARROW_GAP), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(ARROW + ARROW_GAP).padding(start = 1.dp), contentAlignment = Alignment.CenterStart) {
+                // خاموش: نقطه‌ی خاکستری ثابت، مثل نقطه‌ی کپسول‌های وضعیت؛ زنده: به رنگ تم درمی‌آید و می‌تپد
+                LiveDot(K.Sub, 4.dp) { open * .6f * (1f - alive.value) }
                 if (clock != null) LiveDot(K.Gold, 4.dp) { alive.value * (.74f + .26f * sin(clock.value * 2.4f)) }
             }
             T(
@@ -142,6 +148,18 @@ fun ModeSlot(
 /** اسم زیر دایره: فاصله‌اش از لبه‌ی دایره (بیرون از درخشش آن) و بلندی خودش؛ همان اندازه بالای دایره هم خالی است تا مرکزش وسط بماند */
 private val LABEL_GAP = 10.dp
 private val LABEL_H = 20.dp
+
+/** جای خالی دو سر کپسول اسم */
+private val LABEL_PAD = 4.dp
+
+/** کپسول شیشه‌ای دور اسم حالت انتخاب‌شده: ته‌رنگ خیلی کم و یک لبه‌ی مویی، با پیدایی [open] */
+private fun DrawScope.labelPill(open: Float) {
+    if (open <= 0f) return
+    val hair = 1.dp.toPx()
+    val r = CornerRadius(size.height / 2)
+    drawRoundRect(K.Gold.copy(alpha = .09f * open), cornerRadius = r)
+    drawRoundRect(K.Gold.copy(alpha = .26f * open), Offset(hair / 2, hair / 2), Size(size.width - hair, size.height - hair), r, style = Stroke(hair))
+}
 
 /** فلش کنار اسم و فاصله‌اش */
 private val ARROW = 8.dp

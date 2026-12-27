@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- And no dark scrim of the system's own behind the navigation bar -->
+    <style name="Theme.Kanki.Base" parent="Theme.Kanki.Edges">
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>
