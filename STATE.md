@@ -1,5 +1,13 @@
 # Kanki VPN app — state
 
+## 1.57.2 (versionCode 140) — one display state with its own least times, map route and pins rebuilt, calm home, true edge to edge
+- State: `ConnMotion.kt` = `UiConnState` (Disconnected, Connecting ≥ 300 ms, Connected, Disconnecting ≥ 280 ms), made from `vstate` by `nextConn` in `HomeContent` (`rememberUiConn`) and given to the orb, modes, chip, map, card and stats; `HomeUi.shownAs` keeps the live server, exit country and pin while «disconnecting». Display only: `AppState.vstate` and the engine wait for nothing. `lights()` = 450 ms up, 340 ms down. `LinkView` is gone. `LiveUi.rx/tx` are null until the first real sample.
+- Orb: `OrbSpin` adds up angles (speed changes never jump), stops when off; the off state has a static neon rim. `orbSwap` fades and scales in place.
+- Map: `RouteMotion.gen` + `seconds()` = lights only from a whole line of this generation, from 0; the exit's exact place (`follow`) moves the line, never redraws it. `arcControl` bends short steep routes to the left, `youLabel` puts «شما» opposite the line, `safePoints` keeps Iran framed, `MapStage.gone/pinSeen` cross-fade pins of two countries. `mapScene` is pure (tested over many frames and places).
+- Home: no quota chip; card line = city · `XrayCfg.routeLabel`; `AppState.searching` = automatic mode still choosing. `shownPick()` skips a last-good server just found silent (`isSilent`, as the automatic connection does).
+- Screen: `Curtain` = the splash over the already composed stage (`LocalShown` false under it, `LocalSettled` after it). `safeEdges()` = bars ∪ cutout, applied by `MainFrame`, `GlassSheet`, `AppPicker`, toast, guide and dialogs, never by `MainActivity`; themes in `values`, `-v28`, `-v29`, `-v31`. Tabs only fade (`TAB_MS` 180).
+- Sheets: `bestServer`/`bestLine`, `ServerLink` (row status only when special), `GlassSheet(back)`. Guards: `ConnMotionTest`, `HomeLookTest`, `PolishTest`, `UiHardeningTest`.
+
 ## 1.57.1 (versionCode 139) — recovery on a network change, one set of user choices, live test that can fail, alive orb and modes
 - Network change: `heal(networkChanged = true)` asks `newAddress()` first (moved: straight into `renew(my, moved)`, no probe, no second lookup), else one short check (`HANDOVER_ALIVE_MS` 1.5 s, 2 tries) before `renew`; after it the usual `ALIVE_MS`. `Lookup.tunnel` (`server`, `newAddress`) has 6 reserved threads that pings never take. `TUN_MTU` 1400 (tun2socks card; an `MTU =` line wins, `tunMtu`).
 - `TunnelChoices.on(server text)` = the one place that puts MTU, keepalive, IPv6 strip, excluded apps, games gate and DNS on a config, for `connect` and `connectLast`. `LastConfig` keeps the server's own text + `lastproto` (older saves: derived, their old choices are taken off). `GameApps.allowed` drops `NEVER` before the empty check → `GAME_NONE`.
@@ -32,7 +40,7 @@
 - `MTU_RANGE` 1280..1500 is the one range of the sheet, `applyMtu` and the engine.
 
 ## 1.55.1 (versionCode 135) — interface pass over 1.55.0, probes through the core's proxy
-- State: `LinkView.of(VState)` (HomeUi) is the one source for the card's pill, the map's `RouteMode` and the live numbers. `RealPing.live()` picks proxy or L3 by `HyEngine.socks`, tries both 204 pages; `quick()/alive()` go through the proxy (one request, no `Lookup` thread) when it exists. `Lookup.server` = bounded address of the server (3 × 5 s, cancellable), `THREADS` 24.
+- State: `RealPing.live()` picks proxy or L3 by `HyEngine.socks`, tries both 204 pages; `quick()/alive()` go through the proxy (one request, no `Lookup` thread) when it exists. `Lookup.server` = bounded address of the server (3 × 5 s, cancellable), `THREADS` 24.
 - Tabs: `MainFrame` keeps all three composed (`TabPage`, `LocalShown` stops hidden animations and telemetry); one `TabMotion` drives the content and `BottomBar`. All pages end above the Home button (`NAV_RISE`), `bottomFade` on the scrolling ones.
 - Sheets: `SheetKit.kt` (`GlassSheet`: fixed height, drag to dismiss, `imePadding`; `Lingering`) under both mode sheets and the home card's picker; `SheetSettings.kt` (`MtuFields`, `mtuError`, explicit save).
 - Theme: `Palette.fill/fillEnd/onFill` (≥ 4.5:1, test-guarded) for every filled button; `softGlass` for selected cards and tags. `openTelegram` = `tg://resolve` first, then the t.me page. Tests: `PolishTest` (real composables, 360×640).
