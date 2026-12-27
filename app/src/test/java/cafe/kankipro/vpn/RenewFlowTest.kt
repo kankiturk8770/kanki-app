@@ -51,12 +51,13 @@ class RenewFlowTest {
     private val code = "kanki-1-1338159476499767303"
     private val html = javaClass.classLoader!!.getResource("sub-panel-3.32.html")!!.readText()
     @Volatile private var page = html
+    @Volatile private var broken = false
     private val asked = CopyOnWriteArrayList<String>()
     private lateinit var panel: Mini
     private lateinit var was: List<String>
 
     @Before fun up() {
-        panel = Mini { path -> asked.add(path); if (path.startsWith("/sub/")) 200 to page else 404 to "" }
+        panel = Mini { path -> asked.add(path); if (broken) 503 to "" else if (path.startsWith("/sub/")) 200 to page else 404 to "" }
         was = SubscriptionApi.CONFIGURED
         SubscriptionApi.CONFIGURED = listOf("https://127.0.0.1:${panel.sock.localPort}")
         SubscriptionApi.preferred = null
@@ -153,6 +154,55 @@ class RenewFlowTest {
         assertNull(opened())
         assertEquals(tr(NO_TELEGRAM), a.toast)
         assertEquals(code, saved()?.code)
+    }
+
+    /**
+     * «my subscription» opens: what is connected and what is used are read now, not taken from hours ago. One page at most in a minute, and again at once when
+     * this phone connected or disconnected; the servers stay as they are, and a page that does not come changes nothing and says nothing
+     */
+    @Test
+    fun the_subscription_page_counts_what_is_connected_now() {
+        fun now(online: Int, used: Double) { page = html.replace("\"online\":0", "\"online\":$online").replace("\"max_conn\":1", "\"max_conn\":3").replace("data-traffic-used=\"2.500000\"", "data-traffic-used=\"$used\"") }
+        fun AppState.shown() = subTabUi(account!!, 0L).let { it.devices to it.gbUsed }
+        now(1, 2.5)
+        val s = signedIn()
+        val servers = s.account!!.configs
+        assertEquals(("1" to "3") to "2.5", s.shown())
+        now(0, 3.0)
+        val before = asked.size
+        runBlocking { s.readUsage() }
+        assertEquals(("0" to "3") to "3", s.shown())
+        assertEquals("the page alone, no config", listOf("/sub/me"), asked.drop(before))
+        assertTrue(s.account!!.configs == servers && s.error == null && s.toast == null && !s.loading)
+        // the tab is opened again within the minute: nothing is asked
+        now(2, 3.0)
+        runBlocking { s.readUsage() }
+        assertEquals(before + 1, asked.size)
+        // connected in between: again at once; in the middle of a change: not at all
+        s.vstate = VState.CONNECTING
+        runBlocking { s.readUsage() }
+        assertEquals(before + 1, asked.size)
+        s.vstate = VState.ON
+        runBlocking { s.readUsage() }
+        assertEquals("2" to "3", s.shown().first)
+        // nobody answers: the numbers stay, and nothing is said
+        broken = true
+        s.vstate = VState.OFF
+        runBlocking { s.readUsage() }
+        assertEquals("2" to "3", s.shown().first)
+        assertTrue(s.error == null && s.toast == null)
+    }
+
+    /** «refresh» always answers whoever pressed it: done, or why not */
+    @Test
+    fun a_refresh_says_how_it_went() {
+        val s = signedIn()
+        assertEquals("اطلاعات بروز شد", runBlocking { s.refreshNow() })
+        broken = true
+        assertEquals("مشکلی موقتی پیش آمد. کمی بعد دوباره امتحان کنید.", runBlocking { s.refreshNow() })
+        assertTrue("it can be pressed again", !s.loading)
+        broken = false
+        assertEquals("اطلاعات بروز شد", runBlocking { s.refreshNow() })
     }
 
     @Test

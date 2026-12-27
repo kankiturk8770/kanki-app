@@ -1,9 +1,12 @@
 # Kanki VPN app — state
 
-## 1.57.4 (versionCode 142) — the background in the theme's colour behind the system bars, words that change one after the other
+## 1.57.4 (versionCode 142) — the background in the theme's colour behind the system bars, words that change one after the other, all in one frame
 - Version numbers: a release adds one to the last number only (1.57.2 → 1.57.3) and one to `versionCode`, whatever its size; a bigger step only when the owner asks.
 - Edges: the bars were transparent already, but the page itself ran to black (1,1,1) at the bottom. `glassTheme` ends `bgTop`/`bgBottom` in the theme's hue (`EDGE_TINT`), `KankiBackground` darkens only its two sides, `K.Veil` (= `bgBottom`) is the shade behind sheets, dialogs and the guide, all of them in the activity's own window. Contrast scrims off in the theme (values-v29) and in `MainActivity`, cutout `always` from API 30 (values-v30). Guard: `EdgeToEdgeTest` (11 pages and overlays × 4 themes with 40/48 dp bars).
 - Words: `wordSwap` in `Transitions.kt` is the only swap of words (IP chip, server card, the button's words, lists): out 80 ms, then in 140 ms; never two texts at once. Guards in `SmoothUiTest`.
+- One frame: the numbers and charts of `StatsCard` go through the same `Swap`, keyed on the same `UiConnState`, and keep their last value while they fade; before, they changed at once and were two frames ahead of the button. Guard: `SmoothUiTest.the_button_the_state_and_the_numbers_change_in_one_frame` (both modes).
+- Pages: inside `key { }` an `if (…) Modifier else Modifier.x { }` made Compose build the whole content again, so a page of `StageFade` was rebuilt as it began to leave (login lost its code). Use `Modifier.readable(on)` / `touchable(on)`, never an `if` there. Guards: `no_frame_between_two_screens_is_empty`, `the_code_stays_in_its_field_while_the_login_page_leaves`.
+- «My subscription»: `readUsage()` reads the subscription page alone when the tab is seen (once a minute, and again after a connect or disconnect) and changes only the numbers; `refreshNow()` returns the result for the notice. Guards in `RenewFlowTest`.
 - Colours: hex values live only in `Ui.kt` (the four themes and the three ping/warning colours). Guard: `LocaleThemeTest.no_colour_is_fixed_outside_the_themes`.
 
 ## 1.57.3 (versionCode 141) — one camera for the whole world, radar for near servers, quiet login, no empty frame, every surface in its theme

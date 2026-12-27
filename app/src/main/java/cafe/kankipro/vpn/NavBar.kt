@@ -36,7 +36,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -107,7 +106,7 @@ private fun TabPage(current: Boolean, share: State<Float>, content: @Composable 
                 val p = m.measure(c)
                 layout(p.width, p.height) { if (shown) p.placeWithLayer(0, 0) { alpha = tabAlpha(share.value) } }
             }
-            .then(if (current) Modifier else Modifier.clearAndSetSemantics { }).touchable(current)
+            .readable(current).touchable(current)
             // هر سه تب بالای موج و دکمه‌ی خانه تمام می‌شوند؛ هیچ کارتی پشت آن‌ها نمی‌رود
             .padding(bottom = NAV_ROOM),
     ) { CompositionLocalProvider(LocalShown provides (LocalShown.current && shown), content = content) }
@@ -125,7 +124,7 @@ fun AppHeader(onRobot: () -> Unit, onStore: () -> Unit = {}, helpOn: Boolean = t
         BrandTitle(15.sp)
         Spacer(Modifier.weight(1f))
         Row(
-            Modifier.graphicsLayer { alpha = help() }.then(if (helpOn) Modifier else Modifier.clearAndSetSemantics { }),
+            Modifier.graphicsLayer { alpha = help() }.readable(helpOn),
             horizontalArrangement = Arrangement.spacedBy(D.S2 + 2.dp),
         ) {
             HeaderIcon("تمدید و خرید", "store", onStore, helpOn) { storeIcon(it) }

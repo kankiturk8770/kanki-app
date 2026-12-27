@@ -59,7 +59,7 @@ fun Curtain(down: Boolean, cover: @Composable () -> Unit, content: @Composable (
     val settled = remember { { seen.value <= 0f } }
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalSettled provides settled, LocalShown provides !down) {
-            Box(Modifier.fillMaxSize().then(if (down) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
+            Box(Modifier.fillMaxSize().readable(!down)) { content() }
         }
         if (!gone) Box(Modifier.fillMaxSize().touchable(false).graphicsLayer { alpha = seen.value }) { cover() }
     }
@@ -96,7 +96,7 @@ fun <S> StageFade(target: S, shrinks: (S) -> Boolean = { false }, content: @Comp
         val here = l.stage == target
         val settled = remember(outer, l) { { outer() && l.seen >= 1f } }
         Box(
-            Modifier.fillMaxSize().touchable(here).then(if (here) Modifier else Modifier.clearAndSetSemantics { }).graphicsLayer {
+            Modifier.fillMaxSize().touchable(here).readable(here).graphicsLayer {
                 alpha = l.seen
                 if (shrinks(l.stage)) {
                     scaleX = STAGE_SHRINK + (1f - STAGE_SHRINK) * l.seen
@@ -111,6 +111,12 @@ fun <S> StageFade(target: S, shrinks: (S) -> Boolean = { false }, content: @Comp
 fun Modifier.touchable(on: Boolean): Modifier = if (on) this else pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
 }
+
+/**
+ * چیزی که دیده نمی‌شود یا دارد می‌رود ([on] = false) برای صفحه‌خوان هم نیست. همیشه با همین تابع، نه با `if` وسط چیدمان: زیر یک `key` همان شرط کل محتوا
+ * را از نو می‌ساخت، و مثلاً صفحه‌ی ورودی که داشت محو می‌شد کد نوشته‌شده‌اش را از دست می‌داد.
+ */
+fun Modifier.readable(on: Boolean): Modifier = if (on) this else clearAndSetSemantics { }
 
 /** پیدا، یا هنوز وسط پیدا یا محو شدن */
 private val MutableTransitionState<Boolean>.here: Boolean get() = currentState || targetState || !isIdle

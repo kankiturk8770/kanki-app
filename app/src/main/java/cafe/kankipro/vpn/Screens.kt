@@ -186,17 +186,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) { t ->
         when (t) {
             KTab.HOME -> HomeTab(state, countries, onToggle)
-            KTab.SUB -> SubscriptionContent(
-                // تب زنده می‌ماند: زمان مانده با هر بار باز شدنش (و هر داده‌ی تازه) دوباره حساب می‌شود
-                state.account?.let { acc -> subTabUi(acc, remember(acc, LocalShown.current) { System.currentTimeMillis() }, state.code) },
-                refreshing = state.loading,
-                act = SubTabActions(
-                    renew = { state.renewInBot() },
-                    refresh = { scope.launch { state.refresh(); if (state.error == null) state.toast = tr("اطلاعات بروز شد") } },
-                    copyCode = { state.toast = tr(copyCode(ctx, state.code)); !state.code.isNullOrBlank() },
-                    support = { state.openSupport() },
-                ),
-            )
+            KTab.SUB -> SubTab(state)
             KTab.SETTINGS -> SettingsContent(
                 SettingsUi(state.dns, state.autoConnect, state.sounds, LangState.lang, state.excluded.size, appVersion(ctx)),
                 tip = if (state.tipsSeen["settings"] == true) null else RobotAlert("tip_settings", 0, "اگه برنامه‌ای (مثل بانک) با VPN کار نکرد، از «تونل‌زنی انتخابی» بیرونش بذار. راهنمای کامل هم همین پایینه 👇"),
@@ -383,6 +373,27 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
             },
             retry = { scope.launch { state.refresh() } },
             openPicker = { state.pickerProto = shownProto; state.pickerOpen = true },
+        ),
+    )
+}
+
+// ================================================================== تب اشتراک من
+
+@Composable
+private fun SubTab(state: AppState) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val here = LocalShown.current
+    LaunchedEffect(here, state.vstate) { if (here) state.readUsage() }
+    SubscriptionContent(
+        // تب زنده می‌ماند: زمان مانده با هر بار باز شدنش (و هر داده‌ی تازه) دوباره حساب می‌شود
+        state.account?.let { acc -> subTabUi(acc, remember(acc, here) { System.currentTimeMillis() }, state.code) },
+        refreshing = state.loading,
+        act = SubTabActions(
+            renew = { state.renewInBot() },
+            refresh = { scope.launch { state.toast = state.refreshNow() } },
+            copyCode = { state.toast = tr(copyCode(ctx, state.code)); !state.code.isNullOrBlank() },
+            support = { state.openSupport() },
         ),
     )
 }

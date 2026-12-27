@@ -315,6 +315,43 @@ private suspend fun AppState.refreshLocked() {
     loading = false
 }
 
+/** «به‌روزرسانی» دستی: مثل [refresh]، و نتیجه‌اش در یک جمله برای کسی که دکمه را زده */
+suspend fun AppState.refreshNow(): String {
+    refresh()
+    val failed = error ?: return tr("اطلاعات بروز شد")
+    return tr(lastError?.persian ?: failed)
+}
+
+/**
+ * «اشتراک من» جلوی چشم است: حجم، زمان و اتصال‌های فعال همین حالا، نه مال آخرین بروزرسانی که شاید چهار ساعت پیش بوده. فقط صفحه‌ی اشتراک خوانده
+ * می‌شود و فقط همین عددها عوض می‌شوند، نه سرورها. بی‌صدا: اگر نشد همان عددهای قبلی می‌مانند. تا اتصال عوض نشده، هر [USAGE_GAP_MS] یک بار.
+ */
+internal suspend fun AppState.readUsage() {
+    val b = base ?: return
+    val c = code ?: return
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (busy || usageRead?.let { (state, at) -> state == vstate && now - at < USAGE_GAP_MS } == true) return
+    // یک بروزرسانی در جریان است: همان عددهای تازه را می‌آورد
+    if (!syncLock.tryLock()) return
+    try {
+        usageRead = vstate to now
+        val a = withContext(Dispatchers.IO) { loadAccount(b, c) }
+        if (!lastFromCache && code == c) account = account?.withUsage(a)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("Kanki", "usage: ${PanelError.of(e).kind}")
+    } finally { syncLock.unlock() }
+}
+
+private const val USAGE_GAP_MS = 60_000L
+
+/** همین حساب با عددهای [a]: وضعیت، حجم، زمان و اتصال‌ها؛ سرورها و کانفیگ‌ها همان می‌مانند */
+internal fun Account.withUsage(a: Account): Account = copy(
+    status = a.status, dataRemaining = a.dataRemaining, connections = a.connections, expiry = a.expiry,
+    expiresAt = a.expiresAt, limitGb = a.limitGb, usedGb = a.usedGb,
+)
+
 /** متن کانفیگ برای این پروتکل سالم است (نیمه‌کاره یا صفحه‌ی خطای یک واسطه نیست) */
 private fun AppState.validCfg(protocol: String, txt: String): Boolean = when {
     protocol == "hysteria2" -> txt.contains("hysteria2://")

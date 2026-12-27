@@ -178,11 +178,12 @@ class ConnMotionTest {
         pass(30)
         frame { ui = home(VState.ON) }
         said("آلمان 1 · Xray", 0); said("IP شما", 0); said("74", 0)
-        pass(270)
+        pass(400)
         said("74")
         assertEquals("no sample yet: nothing, not 0.0 KB/s", 2, count("--"))
         said("0.0", 0)
         frame { ui = home(VState.ON).copy(live = LiveUi(ping = { 74 }, rx = { 0 }, tx = { 7_500_000 })) }
+        pass(100)
         said("0.0"); said("7.5"); said("--", 0)
     }
 

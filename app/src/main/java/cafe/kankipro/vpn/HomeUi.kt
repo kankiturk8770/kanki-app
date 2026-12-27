@@ -402,7 +402,7 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
         }
         Spacer(Modifier.width(D.S3))
         Row(
-            Modifier.testTag("pill").clip(RoundedCornerShape(50)).background(state.copy(alpha = .12f)).border(1.dp, state.copy(alpha = .26f), RoundedCornerShape(50)).capsuleSize().padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.testTag("pill").widthIn(min = PILL_MIN).clip(RoundedCornerShape(50)).background(state.copy(alpha = .12f)).border(1.dp, state.copy(alpha = .26f), RoundedCornerShape(50)).capsuleSize().padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LiveDot(state)
@@ -424,7 +424,10 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
 private fun startEdge(): Alignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
 
 /** کپسول با نوشته‌اش ([Swap]) نرم پهن و باریک می‌شود */
-private fun Modifier.capsuleSize(): Modifier = animateContentSize(tween(260, easing = FastOutSlowInEasing))
+private fun Modifier.capsuleSize(): Modifier = animateContentSize(tween(200, easing = FastOutSlowInEasing))
+
+/** کمترین پهنای کپسول وضعیت کارت سرور: با هیچ نوشته‌ای (حتی «آماده») به اندازه‌ی یک نقطه جمع نمی‌شود */
+private val PILL_MIN = 66.dp
 
 /** تیک انتخاب (دایره به رنگ تم) */
 @Composable

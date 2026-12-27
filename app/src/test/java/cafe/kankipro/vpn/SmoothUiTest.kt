@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -77,10 +78,13 @@ class SmoothUiTest {
     private val content get() = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
     private fun picture(): Bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888).also { rule.runOnUiThread { content.draw(android.graphics.Canvas(it)) } }
 
-    /** how much light the words in [r] give: the sum of everything clearly brighter than a glass surface */
-    private fun ink(r: Rect, p: Bitmap = picture()): Float {
+    /** how much light the words in [r] give: the sum of everything clearly brighter than a glass surface. [hued]: words in a colour of their own, not near white */
+    private fun ink(r: Rect, p: Bitmap = picture(), hued: Boolean = false): Float {
         var sum = 0f
-        for (y in r.top.toInt() until r.bottom.toInt()) for (x in r.left.toInt() until r.right.toInt()) sum += ((Color(p.getPixel(x, y)).let { minOf(it.red, it.green, it.blue) }) - .28f).coerceAtLeast(0f)
+        for (y in r.top.toInt() until r.bottom.toInt()) for (x in r.left.toInt() until r.right.toInt()) {
+            val c = Color(p.getPixel(x, y))
+            sum += (if (hued) maxOf(c.red, c.green, c.blue) - .40f else minOf(c.red, c.green, c.blue) - .28f).coerceAtLeast(0f)
+        }
         return sum
     }
 
@@ -117,6 +121,71 @@ class SmoothUiTest {
                 was[tag] = all.last()
             }
         }
+    }
+
+    /**
+     * one touch on the button, one frame for everything: its own words, the state on the server card and the three numbers below leave together, are gone
+     * together and come together, in both modes. While they leave, the numbers stay what they were, also when their source is emptied at once
+     */
+    @Test
+    fun the_button_the_state_and_the_numbers_change_in_one_frame() {
+        var ui by mutableStateOf(home(VState.OFF))
+        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
+        val orb = Guide.targets.getValue("connect")
+        val button = Rect(orb.left + orb.width * .27f, orb.top + orb.height * .48f, orb.right - orb.width * .27f, orb.top + orb.height * .72f)
+        val places = mapOf(
+            "button" to { button }, "pill" to { bounds("pill").let { it.copy(right = it.right - 22f) } },
+            "stat_ping" to { bounds("stat_ping") }, "stat_down" to { bounds("stat_down") }, "stat_up" to { bounds("stat_up") },
+        )
+        for (mode in KMode.entries) {
+            change { ui = home(VState.CONNECTING, mode) }
+            change { ui = home(VState.ON, mode).copy(live = LiveUi({ 74 }, { listOf(70, 74, 72) }, { 88_000 }, { 88_000 }, { 12 })) }
+            val before = picture()
+            fun lit(k: String, p: Bitmap) = ink(places.getValue(k)(), p, hued = k == "stat_ping")
+            val was = places.keys.associateWith { lit(it, before) }
+            assertTrue("$mode: all of them are there: $was", was.values.all { it > 4f })
+            // what the engine does on a cut: the state changes and every live number is dropped in the same moment
+            val seen = places.keys.associateWith { mutableListOf<Float>() }
+            frames(320, { ui = home(VState.DISCONNECTING, mode).copy(live = LiveUi()) }) { val p = picture(); for (k in places.keys) seen.getValue(k) += lit(k, p) }
+            val gone = seen.mapValues { (k, all) -> all.indexOfFirst { it < was.getValue(k) * .2f } }
+            val steps = mapOf(
+                "starts to leave" to seen.mapValues { (k, all) -> all.indexOfFirst { it < was.getValue(k) * .97f } },
+                "is gone" to gone,
+                "comes" to seen.mapValues { (_, all) -> 6 + all.drop(6).indexOfFirst { it > all.last() * .5f } },
+            )
+            for ((step, at) in steps) assertTrue("$mode, the frame in which each $step: $at in $seen", at.values.min() >= 0 && at.values.max() - at.values.min() <= 1)
+            assertTrue("$mode: gone after 80 ms: $gone", gone.values.all { it in 3..5 })
+            assertTrue("$mode: nothing between the two: $seen", seen.values.all { it[6] < it.last() * .1f })
+            for ((k, all) in seen) assertTrue("$mode $k: none before the others and none twice: $all", (1..gone.getValue(k)).all { all[it] <= all[it - 1] + .5f })
+        }
+    }
+
+    /** the account that was accepted: the code stays in its field, whole, in every frame until the login page is gone; the next login starts with an empty one */
+    @Test
+    fun the_code_stays_in_its_field_while_the_login_page_leaves() {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val state = AppState.from(rule.activity.application)
+        var login by mutableStateOf(true)
+        show { Box(Modifier.size(393.dp, 760.dp)) { StageFade(login) { if (it) LoginScreen(state) else UnlockScreen { } } } }
+        val code = "kanki-1-102938475610293847"
+        fun field() = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("code"), useUnmergedTree = true).fetchSemanticsNodes()
+        fun text() = field().single().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        rule.onNodeWithTag("code", useUnmergedTree = true).performTextInput(code)
+        settle(300)
+        assertEquals(code, text())
+        var frames = 0
+        // the way AppState.login ends
+        frames(900, { state.unlocking = true; state.loading = false; login = false }) {
+            if (field().isEmpty()) return@frames
+            frames++
+            assertEquals("frame $it", code, text())
+            for (hint in listOf("کد اشتراک را وارد کنید", "جای‌گذاری")) assertTrue("frame $it: $hint", rule.onAllNodes(androidx.compose.ui.test.hasText(hint), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            assertEquals("frame $it: the button waits", 1, rule.onAllNodes(androidx.compose.ui.test.hasText("لطفاً صبر کنید…"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        }
+        assertTrue("the page fades, it does not jump: $frames frames", frames > 12)
+        assertTrue(field().isEmpty())
+        change { state.unlocking = false; login = true }
+        assertEquals("", text())
     }
 
     /** the chip sits in the corner under the logo, at the page's own margin, on the right in Persian and on the left in English; the middle of the map is free */
@@ -215,7 +284,7 @@ class SmoothUiTest {
             val light = Color(picture().getPixel(300, 450)).red
             assertTrue("$next, frame $it: $light", light > .68f) // over black two halves are .75, and three thirds .70
         }
-        assertEquals("each is built once, before it is seen", listOf("login", "unlock", "home", "leaving"), built.distinct())
+        assertEquals("each is built once, before it is seen, and never again while it leaves", listOf("login", "unlock", "home", "login", "leaving", "home"), built)
         assertEquals(1f, Color(picture().getPixel(300, 450)).red, 0f)
     }
 

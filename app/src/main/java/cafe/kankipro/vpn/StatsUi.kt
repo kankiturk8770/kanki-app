@@ -40,7 +40,8 @@ import kotlin.math.sin
 
 /**
  * سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عدد یا نموداری ندارد؛ سرعت هم تا اولین سنجش واقعی «--»
- * است، نه صفر.
+ * است، نه صفر. عددها و نمودارها با همان [Swap] و در همان فریمی عوض می‌شوند که نوشته‌ی دکمه و وضعیت کارت سرور ([conn])، و تا محو شوند آخرین مقدارشان
+ * را نگه می‌دارند.
  */
 @Composable
 internal fun StatsCard(now: LiveUi, conn: UiConnState) {
@@ -51,8 +52,9 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState) {
     val txHist = remember { mutableStateListOf<Long>() }
     val live by rememberUpdatedState(now)
     val shown = LocalShown.current
+    // هر اتصال تاریخچه‌ی خودش را دارد؛ مال قبلی تا اتصال بعدی می‌ماند، چون با قطع شدن هنوز دارد محو می‌شود
+    LaunchedEffect(on) { if (on) { rxHist.clear(); txHist.clear() } }
     LaunchedEffect(on, shown) {
-        if (!on) { rxHist.clear(); txHist.clear() }
         while (on && shown) {
             live.rx()?.let { rxHist.add(it.coerceAtLeast(0)) }
             live.tx()?.let { txHist.add(it.coerceAtLeast(0)) }
@@ -69,17 +71,19 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState) {
         val cell = Modifier.weight(1f).graphicsLayer { alpha = lit }.padding(horizontal = 3.dp)
         PingCell(now, on, cell)
         StatDivider()
-        SpeedCell("down", "دانلود", { if (on) now.rx() else null }, rxHist, cell)
+        SpeedCell("down", "دانلود", on, now.rx, rxHist, cell)
         StatDivider()
-        SpeedCell("up", "آپلود", { if (on) now.tx() else null }, txHist, cell)
+        SpeedCell("up", "آپلود", on, now.tx, txHist, cell)
     }
 }
 
-/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد مثل دو خانه‌ی دیگر به رنگ تم است. وصل، تا رسیدن اولین عدد: یک نوار نور که آرام می‌تپد */
+/** آنچه خانه‌ی پینگ نشان می‌دهد: «--» (وصل نیست)، نوار نور (وصل، تا رسیدن اولین عدد)، یا خود عدد */
+private enum class PingFace { NONE, WAITING, VALUE }
+
+/** پینگ با ضربان زنده ([PingFace])؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد مثل دو خانه‌ی دیگر به رنگ تم است */
 @Composable
 private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
     val p = if (on) live.ping() else null
-    val tint by animateColorAsState(if (p != null) pingColor(p) else K.Sub, stateTween(), label = "ping")
     val icon by animateColorAsState(if (p != null) pingColor(p) else K.Gold, stateTween(), label = "pingIcon")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -90,9 +94,20 @@ private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // روی گوشی باریک یا فونت بزرگ نمودار هر خانه کوتاه‌تر می‌شود، نه عدد و واحدش
-                PingPulse(if (on) live.pingHist() else emptyList(), p, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(16.dp))
+                Swap(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(16.dp), "pulse") { beats ->
+                    val hist = if (beats) rememberLast(if (on) live.pingHist() else null).orEmpty() else emptyList()
+                    PingPulse(hist, if (beats) rememberLast(p) else null, Modifier.fillMaxSize())
+                }
                 Spacer(Modifier.width(5.dp))
-                NumSlot("000") { if (on && p == null) Waiting() else NumT(p?.toString() ?: "--", 14.sp, tint) }
+                NumSlot("000") {
+                    Swap(if (!on) PingFace.NONE else if (p == null) PingFace.WAITING else PingFace.VALUE, Modifier.testTag("stat_ping"), "ping", Alignment.CenterEnd) { face ->
+                        when (face) {
+                            PingFace.NONE -> NumT("--", 14.sp, K.Sub)
+                            PingFace.WAITING -> Waiting()
+                            PingFace.VALUE -> rememberLast(p)?.let { NumT("$it", 14.sp, animateColorAsState(pingColor(it), stateTween(), label = "pingInk").value) }
+                        }
+                    }
+                }
                 Spacer(Modifier.width(3.dp))
                 T("ms", size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
             }
@@ -190,9 +205,9 @@ private fun Sparkline(values: List<Long>, modifier: Modifier) {
 }
 
 @Composable
-private fun SpeedCell(icon: String, label: String, rate: () -> Long?, hist: List<Long>, modifier: Modifier) {
+private fun SpeedCell(icon: String, label: String, on: Boolean, rate: () -> Long?, hist: List<Long>, modifier: Modifier) {
     val tint = K.Gold
-    val bytesPerSec = rate()
+    val bytesPerSec = if (on) rate() else null
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -202,16 +217,23 @@ private fun SpeedCell(icon: String, label: String, rate: () -> Long?, hist: List
             Spacer(Modifier.width(D.S1))
             T(label, size = 11.sp, color = K.Text, weight = FontWeight.Bold)
         }
-        val (v, unit) = bytesPerSec?.let { rateParts(it) } ?: ("--" to "KB/s")
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Sparkline(hist, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(14.dp))
+                Swap(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(14.dp), "spark") {
+                    Sparkline(if (it) hist else emptyList(), Modifier.fillMaxSize())
+                }
                 Spacer(Modifier.width(5.dp))
-                NumSlot("00.0") { NumT(v, 14.sp, if (bytesPerSec == null) K.Sub else K.Text) }
-                Spacer(Modifier.width(3.dp))
-                Box(Modifier.padding(bottom = 2.dp)) {
-                    RateUnit("MB/s", Modifier.alpha(0f).clearAndSetSemantics { })
-                    RateUnit(unit)
+                // عدد با واحد خودش عوض می‌شود: «7.5 MB/s» هیچ لحظه‌ای «7.5 KB/s» خوانده نمی‌شود
+                Swap(bytesPerSec != null, Modifier.testTag("stat_$icon"), "rate", Alignment.CenterEnd) { live ->
+                    val (v, unit) = (if (live) rememberLast(bytesPerSec) else null)?.let { rateParts(it) } ?: ("--" to "KB/s")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NumSlot("00.0") { NumT(v, 14.sp, if (live) K.Text else K.Sub) }
+                        Spacer(Modifier.width(3.dp))
+                        Box(Modifier.padding(bottom = 2.dp)) {
+                            RateUnit("MB/s", Modifier.alpha(0f).clearAndSetSemantics { })
+                            RateUnit(unit)
+                        }
+                    }
                 }
             }
         }
