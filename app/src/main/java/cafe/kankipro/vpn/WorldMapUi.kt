@@ -1,9 +1,7 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -54,11 +52,12 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 // رسم نقشه در سه لایه‌ی جدا، تا انیمیشن هیچ‌وقت مرز کشورها را دوباره نکشد: خشکی‌ها (عکس آماده، MapLand.kt)، مسیر و موج‌ها (هر فریم)، سنجاق و نام‌ها.
 // قاب، دوربین و جای هر چیز را MapCamera.kt حساب می‌کند.
@@ -67,9 +66,9 @@ import kotlin.math.sin
 private const val DOT = 1.7f
 
 /** مسیر اتصال: کمی بعد از راه افتادن دوربین کشیده یا روشن می‌شود (بسته‌های نور و موج‌های رادار فقط بعد از آن راه می‌افتند)، و با قطع محو می‌شود */
-private const val TRACE_AT_MS = 50
+private const val TRACE_AT_MS = 50L
 private const val TRACE_MS = 400
-private const val ROUTE_OUT_MS = 250
+internal const val ROUTE_OUT_MS = 220
 
 /** سنجاقی که می‌رود یا می‌آید، سر جای خودش تا این اندازه کوچک است */
 private const val PIN_SMALL = .84f
@@ -115,7 +114,7 @@ fun WorldMap(
         // نقشه‌ای که هنوز خوانده نشده: خشکی‌ها، سنجاق‌ها و «شما» یک‌جا و با هم پیدا می‌شوند، نه سنجاق‌ها تنها روی سیاهی
         val shown by animateFloatAsState(if (countries != null) 1f else 0f, tween(400, easing = LinearOutSlowInEasing), label = "map")
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) {
-            LandLayer(countries, stage, userIso)
+            LandLayer(countries, stage, userIso, size)
             RouteLayer(stage, route, next, frame.cover)
             MarkLayer(stage, frame.cover, tm, font, label)
         }
@@ -154,14 +153,16 @@ internal class RouteMotion {
         to = pin
         local = near
         alpha = 1f
-        animate(0f, 1f, animationSpec = tween(TRACE_MS, TRACE_AT_MS, FastOutSlowInEasing)) { v, _ -> trace = v }
+        delay(TRACE_AT_MS)
+        softly(TRACE_MS) { trace = it }
         drawn = gen
     }
 
     suspend fun hide() {
         if (alpha <= 0f) return
         // نورهایش هم با خود مسیر محو می‌شوند، و با رفتنش نسل تمام است
-        animate(alpha, 0f, animationSpec = tween(ROUTE_OUT_MS, easing = LinearEasing)) { v, _ -> alpha = v }
+        val from = alpha
+        softly(ROUTE_OUT_MS, LinearEasing) { alpha = from * (1f - it) }
         gen++
         trace = 0f
     }

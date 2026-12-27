@@ -189,18 +189,23 @@ fun KCard(
     )
 }
 
-/** لبه‌ی پایین یک صفحه‌ی اسکرولی: تا چیزی پایین‌تر مانده نرم محو می‌شود (نه بریده)، و به آخر که رسید همه‌چیز کامل پیداست */
-fun Modifier.bottomFade(scroll: ScrollState, h: Dp = 28.dp): Modifier = drawWithContent {
-    val edge = h.toPx()
-    val k = ((scroll.maxValue - scroll.value) / edge).coerceIn(0f, 1f)
-    if (k <= 0f) { drawContent(); return@drawWithContent }
+/**
+ * دو لبه‌ی یک صفحه‌ی اسکرولی: تا چیزی آن‌طرف‌تر مانده نرم محو می‌شود (نه بریده)؛ بالا درست زیر سربرگ، تا هیچ نوشته‌ای به لوگو نرسد. به اول یا آخر که رسید همان لبه
+ * کامل پیداست.
+ */
+fun Modifier.edgeFade(scroll: ScrollState, up: Dp = 14.dp, down: Dp = 28.dp): Modifier = drawWithContent {
+    val top = up.toPx()
+    val end = down.toPx()
+    val before = (scroll.value / top).coerceIn(0f, 1f)
+    val after = ((scroll.maxValue - scroll.value) / end).coerceIn(0f, 1f)
+    if (before <= 0f && after <= 0f) { drawContent(); return@drawWithContent }
     // لایه‌ی جدا، تا فقط خود محتوا محو شود نه زمینه‌ی پشتش
     drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), Paint()) }
     drawContent()
-    drawRect(
-        Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1f - k)), startY = size.height - edge, endY = size.height),
-        Offset(0f, size.height - edge), Size(size.width, edge), blendMode = BlendMode.DstIn,
-    )
+    fun fade(k: Float, from: Float, to: Float) =
+        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1f - k), Color.Black), from, to), Offset(0f, minOf(from, to)), Size(size.width, kotlin.math.abs(to - from)), blendMode = BlendMode.DstIn)
+    if (before > 0f) fade(before, 0f, top)
+    if (after > 0f) fade(after, size.height, size.height - end)
     drawIntoCanvas { it.restore() }
 }
 
@@ -220,20 +225,19 @@ fun Segmented(items: List<SegItem>, selected: String, modifier: Modifier = Modif
         items.forEach { item ->
             val sel = item.key == selected
             val on = enabled && item.enabled
-            val tc = when {
-                sel -> K.OnPrimary
-                on -> K.Text
-                else -> K.Sub.copy(alpha = .45f)
-            }
-            Row(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(D.RS))
-                    .then(if (sel) Modifier.goldFill(RoundedCornerShape(D.RS)) else Modifier)
-                    .clickable(enabled = on && !sel) { onSelect(item.key) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+            val lit = picked(sel)
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(D.RS)).clickable(enabled = on && !sel) { onSelect(item.key) },
+                contentAlignment = Alignment.Center,
             ) {
-                item.icon?.let { ic -> MiniIcon(ic, tc, 13.dp); Spacer(Modifier.width(4.dp)) }
-                AutoText(item.label, size = 12.sp, color = tc, weight = if (sel) FontWeight.Black else FontWeight.Bold)
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = lit.value }.goldFill(RoundedCornerShape(D.RS)))
+                PickText({ lit.value }) { bold ->
+                    val tc = if (bold) K.OnPrimary else if (on) K.Text else K.Sub.copy(alpha = .45f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        item.icon?.let { ic -> MiniIcon(ic, tc, 13.dp); Spacer(Modifier.width(4.dp)) }
+                        AutoText(item.label, size = 12.sp, color = tc, weight = if (bold) FontWeight.Black else FontWeight.Bold)
+                    }
+                }
             }
         }
     }
@@ -409,11 +413,7 @@ fun ToastTimer(text: String?, onGone: () -> Unit) {
 fun GlassToast(text: String?) {
     val words = rememberLast(text).orEmpty()
     Box(Modifier.fillMaxSize().safeEdges().padding(start = D.S5, end = D.S5, bottom = NAV_ROOM + D.S1), contentAlignment = Alignment.BottomCenter) {
-        androidx.compose.animation.AnimatedVisibility(
-            visible = text != null,
-            enter = androidx.compose.animation.fadeIn(tween(200, 100)) + androidx.compose.animation.slideInVertically(tween(260, 60, LinearOutSlowInEasing)) { it / 2 },
-            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it / 2 },
-        ) {
+        Hover(text != null) {
             val shape = RoundedCornerShape(50)
             Row(
                 Modifier.testTag("toast").goldGlass(shape).border(1.dp, K.Gold.copy(alpha = .45f), shape).padding(horizontal = D.S4, vertical = 11.dp),

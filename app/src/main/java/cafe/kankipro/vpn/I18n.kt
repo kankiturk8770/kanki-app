@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 object LangState {
     var lang by mutableStateOf("fa")
     val en get() = lang == "en"
+
+    /** زبانی که کاربر همین حالا خواسته، تا صفحه برای عوض شدنش نرم محو شود ([turnover])؛ null: هیچ */
+    var next by mutableStateOf<String?>(null)
 }
 
 /** متن فارسی را در حالت انگلیسی ترجمه می‌کند (برای متن‌های بدون ترجمه، مثل اسم‌هایی که پنل داده، همان متن برمی‌گردد) */
@@ -63,7 +66,8 @@ private val EN = mapOf(
     "متصل" to "Connected",
     "آفلاین" to "Offline",
     "یافتن سریع‌ترین سرور…" to "Finding the fastest server…",
-    "بهترین مسیر کل" to "Best route overall",
+    "بهترین مسیر کل: %s" to "Best route overall: %s",
+    "اتصال خودکار · بهترین مسیر" to "Auto Connect · Best Route",
     "متوقف" to "Suspended",
     "معرفی به دوستان" to "Invite friends",
     "معرفی کانکی" to "Share Kanki",
@@ -134,8 +138,6 @@ private val EN = mapOf(
     "لیست برنامه‌های مجاز در حالت گیمینگ · بستن بقیه‌ی برنامه‌ها روی اندروید 10 به بالا" to "Apps allowed in gaming · closing other apps needs Android 10+",
     "اتصال خودکار از بین این‌ها می‌گردد" to "Automatic connect picks among these",
     "مستقیم و تانل؛ سریع‌تر روی شبکه‌ی کم‌محدود" to "Direct and tunnel; faster on lightly restricted networks",
-    "این پروتکل کانفیگ تانل ندارد." to "This protocol has no tunnel config.",
-    "این پروتکل کانفیگ مستقیم ندارد." to "This protocol has no direct config.",
     // ۱.۴۶: تست رایگان، انتخاب سرور، هوشمند مرحله‌ای؛ ۱.۵۳: خرید و تمدید فقط در ربات تلگرام
     "تمدید و خرید" to "Renew & buy",
     "تلگرام یا مرورگری برای باز کردن ربات پیدا نشد." to "No Telegram or browser could open the bot.",
@@ -144,7 +146,6 @@ private val EN = mapOf(
     "تمدید اشتراک" to "Renew Subscription",
     "خرید اشتراک" to "Buy subscription",
     "سرورهای %s" to "%s servers",
-    "نمایش همه سرورها" to "Show All Servers",
     "پینگ دوباره" to "Ping again",
     "بازگشت" to "Back",
     // ۱.۴۷: دکمه‌ی تست رایگان و فروشگاه دو مرحله‌ای

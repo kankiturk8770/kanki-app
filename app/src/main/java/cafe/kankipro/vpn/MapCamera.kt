@@ -1,8 +1,5 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,9 +45,8 @@ private const val ARC_MIN = 72f
 private const val SIDE_SHARE = .16f
 private const val EDGE_SHARE = .16f
 
-/** زمان حرکت دوربین: برگشتن روی کاربر، و هر حرکت دیگر */
-private const val CAMERA_MS = 450
-private const val CAMERA_BACK_MS = 380
+/** زمان هر حرکت دوربین: وصل، قطع و عوض شدن سرور، برای هر دو جای دنیا همین */
+internal const val CAMERA_MS = 380
 
 /** سنجاق سرور: سر جای خودش پیدا یا محو می‌شود */
 internal const val PIN_MS = 200
@@ -67,7 +63,7 @@ internal class MapFrame(val size: IntSize, val density: Density, val cover: Floa
 /** چیزهایی که با دوربین می‌روند: نما، نقطه‌ی کاربر (null: دیده نمی‌شود) و گوشه‌ی برچسب «شما» نسبت به آن (پیکسل) */
 internal data class MapShot(val focus: MapFocus, val view: MapView, val you: Geo?, val tag: Offset)
 
-/** نشان سرورها: سرور فعال ([pin])، این که سنجاقش در این قاب دیده شود ([shown])، و نقطه‌ی همه‌ی سرورها */
+/** نشان سرورها: سرور فعال ([pin])، این که سنجاق و کشورش دیده شود ([shown])، و نقطه‌ی همه‌ی سرورها (قطع: هیچ) */
 internal data class MapMarks(val pin: MapPin?, val shown: Boolean, val dots: List<Geo>)
 
 /** یک نمای کامل نقشه، همه با طول و عرض جغرافیایی */
@@ -125,7 +121,7 @@ private fun Density.pinRoom(pole: Float): Rect =
 
 /**
  * صحنه‌ی نقشه برای کاربری در [user] (یا فقط کشور [userIso]) و سرور انتخاب‌شده‌ی [pins]، هر جای جهان که باشند:
- *  - قطع: زوم منطقه‌ای روی خود کاربر؛ سنجاق سرور فقط اگر کامل و دور از «شما» در همان قاب بیفتد.
+ *  - قطع: زوم منطقه‌ای روی خود کاربر، و روی نقشه فقط «شما»؛ هیچ سنجاق و نقطه‌ای از سرورها نیست.
  *  - در حال اتصال یا وصل، مسیر دور: هر دو سر با جای سنجاق و برچسب‌هایشان در قاب.
  *  - مسیر نزدیک، یا جای کاربر نامعلوم: دوربین روی خود سرور، بی خط و بی «شما».
  * [label]: اندازه‌ی برچسب «شما».
@@ -141,8 +137,7 @@ internal fun mapScene(frame: MapFrame, pins: List<MapPin>, user: Geo?, userIso: 
     val plan = Plan(frame, home, sel, label)
     val shot = plan.shot(focus, pins) ?: plan.shot(MapFocus.LOCAL, pins) ?: plan.shot(MapFocus.USER, pins)
     checkNotNull(shot) { "the user's own view always fits" }
-    val shown = sel != null && (shot.focus != MapFocus.USER || plan.clear(shot, sel))
-    return MapScene(shot, MapMarks(sel, shown, pins.map { it.geo }), userIso)
+    return MapScene(shot, MapMarks(sel, sel != null && shot.focus != MapFocus.USER, if (route == RouteMode.NONE) emptyList() else pins.map { it.geo }), userIso)
 }
 
 private class Plan(val f: MapFrame, val home: Geo?, val sel: MapPin?, val label: IntSize) {
@@ -215,13 +210,6 @@ private class Plan(val f: MapFrame, val home: Geo?, val sel: MapPin?, val label:
         sel?.takeIf { s.focus == MapFocus.ROUTE }?.let { pin.translate(s.view.project(it.geo, f.w, f.h)) },
         sel?.takeIf { s.focus == MapFocus.LOCAL }?.let { with(f.density) { pinRoom(0f) }.translate(s.view.project(it.geo, f.w, f.h)) },
     )
-
-    /** قطع: سنجاق سرور کامل در قاب کاربر جا می‌شود و روی «شما»، چیپ یا هشدار نمی‌افتد */
-    fun clear(s: MapShot, p: MapPin): Boolean {
-        val r = pin.translate(s.view.project(p.geo, f.w, f.h))
-        val inside = r.left >= inset && r.right <= f.w - inset && r.top >= f.cover + inset && r.bottom <= f.h - inset
-        return inside && !r.overlaps(f.corner) && marks(s).none { it.overlaps(r) }
-    }
 }
 
 /** جای کاربر و هیچ سروری معلوم نیست: همه‌ی جهان */
@@ -289,58 +277,48 @@ internal class MapStage(first: MapScene, private var size: IntSize) {
         youFrom = seen
         landFrom = land
         t = if (jump) 1f else 0f
-        if (!jump) animate(0f, 1f, animationSpec = tween(if (next.focus == MapFocus.USER) CAMERA_BACK_MS else CAMERA_MS, easing = FastOutSlowInEasing)) { v, _ -> t = v }
+        if (!jump) softly(CAMERA_MS) { t = it }
     }
 
     var marks by mutableStateOf(first.marks)
         private set
-    private var dotsFrom = first.marks.dots
+    private var dotsFrom = first.marks.dots.associateWith { 1f }
 
     /** راه نشان‌ها از وضعیت قبلی به [marks]، از ۰ تا ۱ */
     private var m by mutableFloatStateOf(1f)
     private var geoFrom: Geo? = null
     private var pinFrom = 0f
-    private var litFrom = 0f
 
     /** سنجاقی که دارد می‌رود، و پیدایی‌اش وقتی رفتنش شروع شد */
     var gone by mutableStateOf<MapPin?>(null)
         private set
     private var goneFrom = 0f
 
-    /** پیدایی سنجاق سرور فعال و آن که می‌رود؛ یکی به همان اندازه می‌آید که دیگری می‌رود */
+    /** پیدایی سنجاق و کشور روشن سرور فعال، و آن که می‌رود؛ یکی به همان اندازه می‌آید که دیگری می‌رود */
     val pinSeen: Float get() = toward(pinFrom, marks.shown, m)
     val goneSeen: Float get() = goneFrom * (1f - m)
-
-    /** روشن بودن کشور سرور فعال روی خشکی، چه سنجاقش در این قاب باشد چه نه */
-    val pinLit: Float get() = toward(litFrom, marks.pin != null, m)
-    private var goneLitFrom = 0f
-    val goneLit: Float get() = goneLitFrom * (1f - m)
 
     /** جای سنجاق: فقط در همان کشور جابه‌جا می‌شود (جای دقیق‌تر خروجی)، هیچ‌وقت از کشوری به کشور دیگر سر نمی‌خورد */
     val pinGeo: Geo? get() = marks.pin?.let { glide(geoFrom, it.geo, m) }
 
-    val dots: List<Geo> get() = if (m >= 1f || dotsFrom == marks.dots) marks.dots else (marks.dots + dotsFrom).distinct()
+    val dots: List<Geo> get() = if (m >= 1f) marks.dots else (marks.dots + dotsFrom.keys).distinct()
 
-    fun dotSeen(p: Geo): Float = if (m >= 1f) 1f else toward(if (p in dotsFrom) 1f else 0f, p in marks.dots, m)
+    fun dotSeen(p: Geo): Float = if (m >= 1f) 1f else toward(dotsFrom[p] ?: 0f, p in marks.dots, m)
 
     /** نشان سرورها به [next]: سرور تازه سر جای خودش پیدا و قبلی سر جای خودش محو می‌شود */
     suspend fun show(next: MapMarks) {
         if (next == marks) return
         val seen = pinSeen
-        val lit = pinLit
         val leaving = goneSeen
-        val leavingLit = goneLit
         val at = pinGeo
         val swap = next.pin?.iso != marks.pin?.iso
         if (swap) gone = at?.let { marks.pin?.copy(geo = it) }
         goneFrom = if (swap) seen else leaving
-        goneLitFrom = if (swap) lit else leavingLit
         pinFrom = if (swap) 0f else seen
-        litFrom = if (swap) 0f else lit
         geoFrom = if (swap) null else at
-        dotsFrom = marks.dots
+        dotsFrom = dots.associateWith { dotSeen(it) }
         marks = next
         m = 0f
-        animate(0f, 1f, animationSpec = tween(PIN_MS, easing = FastOutSlowInEasing)) { v, _ -> m = v }
+        softly(PIN_MS) { m = it }
     }
 }

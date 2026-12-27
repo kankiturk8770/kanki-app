@@ -1,10 +1,5 @@
 package cafe.kankipro.vpn
 
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +20,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -33,6 +31,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 
 // دکمه‌ی بزرگ اتصال
 
@@ -280,8 +281,9 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
             PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { pad.value })
             Spacer(Modifier.height(3.dp * s))
             val words = OrbWords.of(conn, ui.mode)
-            Roll(words.title, Modifier.fillMaxWidth(), "orbTitle", Alignment.TopCenter) { t ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // بلندی ثابت: اسم وضعیت، «در حال اتصال» کوچک‌تر و زمان اتصال هم‌قد نیستند، ولی خط کوچک زیرشان جابه‌جا نمی‌شود
+            TextFade(words.title, Modifier.fillMaxWidth(), "orbTitle", Alignment.Center) { t ->
+                Box(Modifier.fillMaxWidth().height(with(LocalDensity.current) { (31f * k).sp.toDp() }).wrapContentHeight(unbounded = true), contentAlignment = Alignment.Center) {
                     if (t == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
                     else T(
                         t.text, size = ((if (t.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (t.lit) ac else K.Text, weight = FontWeight.Black,
@@ -289,7 +291,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
                     )
                 }
             }
-            Roll(words.hint, Modifier.fillMaxWidth(), "orbHint", Alignment.TopCenter) {
+            TextFade(words.hint, Modifier.fillMaxWidth(), "orbHint", Alignment.TopCenter) {
                 // گنبد این‌جا از کنار زمان اتصال باریک‌تر است
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OrbHint(it, k, Modifier.widthIn(max = diameter * HINT_W)) }
             }

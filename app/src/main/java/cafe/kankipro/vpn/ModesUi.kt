@@ -134,11 +134,10 @@ fun ModeSlot(
                 LiveDot(K.Sub, 4.dp) { open * .6f * (1f - alive.value) }
                 if (clock != null) LiveDot(K.Gold, 4.dp) { alive.value * (.74f + .26f * sin(clock.value * 2.4f)) }
             }
-            T(
-                m.title, size = 11.5.sp, color = ink, weight = if (selected) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true,
-                // اسم حالت کنار رفته کمتر از دایره‌اش کم‌رنگ می‌شود، تا باز هم خوانده شود
-                modifier = Modifier.weight(1f, fill = false).graphicsLayer { alpha = .5f + .5f * shown.value },
-            )
+            // اسم حالت کنار رفته کمتر از دایره‌اش کم‌رنگ می‌شود، تا باز هم خوانده شود
+            PickText({ open }, Modifier.weight(1f, fill = false).graphicsLayer { alpha = .5f + .5f * shown.value }) { bold ->
+                T(m.title, size = 11.5.sp, color = ink, weight = if (bold) FontWeight.Black else FontWeight.Bold, maxLines = 1, fit = true)
+            }
             Spacer(Modifier.width(ARROW_GAP))
             Canvas(Modifier.size(ARROW).graphicsLayer { alpha = open }) { iconPath("M4 8.5l8 8 8-8", ink, 3.4f) }
         }

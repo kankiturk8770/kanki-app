@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +41,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 1.57.3: the map's camera, line, radar and pins, for a user in any country of the world and a server in any other */
+/** 1.57.3, 1.57.5: the map's camera, line, radar and pins, for a user in any country of the world and a server in any other */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w600dp-h900dp-mdpi")
@@ -83,7 +87,10 @@ class WorldMapTest {
         java.util.Locale.getISOCountries().filter { it != "AQ" }.mapNotNull { iso -> geoOfIso(iso)?.let { iso to it } }
     }
 
-    /** not connected: a user of any country is in a regional view of their own place, with the dot and its name clear of the chip, a notice and every edge */
+    /**
+     * not connected: a user of any country is in a regional view of their own place, with the dot and its name clear of the chip, a notice and every edge. «You» is
+     * the only mark there: no flag of a server, also of one in the user's own country, and no place of a server
+     */
     @Test
     fun a_disconnected_user_is_in_view_in_every_country() {
         assertTrue("${world.size} countries", world.size > 170)
@@ -100,7 +107,8 @@ class WorldMapTest {
             }
             assertTrue("$at: $you is near the middle", abs(you.x - f.w / 2) < f.w * .36f && abs(you.y - (f.h + f.cover) / 2) < (f.h - f.cover) * .36f)
             assertTrue("$at: a regional view", s.shot.view.lon1 - s.shot.view.lon0 in HOME_SPAN - .01..HOME_SPAN * 3)
-            if (s.marks.shown) assertFalse("$at: the server's pin on the user", f.pinAt(f.at(s, pin!!.geo)).overlaps(tag))
+            assertFalse("$at: a flag beside «you»", s.marks.shown)
+            assertEquals("$at: places of servers", emptyList<Geo>(), s.marks.dots)
         }
     }
 
@@ -224,7 +232,7 @@ class WorldMapTest {
         assertEquals("the flag is on its pole", 0f, stage.landed, 0f)
     }
 
-    /** the camera needs 450 ms there and 380 ms back, and a near server's «you» is gone with it */
+    /** the camera needs 380 ms there and 380 ms back, and a near server's «you» is gone with it */
     @Test
     fun the_camera_arrives_in_time() {
         val f = map(360, 240)
@@ -237,13 +245,52 @@ class WorldMapTest {
         frame { next = scene(f, tr, ankara, "TR", RouteMode.PENDING) }
         pass(200)
         assertTrue("on its way: ${stage.t} ${stage.youSeen}", stage.t > 0f && stage.t < 1f && stage.youSeen > 0f && stage.youSeen < 1f)
-        pass(260)
+        pass(140)
+        assertTrue(stage.t < 1f)
+        pass(50)
         assertEquals(listOf(1f, 0f, 1f), listOf(stage.t, stage.youSeen, stage.landed))
         frame { next = scene(f, tr, ankara, "TR", RouteMode.NONE) }
         pass(340)
         assertTrue(stage.t < 1f)
         pass(50)
         assertEquals(listOf(1f, 1f, 0f), listOf(stage.t, stage.youSeen, stage.landed))
+    }
+
+    /**
+     * the phone stops for 400 ms in the middle of a move (the land of the new view is heavy to draw): the camera goes on from where it was seen, for a server and a
+     * user in any country, there and back. An animation that counts the stop too would be at its end in that one frame
+     */
+    @Test
+    fun a_late_frame_is_no_jump() {
+        val f = map(393, 290)
+        for ((iso, user) in listOf("TR" to tr.geo, "IR" to iran, "JP" to Geo(35.7, 139.7))) for (to in listOf("NL", "SE", "DE", "TR", "US", "AU")) {
+            val pin = MapPin(geoOfIso(to)!!, to, true)
+            fun of(route: RouteMode) = scene(f, pin, user, iso, route)
+            val stage = MapStage(of(RouteMode.NONE), f.size)
+            for (route in listOf(RouteMode.PENDING, RouteMode.NONE)) for (late in listOf(1, 5, 12)) {
+                val next = of(if (late == 5) if (route == RouteMode.NONE) RouteMode.PENDING else RouteMode.NONE else route)
+                fun MapView.apart(o: MapView) = abs(nearLon(lon, o.lon) - o.lon) + abs(lat0 - o.lat0) + abs((lon1 - lon0) - (o.lon1 - o.lon0))
+                val whole = next.shot.view.apart(stage.view)
+                val clock = BroadcastFrameClock()
+                var before = stage.view
+                var frames = 0
+                runBlocking {
+                    val move = launch(Dispatchers.Unconfined + clock) { stage.move(next.shot, f.size, settled = true) }
+                    var now = 0L
+                    while (move.isActive) {
+                        clock.sendFrame(now)
+                        now += (if (++frames == late) 400 else 16) * 1_000_000L
+                        val step = stage.view.apart(before)
+                        assertTrue("$iso→$to $route, frame $frames after a stop at $late: $step of $whole", step <= whole * .22 + 1e-6)
+                        before = stage.view
+                        assertTrue(frames < 60)
+                    }
+                }
+                assertEquals(next.shot, stage.shot)
+                assertEquals(1f, stage.t, 0f)
+                assertTrue("$frames frames", frames > 20 || whole == 0.0)
+            }
+        }
     }
 
     /** the exit's exact place comes about a second after the tunnel: the line goes with the pin and is not drawn again; every light of a new line starts from zero */
@@ -284,7 +331,9 @@ class WorldMapTest {
         }
         assertTrue(shown > 10)
         frame { live = false }
-        pass(270)
+        pass(190)
+        assertTrue("220 ms: ${m.alpha}", m.alpha > 0f)
+        pass(50)
         assertEquals(listOf(0f, 0f), listOf(m.alpha, m.trace))
         assertNull(sec())
     }

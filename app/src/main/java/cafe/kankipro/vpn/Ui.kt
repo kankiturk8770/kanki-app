@@ -248,8 +248,8 @@ object D {
     /** ردیف‌های صفحه‌ی خانه (S: گوشی کوتاه، LocalCompact) */
     val HomeRow = 56.dp
     val HomeRowS = 50.dp
-    val StatRow = 52.dp
-    val StatRowS = 46.dp
+    val StatRow = 66.dp
+    val StatRowS = 60.dp
 }
 
 /**
@@ -303,7 +303,7 @@ fun T(
     val s = latinDigits(tr(text))
     Text(
         s, modifier = if (fit) modifier.shrinkToFit() else modifier,
-        maxLines = maxLines,
+        maxLines = maxLines, softWrap = maxLines != 1,
         overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = TextStyle(
             fontFamily = font, fontWeight = weight, fontSize = size, color = color, shadow = shadow,
@@ -493,9 +493,11 @@ fun GoldButton(
         contentAlignment = Alignment.Center,
     ) {
         val ink = if (enabled) K.OnPrimary else K.Sub
-        Row(horizontalArrangement = Arrangement.spacedBy(D.S2), verticalAlignment = Alignment.CenterVertically) {
-            if (loading) Spinner(18.dp, ink) else icon?.let { draw -> Canvas(Modifier.size(20.dp)) { draw(ink) } }
-            T(if (loading) "لطفاً صبر کنید…" else text, size = 15.sp, color = ink, weight = FontWeight.Black, maxLines = 1)
+        TextFade(loading, label = "button", align = Alignment.Center) { busy ->
+            Row(horizontalArrangement = Arrangement.spacedBy(D.S2, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                if (busy) Spinner(18.dp, ink) else icon?.let { draw -> Canvas(Modifier.size(20.dp)) { draw(ink) } }
+                T(if (busy) "لطفاً صبر کنید…" else text, size = 15.sp, color = ink, weight = FontWeight.Black, maxLines = 1)
+            }
         }
     }
 }

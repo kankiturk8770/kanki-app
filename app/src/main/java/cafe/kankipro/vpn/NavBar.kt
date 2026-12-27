@@ -2,8 +2,8 @@ package cafe.kankipro.vpn
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -85,7 +86,8 @@ fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: ()
     Box(Modifier.fillMaxSize().safeEdges()) {
         Column(Modifier.fillMaxSize()) {
             AppHeader(onRobot, onStore, helpOn = tab == KTab.HOME) { share[KTab.HOME.ordinal].value }
-            Box(Modifier.weight(1f)) {
+            // هیچ صفحه‌ای موقع اسکرول از خط سربرگ رد نمی‌شود و زیر لوگو نمی‌رود
+            Box(Modifier.weight(1f).clipToBounds()) {
                 KTab.entries.forEach { t ->
                     key(t) { if (all || t == tab) TabPage(t == tab, share[t.ordinal]) { content(t) } }
                 }
@@ -284,7 +286,7 @@ private fun SideTab(t: KTab, sel: Boolean, lit: State<Float>, modifier: Modifier
         ) {
             Canvas(Modifier.size(22.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }) { navIcon(t, tabColor(lit.value)) }
             Spacer(Modifier.height(3.dp))
-            NavLabel(t, sel, lit)
+            NavLabel(t, lit)
         }
     }
 }
@@ -327,13 +329,13 @@ private fun HomeTabButton(sel: Boolean, lit: State<Float>, modifier: Modifier, o
             }
         }
         Spacer(Modifier.height(4.dp))
-        NavLabel(KTab.HOME, sel, lit)
+        NavLabel(KTab.HOME, lit)
     }
 }
 
 @Composable
-private fun NavLabel(t: KTab, sel: Boolean, lit: State<Float>) =
-    T(t.title, size = 11.sp, color = tabColor(lit.value), weight = if (sel) FontWeight.Black else FontWeight.SemiBold, maxLines = 1, fit = true)
+private fun NavLabel(t: KTab, lit: State<Float>) =
+    PickText({ lit.value }) { on -> T(t.title, size = 11.sp, color = tabColor(lit.value), weight = if (on) FontWeight.Black else FontWeight.SemiBold, maxLines = 1, fit = true) }
 
 /** لمس یک تب، بی موج لمس مستطیلی (انتخاب خودش دیده می‌شود) */
 @Composable

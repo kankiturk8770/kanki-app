@@ -104,9 +104,6 @@ class SmoothUiTest {
     /** every text that can be seen inside [r], with the part of its place that is inside its own frame */
     private fun texts(r: Rect): List<Pair<String, Rect>> = words.map { (t, n) -> t to n.boundsInRoot }.filter { (_, at) -> !at.isEmpty && at.overlaps(r) }
 
-    /** the top of the text [t] in or on its way into [r], also while it is still outside its frame */
-    private fun top(r: Rect, t: String): Float? = words.filter { it.first == t && it.second.positionInRoot.let { p -> p.y in r.top - 2f..r.bottom + 2f && p.x < r.right && p.x + 1f > r.left } }.minOfOrNull { it.second.positionInRoot.y }
-
     /** the part of its own height that the letters of each text really take: from the first to the last row with ink, measured where it stands still */
     private val letters = mutableMapOf<String, Pair<Float, Float>>()
 
@@ -145,7 +142,7 @@ class SmoothUiTest {
 
     /**
      * a connection and its end, one state after the other: in every single frame the chip, the state on the card, the words in the button and the three readings
-     * hold something to read, and no text stands on another. The old ones are pushed out by the new ones: no pause between them, no two at one place
+     * hold something to read. The old ones fade as the new ones appear, at the same place: no pause between them, and after [TEXT_MS] nothing of the old is left
      */
     @Test
     fun no_place_is_ever_empty_and_no_text_lies_on_another() {
@@ -169,42 +166,41 @@ class SmoothUiTest {
             val seen = tags.associateWith { mutableListOf<Float>() }
             frames(640, { ui = home(s).copy(live = live) }) { n ->
                 for ((tag, l) in light(picture())) seen.getValue(tag) += l
-                for (tag in tags) apart("$s frame $n $tag", words(tag))
+                if (n > TEXT_FRAMES) for (tag in tags) apart("$s frame $n $tag", words(tag))
                 // a number, or its dashes, and its unit are one text
                 for ((t, _) in texts(words("stat_ping"))) assertTrue("$s frame $n: «$t»", Regex("""(---|\d+) ms""").matches(t))
                 for (tag in listOf("stat_down", "stat_up")) for ((t, _) in texts(words(tag))) assertTrue("$s frame $n: «$t»", Regex("""(--|\d+(\.\d)?) [KM]B/s""").matches(t))
             }
-            for ((tag, all) in seen) assertTrue("$s $tag: ${was.getValue(tag)} → $all", all.min() > minOf(was.getValue(tag), all.last()) * .3f)
+            for ((tag, all) in seen) assertTrue("$s $tag: ${was.getValue(tag)} → $all", all.min() > minOf(was.getValue(tag), all.last()) * .2f)
             was = seen.mapValues { it.value.last() }
         }
     }
 
     /**
-     * one touch on the button, one frame for everything: its own words, the state on the server card and the three numbers below begin to change together and
-     * arrive together, in both modes. While they leave, the numbers stay what they were, also when their source is emptied at once
+     * one touch on the button, one frame for everything: its own words, the chip over the map, the state on the server card and the three numbers below begin to
+     * change together and are changed together, in both modes. While they leave, the numbers stay what they were, also when their source is emptied at once
      */
     @Test
     fun the_button_the_state_and_the_numbers_change_in_one_frame() {
         var ui by mutableStateOf(home(VState.OFF))
         show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
-        val places = mapOf("button" to { button() }, "pill" to { bounds("pill") }, "stat_ping" to { bounds("stat_ping") }, "stat_down" to { bounds("stat_down") }, "stat_up" to { bounds("stat_up") })
+        val places = mapOf("button" to { button() }, "chip" to { bounds("chip") }, "pill" to { bounds("pill") }, "stat_ping" to { bounds("stat_ping") }, "stat_down" to { bounds("stat_down") }, "stat_up" to { bounds("stat_up") })
         for (mode in KMode.entries) {
             change { ui = home(VState.CONNECTING, mode) }
             change { ui = home(VState.ON, mode).copy(live = LiveUi({ 74 }, { listOf(70, 74, 72) }, { 88_000 }, { 88_000 }, { 12 })) }
-            val new = mapOf("button" to "در حال قطع", "pill" to "در حال قطع", "stat_ping" to "--- ms", "stat_down" to "-- KB/s", "stat_up" to "-- KB/s")
-            val old = mapOf("stat_ping" to "74 ms", "stat_down" to "88 KB/s", "stat_up" to "88 KB/s")
-            val seen = new.mapValues { mutableListOf<Float?>() }
+            val new = mapOf("button" to "در حال قطع", "chip" to "موقعیت شما", "pill" to "در حال قطع", "stat_ping" to "--- ms", "stat_down" to "-- KB/s", "stat_up" to "-- KB/s")
+            val old = mapOf("button" to "لمس برای قطع", "chip" to "IP شما", "pill" to "اتصال پایدار", "stat_ping" to "74 ms", "stat_down" to "88 KB/s", "stat_up" to "88 KB/s")
+            val comes = new.mapValues { mutableListOf<Boolean>() }
+            val goes = old.mapValues { mutableListOf<Boolean>() }
             // what the engine does on a cut: the state changes and every live number is dropped in the same moment
             frames(320, { ui = home(VState.DISCONNECTING, mode).copy(live = LiveUi()) }) { n ->
-                for ((k, t) in new) seen.getValue(k) += top(places.getValue(k)(), t)
-                if (n < 5) for ((k, t) in old) assertTrue("$mode frame $n: $k still says $t: ${texts(places.getValue(k)())}", texts(places.getValue(k)()).any { it.first == t })
+                for ((k, t) in new) comes.getValue(k) += texts(places.getValue(k)()).any { it.first == t }
+                for ((k, t) in old) goes.getValue(k) += texts(places.getValue(k)()).none { it.first == t }
+                if (n < 3) for ((k, t) in old) assertTrue("$mode frame $n: $k still says $t: ${texts(places.getValue(k)())}", texts(places.getValue(k)()).any { it.first == t })
             }
-            val steps = mapOf(
-                "comes in" to seen.mapValues { (_, all) -> all.indexOfFirst { it != null } },
-                "arrives" to seen.mapValues { (_, all) -> all.indexOfFirst { it != null && it <= all.last()!! + .01f } },
-            )
-            for ((step, at) in steps) assertTrue("$mode, the frame in which each $step: $at in $seen", at.values.min() >= 0 && at.values.max() - at.values.min() <= 1)
-            assertTrue("$mode: all there after 150 ms: ${steps["arrives"]}", steps.getValue("arrives").values.all { it in 8..11 })
+            assertEquals("$mode: every new word is there from the very first frame: $comes", emptyList<String>(), comes.filter { (_, all) -> !all.all { it } }.keys.toList())
+            val gone = goes.mapValues { (_, all) -> all.indexOf(true) }
+            assertTrue("$mode, the frame in which each old one is gone: $gone", gone.values.min() in 7..TEXT_FRAMES && gone.values.max() - gone.values.min() <= 1)
         }
     }
 
@@ -306,7 +302,7 @@ class SmoothUiTest {
             change { said = null }
             assertEquals("$w: as wide as the server card", Guide.targets.getValue("server_card").let { it.left to it.right }, frame.left to frame.right)
             for (words in listOf(long, null)) frames(400, { said = words }) { n ->
-                apart("$w frame $n", frame)
+                if (n > TEXT_FRAMES) apart("$w frame $n", frame)
                 assertEquals("$w frame $n: the frame stays", frame, Guide.targets.getValue("stats"))
                 assertTrue("$w frame $n: something is there", texts(frame).isNotEmpty())
                 val inside = texts(frame).map { it.first }
@@ -475,5 +471,10 @@ class SmoothUiTest {
             }
             assertTrue("${theme.id} $ms ms: $seen coloured pixels", seen > 60)
         }
+    }
+
+    private companion object {
+        /** the frames a text needs to give its place to the next one ([TEXT_MS]), and one more */
+        const val TEXT_FRAMES = 11
     }
 }

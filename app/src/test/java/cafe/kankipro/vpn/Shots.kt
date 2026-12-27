@@ -24,9 +24,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextStyle
@@ -428,10 +426,10 @@ class Shots : ShotsBase() {
     }
     @Test fun m06c() = shot("kanki-06b-logout", "kanki") { pgSettings()(); LogoutDialog({}, {}) }
     @Test fun m08() = shot("kanki-08-gaming", "kanki", pgGame())
-    @Test fun m08b() {
-        // WireGuard در این نمونه کانفیگ مستقیم ندارد: پیام خالی، بدون کارت «بهترین سرور»
-        shot("kanki-08d-gaming-empty", "kanki", pgGame("wireguard")) { rule.onNodeWithText(tr("مستقیم")).performClick() }
-    }
+    // WireGuard در این نمونه کانفیگ مستقیم ندارد: آن گزینه پیدا ولی خاموش است
+    @Test fun m08b() = shot("kanki-08d-gaming-side-off", "kanki", pgGame("wireguard"))
+    // دکمه‌ی ورود که منتظر است
+    @Test fun m00w() = shot("kanki-00w-login-wait", "kanki") { KankiBackground(calm = true) { LoginContent(TextFieldState("kanki-1-102938475610293847"), null, true, LoginActions()) } }
     @Test fun m08c() = shot("kanki-08c-gaming-settings", "kanki", pgGame(settings = true))
     @Test fun m08d() = shot("kanki-08e-game-apps", "kanki", pgGameApps())
     @Test fun m09() = shot("kanki-09-intro", "kanki", pgIntro())

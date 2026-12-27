@@ -360,7 +360,7 @@ class AppState private constructor(context: Context) {
     }
 
     fun setTheme(id: String) { ThemeState.set(id); prefs.edit().putString("theme", id).apply() }
-    fun setLang(l: String) { LangState.lang = l; prefs.edit().putString("lang", l).apply() }
+    fun setLang(l: String) { LangState.lang = l; LangState.next = null; prefs.edit().putString("lang", l).apply() }
     var ping by mutableStateOf<Long?>(null)
     val infos = mutableStateMapOf<String, ConfigInfo>()
 

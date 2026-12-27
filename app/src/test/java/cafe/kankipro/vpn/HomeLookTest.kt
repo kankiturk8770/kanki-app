@@ -323,7 +323,7 @@ class HomeLookTest {
             val p = pixels()
             val w = wide
             val left = w - 400 // right to left: the map begins at the right
-            assertTrue("the pin is drawn", (0 until 260).any { y -> (0 until 400).any { x -> p[w * y + left + x] != p[w * 500 + 10] } })
+            assertEquals("the flag is only there with a connection", live, (0 until 260).any { y -> (0 until 400).any { x -> p[w * y + left + x] != p[w * 500 + 10] } })
             for ((x, y) in listOf(0 to 0, 200 to 2, 399 to 130, 30 to 130, 200 to 258, 399 to 259)) assertEquals("$live $x,$y", p[w * 500 + 10], p[w * y + left + x])
         }
     }

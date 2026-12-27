@@ -13,5 +13,7 @@ class TestApp : Application() {
         super.onCreate()
         Motion.init(this)
         Seal.init(this)
+        // the map's pictures are ready at once, so a test sees the same map every time
+        mapPainter = kotlinx.coroutines.Dispatchers.Unconfined
     }
 }

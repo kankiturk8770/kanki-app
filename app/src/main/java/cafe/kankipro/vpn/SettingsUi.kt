@@ -61,7 +61,7 @@ class SettingsActions(
 fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCloseTip: () -> Unit) {
     var dnsOpen by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    Column(Modifier.fillMaxSize().bottomFade(scroll).verticalScroll(scroll).padding(horizontal = D.PagePad)) {
+    Column(Modifier.fillMaxSize().edgeFade(scroll).verticalScroll(scroll).padding(horizontal = D.PagePad)) {
         Spacer(Modifier.height(D.S1))
         Heading("تنظیمات")
         val said = rememberLast(tip)
@@ -187,7 +187,7 @@ fun MenuRow(
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
             T(title, size = D.TxtTitle, maxLines = 1, fit = true)
-            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
+            TextFade(sub, Modifier.fillMaxWidth(), "sub") { T(it, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal) }
         }
         Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) {
             if (arrow) Chevron(K.Gold) else ChevronDown(expanded, K.Gold)
@@ -227,7 +227,7 @@ fun DnsPicker(current: String, onSet: (String) -> Unit) {
                 val hint = if (DnsOptions.looksIpv6(custom)) tr("DNS از نوع IPv6 پشتیبانی نمی‌شود؛ فقط آدرس IPv4 وارد کنید")
                     else if (DnsOptions.looksLocal(custom)) tr("آدرس شبکه‌ی داخلی از داخل VPN جواب نمی‌دهد؛ یک DNS عمومی وارد کنید")
                     else trf("فقط آدرس IPv4، با ویرگول جدا (حداکثر %d تا)", DnsOptions.MAX_SERVERS)
-                Unfold(customBad) { T(hint, size = 11.sp, color = K.Red, weight = FontWeight.Normal, modifier = Modifier.padding(top = 4.dp)) }
+                Unfold(customBad) { TextFade(hint, Modifier.fillMaxWidth().padding(top = 4.dp), "hint") { T(it, size = 11.sp, color = K.Red, weight = FontWeight.Normal) } }
             }
         }
         T("تغییر DNS از اتصال بعدی اعمال می‌شود", size = 11.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
@@ -306,7 +306,9 @@ private fun ThemeCard(p: KankiThemePalette, sel: Boolean, modifier: Modifier, on
             }
         }
         Spacer(Modifier.height(6.dp))
-        T(ThemeNames[p.id] ?: p.id, size = 10.5.sp, color = if (sel) K.Text else K.Sub, font = Poppins, weight = if (sel) FontWeight.Bold else FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
+        PickText({ on }) { bold ->
+            T(ThemeNames[p.id] ?: p.id, size = 10.5.sp, color = if (bold) K.Text else K.Sub, font = Poppins, weight = if (bold) FontWeight.Bold else FontWeight.SemiBold, ltr = true, maxLines = 1, fit = true)
+        }
         Spacer(Modifier.height(2.dp))
     }
 }

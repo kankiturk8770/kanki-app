@@ -85,12 +85,12 @@ internal fun rememberUiConn(vstate: VState): UiConnState {
 
 /**
  * داده‌ی خانه برای وضعیتی که روی صفحه است ([conn])، نه وضعیتی که اتصال زودتر به آن رسیده. تا پایان «در حال اتصال» هنوز همان سرور انتخابی و کشور
- * خود کاربر است، و سنجاق نقشه تا پیدا شدن سرور ([HomeUi.searching]) با رسیدن هر پینگ جابه‌جا نمی‌شود؛ تا پایان «در حال قطع» هم همان سرور، IP
- * خروجی و سنجاقی که وصل بود ([last]: آنچه فریم قبل نشان داده شد).
+ * خود کاربر است، و تا پیدا شدن سرور ([HomeUi.searching]) نقشه هیچ مقصدی ندارد. تا پایان «در حال قطع» هم همان سرور و سنجاقی است که وصل بود ([last]: آنچه
+ * فریم قبل نشان داده شد)، ولی کپسول بالا از همان فریم اول جای خود کاربر را می‌گوید: IP خروجی با شروع قطع دیگر مال او نیست.
  */
 internal fun HomeUi.shownAs(conn: UiConnState, last: HomeUi): HomeUi = when (conn) {
-    UiConnState.Connecting -> copy(server = null, exitIso = null, pins = if (searching) last.pins.ifEmpty { pins } else pins)
-    UiConnState.Disconnecting -> copy(server = server ?: last.server, exitIso = last.exitIso, pins = last.pins)
+    UiConnState.Connecting -> copy(server = null, exitIso = null, pins = if (searching) pins.map { it.copy(selected = false) } else pins)
+    UiConnState.Disconnecting -> copy(server = server ?: last.server, exitIso = null, pins = last.pins)
     else -> this
 }
 

@@ -66,11 +66,14 @@ fun AppState.xrayKind(id: String, p: String): String? {
  */
 fun xrayKindOf(name: String): String? {
     if (PANEL_NUMBER.containsMatchIn(name)) return null
-    val parts = name.split('·').map { it.trim().removeSuffix("(تانل)").trim() }
+    val parts = name.split(NAME_PARTS).map { it.trim().removeSuffix("(تانل)").trim() }
     val kind = if (parts.last() == "CDN" && parts.size > 2) parts.takeLast(2) else parts.takeLast(1)
     if (kind.any { CONFIG_NUMBER.matches(it) }) return null
     return kind.joinToString(" · ").takeIf { it.isNotEmpty() && it.length <= 24 && it.none { c -> c in '\u0600'..'\u06FF' } }
 }
+
+/** «Germany · VLESS» و «Germany · VLESS - Reality»: جداکننده‌ی اسم هر کدام که باشد، در برنامه فقط «·» نشان داده می‌شود */
+private val NAME_PARTS = Regex("·|\\s[-–—]\\s")
 
 /**
  * راه یک کانفیگ: «tunnel» (از آدرس ایران) یا «direct» (مستقیم به خود سرور). کانفیگ دوم هر سرور

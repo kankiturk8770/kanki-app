@@ -85,6 +85,8 @@ class PickFlowTest {
         assertEquals("Trojan", xrayKindOf("🇩🇪 Germany · Trojan"))
         assertEquals("Trojan", xrayKindOf("🇩🇪 Germany · Trojan (تانل)"))
         assertNull(xrayKindOf("آلمان"))
+        // a dash in the name the subscription gives is the same dot as everywhere in the app
+        assertEquals(listOf("Reality", "Reality", "VLESS WS · CDN"), listOf("VLESS - Reality", "XHTTP – Reality", "VLESS WS - CDN").map { xrayKindOf("🇸🇪 Sweden · $it") })
         // panel 4.5 and later write a number and a note, never a kind; a note may hold anything
         for (n in listOf("🇸🇪 Sweden · 1", "🇸🇪 Sweden · 2 (CDN)", "🇸🇪 Sweden · 3 (🇮🇷 Tunnel)", "🇸🇪 Sweden · 12 (fast)", "🇸🇪 Sweden · 4(x)", "🇸🇪 Sweden · 1 (MCI · VLESS)",
             "🇸🇪 Sweden · 1 (a (b))", "🇸🇪 Sweden · 1 · CDN", "🇸🇪 Sweden · 2 (تانل)", "Sweden · VLESS · 2")) assertNull(n, xrayKindOf(n))

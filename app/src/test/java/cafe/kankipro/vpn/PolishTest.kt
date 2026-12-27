@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -123,22 +124,32 @@ class PolishTest {
         }
     }
 
-    /** WireGuard has no direct config: no «best server» card over the empty message, one tap shows them all, and the sheet never changes its height */
+    /**
+     * WireGuard has no direct config: that side is there, pale, and a tap on it does nothing, also for the finger that chose it in another protocol; the sheet never
+     * changes its height
+     */
     @Test
-    fun an_empty_filter_offers_no_best_server_and_keeps_the_sheet_still() {
+    fun a_side_without_servers_cannot_be_chosen() {
         show { GameOf(listOf(GameFamilyUi("amnezia", "Amnezia", List(6) { server("a$it", "direct", 60L + it, proto = "amneziawg-direct") }), GameFamilyUi("wireguard", "WireGuard", listOf(server("w", "tunnel", 81)))), "wireguard") }
         val top = rule.onNodeWithText("گیمینگ").getBoundsInRoot().top
         assertEquals(1, count("بهترین سرور برای بازی"))
-        rule.onAllNodesWithText("مستقیم")[0].performClick()
+        rule.onNodeWithTag("side_direct").assertIsNotEnabled().performClick()
         settle()
-        assertEquals(1, count("این پروتکل کانفیگ مستقیم ندارد."))
-        assertEquals("nothing to pick the best of", 0, count("بهترین سرور برای بازی"))
-        assertEquals(top.value, rule.onNodeWithText("گیمینگ").getBoundsInRoot().top.value, .01f)
-        rule.onNodeWithText("نمایش همه سرورها").performClick()
-        settle()
-        assertEquals(1, count("بهترین سرور برای بازی"))
+        rule.onNodeWithTag("side_all").assertIsSelected()
+        assertEquals("the list is as it was", listOf(1, 2), listOf(count("بهترین سرور برای بازی"), count("81 ms")))
         rule.onNodeWithText("Amnezia").performClick()
         settle()
+        rule.onNodeWithTag("side_tunnel").assertIsNotEnabled()
+        rule.onNodeWithTag("side_direct").assertIsEnabled().performClick()
+        settle()
+        rule.onNodeWithTag("side_direct").assertIsSelected()
+        rule.onNodeWithText("WireGuard").performClick()
+        settle()
+        rule.onNodeWithTag("side_all").assertIsSelected()
+        assertEquals("not an empty list", 1, count("بهترین سرور برای بازی"))
+        rule.onNodeWithText("Amnezia").performClick()
+        settle()
+        rule.onNodeWithTag("side_direct").assertIsSelected()
         assertEquals("six servers or one: the same height", top.value, rule.onNodeWithText("گیمینگ").getBoundsInRoot().top.value, .01f)
     }
 
@@ -352,8 +363,8 @@ class PolishTest {
     }
 
     /**
-     * not connected, automatic: while the pings of the Xray servers come in again, the best one is for a moment a server whose country is not known (it has no pin
-     * on the map). The card and its «ready» stay in every frame, whichever server is named and however many times it changes
+     * not connected, automatic: while the pings of the Xray servers come in again the best one is now this server, now that one. The card promises none of them, it says
+     * «automatic» in every frame; one that was picked by hand is named, and it is the very one the button connects to. «Ready» stays in every frame
      */
     @Test
     fun the_ready_state_never_leaves_while_servers_are_measured() {
@@ -374,15 +385,17 @@ class PolishTest {
             rule.runOnUiThread(act); rule.waitForIdle()
             repeat(75) {
                 rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
-                assertEquals("$what, frame $it: ready", 1, count("آماده"))
+                assertTrue("$what, frame $it: ready", count("آماده") >= 1)
+                if (s.filterAuto) assertEquals("$what, frame $it: no server is promised", listOf(0, 0), listOf(count("ترکیه 1 · Xray"), count("HEL9 1 · Xray")))
                 val pill = rule.onNodeWithTag("pill", useUnmergedTree = true).fetchSemanticsNode()
                 assertTrue("$what, frame $it: ${pill.boundsInRoot}", pill.boundsInRoot.width > 40f && pill.boundsInRoot.height > 14f)
             }
             assertEquals("$what: ${s.shownPick()}", 1, count(name))
         }
+        val auto = "اتصال خودکار · بهترین مسیر"
         s.pings["$unknown/xray"] = 40
-        steady("the last server does not answer at first, one without a country does", "HEL9 1 · Xray") { s.keepPing("$turkey/xray", -1) }
-        steady("then it answers", "ترکیه 1 · Xray") { s.keepPing("$turkey/xray", 30) }
+        steady("the last server does not answer at first, one without a country does", auto) { s.keepPing("$turkey/xray", -1) }
+        steady("then it answers", auto) { s.keepPing("$turkey/xray", 30) }
         steady("picked by hand", "HEL9 1 · Xray") { s.lockPick(unknown, "xray") }
         // a connection to it and its end, then the pings again
         change { s.vstate = VState.ON }

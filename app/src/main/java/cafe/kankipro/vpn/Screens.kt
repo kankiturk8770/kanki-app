@@ -1,28 +1,30 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -135,7 +137,7 @@ fun LoginScreen(state: AppState) {
             trial = { state.trialInBot() },
             buy = { state.buyInBot() },
             support = { state.openSupport() },
-            setLang = { state.setLang(it) },
+            setLang = { LangState.next = it },
         ),
     )
 }
@@ -199,7 +201,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
                     setAuto = { state.autoConnect = it; state.save() },
                     setSounds = { state.sounds = it; state.save() },
                     setTheme = { state.setTheme(it) },
-                    setLang = { state.setLang(it) },
+                    setLang = { LangState.next = it },
                     openSplit = { showSplit = true },
                     openKill = { state.openVpnSettings(ctx) },
                     guide = { startGuide() },
@@ -244,7 +246,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     }
     // ۱.۵۳: تمدید / خرید در ربات روی همین حساب نشست
     val bought = rememberLast(state.purchaseDone)
-    Overlay(state.purchaseDone != null) { bought?.let { PurchaseDoneCard(it) { state.purchaseDone = null } } }
+    Overlay(state.purchaseDone != null) { bought?.let { PurchaseDoneCard(it, Modifier.cardPop(this)) { state.purchaseDone = null } } }
 
     // «برگشت» گوشی روی سؤال اول یعنی «بعداً»
     androidx.activity.compose.BackHandler(enabled = Guide.asking) { Guide.asking = false; state.guideDone = true }
@@ -346,6 +348,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, notice: String?,
             ServerChipUi(flagEmoji(iso) ?: "🌐", state.configName(n, state.proto), state.placeCity(n), state.proto,
                 tunnel = state.cfgSide(n, state.proto) == "tunnel", route = state.xrayRoute(n, state.proto))
         } else null,
+        auto = if (state.mode == KMode.GAME) state.gameAuto else state.filterAuto,
         searching = state.searching,
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
         // انتخابی که دیگر در اشتراک نیست اسمی ندارد: کارت همان‌جا می‌ماند و فهرست را پیشنهاد می‌کند
@@ -475,22 +478,29 @@ internal fun AppPicker(
                 AppSearch(q, Modifier.weight(1f)) { q = it }
                 if (gamesOnly) {
                     Spacer(Modifier.width(D.S2))
-                    if (all) SmallLine("فقط بازی‌ها") { all = false } else SmallGold("افزودن بازی") { all = true }
+                    TextFade(all, label = "all") { if (it) SmallLine("فقط بازی‌ها") { all = false } else SmallGold("افزودن بازی") { all = true } }
                 }
             }
             Spacer(Modifier.height(D.S2))
             if (gamesOnly) T(isolateLatin(tr("سرویس‌های گوگل و DNS همیشه باز؛ Play Store و Chrome در گیمینگ همیشه بسته‌اند.")), size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S2))
-            if (apps == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-            } else {
+            val list = rememberLast(apps)
+            Swap(apps != null, Modifier.weight(1f).fillMaxWidth(), "apps") { ready ->
+                if (!ready || list == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                    return@Swap
+                }
                 // گیمینگ: سرویس‌های گوگل همیشه باز و Play Store / Chrome همیشه بسته‌اند، پس کلیدی برایشان نیست
                 val fixed = if (gamesOnly) GameApps.NEVER + GameApps.GOOGLE else emptySet()
-                val shown = apps.filter { it.pkg !in fixed }.filter { all || it.pkg in games || it.pkg in selected }
+                val shown = list.filter { it.pkg !in fixed }.filter { all || it.pkg in games || it.pkg in selected }
                     .filter { q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true) }
                     .sortedByDescending { it.pkg in selected }
-                if (gamesOnly && !all && shown.isEmpty()) T("بازی‌ای روی گوشی پیدا نشد؛ با «افزودن بازی» خودت انتخاب کن.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(D.S2)) {
-                    items(shown.size, key = { shown[it].pkg }) { AppCard(shown[it], shown[it].pkg in selected, onToggle) }
+                val rows = rememberRows(shown)
+                Column(Modifier.fillMaxSize()) {
+                    Unfold(gamesOnly && !all && shown.isEmpty()) { T("بازی‌ای روی گوشی پیدا نشد؛ با «افزودن بازی» خودت انتخاب کن.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal) }
+                    // برنامه‌ای که با جستجو یا کلیدش می‌آید، می‌رود یا بالای فهرست می‌نشیند نرم جابه‌جا می‌شود
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(D.S2)) {
+                        items(rows.all, key = { it.pkg }) { AppCard(it, it.pkg in selected, Modifier.animateItem().going(rows.stays(it)), onToggle) }
+                    }
                 }
             }
             Spacer(Modifier.height(D.S2))
@@ -508,7 +518,7 @@ private fun AppSearch(q: String, modifier: Modifier, onChange: (String) -> Unit)
         textStyle = TextStyle(fontFamily = Vazir, fontSize = 13.sp, color = K.Text), cursorBrush = androidx.compose.ui.graphics.SolidColor(K.Gold),
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (q.isEmpty()) T("جستجو…", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+                TextFade(q.isEmpty(), label = "hint") { if (it) T("جستجو…", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1) }
                 field()
             }
         },
@@ -517,9 +527,9 @@ private fun AppSearch(q: String, modifier: Modifier, onChange: (String) -> Unit)
 
 /** کارت یک برنامه، مثل کارت سرورها: روشن = ته‌رنگ کم تم؛ لمس هر جای کارت کلیدش را عوض می‌کند */
 @Composable
-private fun AppCard(app: AppItem, on: Boolean, onToggle: (String) -> Unit) {
+private fun AppCard(app: AppItem, on: Boolean, modifier: Modifier, onToggle: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(D.HomeRow).softGlass(RoundedCornerShape(D.RM), selected = on)
+        modifier.fillMaxWidth().height(D.HomeRow).softGlass(RoundedCornerShape(D.RM), picked(on).value)
             .toggleable(on, role = androidx.compose.ui.semantics.Role.Switch) { onToggle(app.pkg) }.padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,31 +1,23 @@
 package cafe.kankipro.vpn
 
-import kotlin.math.sin
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,18 +39,18 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -112,7 +104,7 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
  * پنل پایین صفحه: شیشه‌ی تیره با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا. زمینه‌اش یک‌تکه تا لبه‌ی واقعی نمایشگر، زیر دکمه‌های
  * گوشی، می‌رود و فقط محتوایش بالای آن‌ها می‌ایستد.
  * - صفحه‌ای که راه برگشت دارد ([back]) به‌جای نشان پنل، در شروع سربرگ «بازگشت» می‌گیرد و در پایان فقط ✕.
- * - صفحه‌ی دیگر همان پنل ([page]، مثل تنظیمات) سربرگ و محتوا را با هم ورق می‌زند ([pageTurn])؛ خود پنل مات سر جایش می‌ماند.
+ * - صفحه‌ی دیگر همان پنل ([page]، مثل تنظیمات) سربرگ و محتوا را با هم ورق می‌زند ([PageTurn])؛ خود پنل مات سر جایش می‌ماند.
  * - با سر خوردن کامل به پایین بسته می‌شود، مات و بی محو شدن.
  * - بلندی‌اش از روی [want] (بلندترین فهرست پنل) یک بار معلوم می‌شود، پس با عوض کردن پروتکل یا فیلتر نمی‌پرد.
  * - با کشیدن دستگیره یا فهرستی که سر جای اولش است، لمس بیرون یا ✕ بسته می‌شود.
@@ -153,14 +145,13 @@ fun GlassSheet(
         }
     }
     val move = rememberTransition(shown, label = "sheet")
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val bars = SafeEdges
     // راهی که پنل می‌رود تا کامل از صفحه بیرون برود: بلندی خودش با سایه‌اش، و کیبورد اگر زیرش است
     val away: (Int) -> Int = { it + with(density) { SHEET_LIFT.roundToPx() } + ime.getBottom(density) }
     // پرده تا لبه‌ی نمایشگر می‌رود، پشت نوارهای سیستم هم؛ بلندی محتوای پنل سهمی از فضای بین همان نوارهاست
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val full = maxHeight - with(density) { (bars.getTop(this) + bars.getBottom(this)).toDp() }
-        move.AnimatedVisibility({ it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(220))) {
+        SheetVeil(move) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = 1f - .75f * (drag.y / drag.height.coerceAtLeast(1f)).coerceIn(0f, 1f) }
@@ -172,11 +163,7 @@ fun GlassSheet(
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(bars.only(WindowInsetsSides.Top)).imePadding().padding(top = SHEET_GAP), contentAlignment = Alignment.BottomCenter) {
             val room = maxHeight
             val h by animateDpAsState(sheetHeight(full, want), tween(260, easing = FastOutSlowInEasing), label = "sheetH")
-            move.AnimatedVisibility(
-                { it },
-                enter = slideInVertically(tween(300, easing = FastOutSlowInEasing), away),
-                exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing), away),
-            ) {
+            SheetRise(move, away) {
                 val shape = RoundedCornerShape(topStart = SHEET_R, topEnd = SHEET_R)
                 Column(
                     Modifier.testTag("sheet").fillMaxWidth().height(minOf(h + under, room))
@@ -201,7 +188,7 @@ fun GlassSheet(
                     Box(grip.height(18.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(K.Frost.copy(alpha = .34f)))
                     }
-                    AnimatedContent(page, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { pageTurn(rtl) }, label = "sheetPage") { p ->
+                    PageTurn(page, Modifier.weight(1f).fillMaxWidth()) { p ->
                         Column(Modifier.fillMaxSize()) {
                             Row(grip.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val goBack = back(p)

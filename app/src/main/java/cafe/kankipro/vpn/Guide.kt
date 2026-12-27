@@ -1,9 +1,6 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -166,7 +163,7 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
     // the phone's back ends the tour like «skip» (it never reaches the screen behind the overlay)
     androidx.activity.compose.BackHandler(enabled = Guide.active) { Guide.stop(); onFinish() }
     val edges = SafeEdges
-    AnimatedVisibility(visible = now != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+    Overlay(now != null) {
         val density = LocalDensity.current
         val tour = remember { TourMotion(idx) }
         var origin by remember { mutableStateOf(Offset.Zero) }
@@ -184,7 +181,7 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
         fun next() { if (idx == guideSteps.lastIndex) { Guide.stop(); onFinish() } else Guide.next() }
 
         Box(
-            Modifier.fillMaxSize().touchable(now != null)
+            Modifier.fillMaxSize()
                 .onGloballyPositioned { origin = it.positionInRoot(); box = Size(it.size.width.toFloat(), it.size.height.toFloat()) }
                 .pointerInput(Unit) { detectTapGestures { if (idx != ASK) next() } },
         ) {
@@ -340,7 +337,7 @@ private fun GuideBubble(
         Spacer(Modifier.height(gap))
         // متن اگر جا نشد خودش اسکرول می‌خورد (لبه‌اش محو، نه بریده)؛ دکمه‌ها همیشه کامل دیده می‌شوند
         val scroll = rememberScrollState()
-        Column(Modifier.weight(1f, fill = false).bottomFade(scroll).verticalScroll(scroll)) {
+        Column(Modifier.weight(1f, fill = false).edgeFade(scroll).verticalScroll(scroll)) {
             GuideBody(if (en) step.textEn else step.text, tight)
             val points = if (en) step.pointsEn else step.points
             if (points.isNotEmpty()) {

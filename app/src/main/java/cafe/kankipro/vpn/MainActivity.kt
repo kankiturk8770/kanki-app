@@ -199,13 +199,15 @@ fun App() {
     }
     Curtain(splash, cover = { SplashScreen { splash = false } }) {
         KankiBackground(calm = stage != Stage.HOME) {
-            StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
-                when (s) {
-                    Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
-                    Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-                    Stage.HOME -> MainScreen(state) { toggle() }
-                    // با کیبورد هم: فرم کوتاه می‌شود و اسکرول می‌خورد، نه این که دکمه‌ی «ورود» زیر کیبورد بماند
-                    Stage.LOGIN -> Box(Modifier.safeDrawingPadding()) { LoginScreen(state) }
+            Box(Modifier.fillMaxSize().turnover(LangState.next, state::setLang)) {
+                StageFade(stage, shrinks = { it == Stage.LOGIN }) { s ->
+                    when (s) {
+                        Stage.UNLOCK -> UnlockScreen { state.unlocking = false }
+                        Stage.LEAVING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                        Stage.HOME -> MainScreen(state) { toggle() }
+                        // با کیبورد هم: فرم کوتاه می‌شود و اسکرول می‌خورد، نه این که دکمه‌ی «ورود» زیر کیبورد بماند
+                        Stage.LOGIN -> Box(Modifier.safeDrawingPadding()) { LoginScreen(state) }
+                    }
                 }
             }
         }

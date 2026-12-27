@@ -103,7 +103,7 @@ class ConnMotionTest {
         assertEquals(listOf(off, con, on, con, on), seen)
     }
 
-    /** ten milliseconds from connected to off: the first frame already says «disconnecting», with the server and the exit's IP still in their places */
+    /** ten milliseconds from connected to off: the first frame already says «disconnecting», on the chip over the map too, with the server still in its place */
     @Test
     fun a_connection_cut_at_once_ends_gently() {
         var ui by mutableStateOf(home(VState.ON))
@@ -112,9 +112,9 @@ class ConnMotionTest {
         said("آلمان 1 · Xray"); said("فرانکفورت · Reality"); said("IP شما"); said("لمس برای قطع")
         frame { ui = home(VState.OFF, MapPin(Geo(59.3, 18.1), "SE", true)) }
         assertEquals("the button and the card", 2, count("در حال قطع"))
-        said("آلمان 1 · Xray"); said("IP شما"); said("سوئد 2 · Xray", 0); said("آماده", 0)
+        said("آلمان 1 · Xray"); said("موقعیت شما"); said("سوئد 2 · Xray", 0); said("آماده", 0)
         pass(200)
-        said("آلمان 1 · Xray"); said("IP شما"); said("آماده", 0)
+        said("آلمان 1 · Xray"); said("موقعیت شما"); said("IP شما", 0); said("آماده", 0)
         pass(100)
         said("آماده")
         pass(350)
@@ -200,9 +200,9 @@ class ConnMotionTest {
         change { ui = home(VState.CONNECTING, tr).copy(cardName = "ترکیه 1") }
         said("ترکیه 1 · Xray"); said("یافتن سریع‌ترین سرور…", 0)
         assertEquals(card, Guide.targets.getValue("server_card"))
-        // the pin does not hop from candidate to candidate meanwhile
+        // no flag hops from candidate to candidate meanwhile: none is there until the server is known
         val searching = home(VState.CONNECTING, tr).copy(searching = true)
-        assertEquals(listOf(de), searching.shownAs(UiConnState.Connecting, home(VState.OFF)).pins)
+        assertEquals(listOf(tr.copy(selected = false)), searching.shownAs(UiConnState.Connecting, home(VState.OFF)).pins)
         assertEquals(listOf(tr), searching.copy(searching = false).shownAs(UiConnState.Connecting, home(VState.OFF)).pins)
     }
 
@@ -292,11 +292,10 @@ class ConnMotionTest {
         val pool = fams.flatMap { it.servers }
         assertEquals(listOf(w, x, w), listOf("all", "direct", "tunnel").map { bestServer(pool, it) })
         assertNull(bestServer(listOf(dead), "all"))
-        assertEquals("بهترین مسیر کل · ترکیه 1 · Amnezia", bestLine(w, fams, "xray"))
-        assertEquals("بهترین مسیر کل · ترکیه 1", bestLine(w, fams, "amnezia"))
-        assertEquals("انتخاب خودکار بهترین راه", bestLine(null, fams, "xray"))
+        assertEquals("بهترین مسیر کل: ترکیه 1 · Amnezia", bestLine(w, fams))
+        assertEquals("انتخاب خودکار بهترین راه", bestLine(null, fams))
         LangState.lang = "en"
-        assertEquals("Best route overall · ترکیه 2", bestLine(x, fams, "xray"))
+        assertEquals("Best route overall: ترکیه 2 · Xray", bestLine(x, fams))
     }
 
     /** a healthy server says nothing but its kind; only the live one, the one being tried, the dead one and the one not measured yet have a word */

@@ -159,11 +159,11 @@ private fun LangSwitch(modifier: Modifier, onSet: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             for ((key, name) in listOf("fa" to "FA", "en" to "EN")) {
-                val on = LangState.lang == key
+                val lit = picked((LangState.next ?: LangState.lang) == key)
                 Box(
-                    Modifier.width(34.dp).fillMaxHeight().clip(shape).background(if (on) K.Gold.copy(alpha = .20f) else Color.Transparent),
+                    Modifier.width(34.dp).fillMaxHeight().clip(shape).background(K.Gold.copy(alpha = .20f * lit.value)),
                     contentAlignment = Alignment.Center,
-                ) { T(name, size = 11.sp, color = if (on) lerp(K.Gold, Color.White, .45f) else K.Sub, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1) }
+                ) { T(name, size = 11.sp, color = lerp(K.Sub, lerp(K.Gold, Color.White, .45f), lit.value), font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1) }
             }
         }
     }
@@ -177,8 +177,9 @@ private val CODE_SIZE = 13.5.sp
 private val CODE_STEPS = listOf(1f, .96f, .92f, .88f, .84f, .80f, .76f, .72f, .68f, .64f)
 
 /**
- * کادر کد اشتراک. خالی: نشان کارت در شروع، راهنما و دکمه‌ی «جای‌گذاری» در پایان؛ پر: فقط کد و «×»، تا همه‌ی پهنای کادر مال کد باشد. کدی که باز هم جا
- * نشود زیر لبه‌ها نرم محو می‌شود، فقط از سمتی که هنوز ادامه دارد.
+ * کادر کد اشتراک. خالی: نشان کارت در شروع، راهنما و دکمه‌ی «جای‌گذاری» در پایان؛ پر: فقط کد و «×»، تا همه‌ی پهنای کادر مال کد باشد. این دو چهره روی هم‌اند و
+ * نرم جایشان را می‌دهند، و جای خود کد همیشه یکی است: با نوشتن یا چسباندن نمی‌پرد. کدی که باز هم جا نشود زیر لبه‌ها نرم محو می‌شود، فقط از سمتی که هنوز ادامه
+ * دارد.
  */
 @Composable
 private fun CodeField(code: TextFieldState, read: (String) -> String, paste: () -> Unit) {
@@ -189,15 +190,13 @@ private fun CodeField(code: TextFieldState, read: (String) -> String, paste: () 
     val empty = code.text.isEmpty()
     val reader by rememberUpdatedState(read)
     val ruler = rememberTextMeasurer()
-    Row(
+    val lit = picked(focused)
+    Box(
         Modifier.fillMaxWidth().height(56.dp).clip(shape).background(lerp(lerp(K.BgMid, Color.Black, .45f), K.Gold, .05f))
-            .border(1.dp, K.Gold.copy(alpha = if (focused) .80f else .28f), shape),
-        verticalAlignment = Alignment.CenterVertically,
+            .border(1.dp, K.Gold.copy(alpha = .28f + .52f * lit.value), shape),
+        contentAlignment = Alignment.Center,
     ) {
-        if (empty) Box(Modifier.width(FIELD_SIDE).testTag("card"), contentAlignment = Alignment.Center) { Canvas(Modifier.size(20.dp)) { passIcon(if (focused) K.Gold else K.GoldLight) } }
-        else Spacer(Modifier.width(D.S3))
-        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (empty) T("کد اشتراک را وارد کنید", modifier = Modifier.fillMaxWidth(), size = 13.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = D.S3, end = FIELD_SIDE), contentAlignment = Alignment.Center) {
             val style = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = CODE_SIZE, color = K.Text, textAlign = TextAlign.Center)
             val room = constraints.maxWidth - with(LocalDensity.current) { D.S1.roundToPx() } // جای مکان‌نما
             // یک پله یک پله: پهنای رقم‌ها با اندازه‌ی قلم خطی کم نمی‌شود (گرد شدن به پیکسل)
@@ -226,14 +225,21 @@ private fun CodeField(code: TextFieldState, read: (String) -> String, paste: () 
                 )
             }
         }
-        if (empty) Box(Modifier.padding(horizontal = D.S2)) { SmallLine("جای‌گذاری", onClick = paste) }
-        else Box(Modifier.width(FIELD_SIDE), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = tr("پاک کردن"); role = Role.Button }
-                    .pressable(scale = .9f) { reader(""); code.clearText() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(20.dp).background(K.Gold.copy(alpha = .20f), CircleShape), contentAlignment = Alignment.Center) { Canvas(Modifier.size(8.dp)) { crossIcon(K.Text) } }
+        TextFade(empty, Modifier.fillMaxWidth(), "field", Alignment.Center) { blank ->
+            if (blank) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(FIELD_SIDE).testTag("card"), contentAlignment = Alignment.Center) { Canvas(Modifier.size(20.dp)) { passIcon(lerp(K.GoldLight, K.Gold, lit.value)) } }
+                T("کد اشتراک را وارد کنید", modifier = Modifier.weight(1f), size = 13.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+                Box(Modifier.touchable(empty).padding(horizontal = D.S2)) { SmallLine("جای‌گذاری", onClick = paste) }
+            } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.touchable(!empty).width(FIELD_SIDE), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = tr("پاک کردن"); role = Role.Button }
+                            .pressable(scale = .9f) { reader(""); code.clearText() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(20.dp).background(K.Gold.copy(alpha = .20f), CircleShape), contentAlignment = Alignment.Center) { Canvas(Modifier.size(8.dp)) { crossIcon(K.Text) } }
+                    }
+                }
             }
         }
     }

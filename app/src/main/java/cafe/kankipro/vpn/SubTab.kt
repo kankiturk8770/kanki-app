@@ -1,17 +1,10 @@
 package cafe.kankipro.vpn
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,8 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 // تب «اشتراک من» (۱.۵۵): کارت پلن و مصرف، دو کارت کوچک زمان و دستگاه، کپی کد و دکمه‌ها. خود کد اشتراک هیچ‌جا روی صفحه نمی‌آید.
 // داده فقط از Account (صفحه‌ی اشتراک پنل) می‌آید.
@@ -140,7 +133,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
         val gap = D.S2 + 10.dp * k
         val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().bottomFade(scroll).verticalScroll(scroll).heightIn(min = maxHeight)
+            Modifier.fillMaxWidth().edgeFade(scroll).verticalScroll(scroll).heightIn(min = maxHeight)
                 .padding(horizontal = D.PagePad).padding(top = D.S1, bottom = D.S2),
             verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
         ) {
@@ -154,14 +147,14 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 MiniCard(
                     { clockGlyph(it) }, "زمان باقی‌مانده",
                     value = when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.timeLeft) + " " + tr(ui.timeUnit) },
-                    foot = when { ui == null -> ""; ui.expiry == null -> tr("بدون تاریخ انقضا"); else -> trf("انقضا: %s", ltr(latinDigits(ui.expiry))) },
+                    foot = when { ui == null -> null; ui.expiry == null -> tr("بدون تاریخ انقضا"); else -> trf("انقضا: %s", ltr(latinDigits(ui.expiry))) },
                     color = if (ui?.timeLow == true) K.Warn else K.Text,
                 )
                 val dev = ui?.devices
                 MiniCard(
                     { devicesGlyph(it) }, "اتصال‌های فعال",
                     value = when { dev == null -> "—"; !ui.counted -> null; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
-                    foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
+                    foot = if (dev == null) null else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
                 )
             }
             Column(Modifier.padding(top = D.S1)) {
@@ -204,9 +197,12 @@ private fun SubHeader(ui: SubTabUi?) {
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
             T("KANKI VIP", size = 18.sp, color = K.Text, font = Poppins, weight = FontWeight.Bold, ltr = true, maxLines = 1, fit = true)
-            if (!ui?.name.isNullOrEmpty()) T(ui?.name.orEmpty(), size = 12.sp, color = K.Sub, font = Poppins, weight = FontWeight.Medium, ltr = true, maxLines = 1, fit = true)
+            // تا رسیدن داده جای هر خط همان‌جا خالی می‌ماند: با آمدنش هیچ چیز صفحه جابه‌جا نمی‌شود
+            Unfold(ui == null || ui.name.isNotEmpty()) { ComingLine(rememberLast(ui?.name?.ifEmpty { null }), "name") { T(it, size = 12.sp, color = K.Sub, font = Poppins, weight = FontWeight.Medium, ltr = true, maxLines = 1, fit = true) } }
         }
-        if (ui != null) { Spacer(Modifier.width(D.S2)); StatusPill(ui.active, ui.statusText) }
+        TextFade(ui?.let { it.active to it.statusText }, label = "status") {
+            if (it != null) Row { Spacer(Modifier.width(D.S2)); StatusPill(it.first, it.second) }
+        }
     }
 }
 
@@ -217,31 +213,38 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     val warn = ui?.gbFrac?.let { it < .15f } == true
     T("حجم باقی‌مانده", size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
     Spacer(Modifier.height(2.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        T(
-            when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.gbLeft) },
-            size = 30.sp, color = if (warn) K.Warn else K.Text, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.Black, maxLines = 1, tnum = true,
-        )
-        if (ui != null && !endless) {
-            Spacer(Modifier.width(6.dp))
-            T(
-                ui.gbLimit?.let { trf("گیگابایت از %s", latinDigits(it)) } ?: tr("گیگابایت"),
-                size = 14.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, tnum = true, modifier = Modifier.padding(bottom = 6.dp),
-            )
+    val ink by animateColorAsState(if (warn) K.Warn else K.Text, stateTween(), label = "left")
+    val left = when { ui == null -> "—"; endless -> tr("نامحدود"); else -> latinDigits(ui.gbLeft) }
+    val unit = if (ui == null || endless) null else ui.gbLimit?.let { trf("گیگابایت از %s", latinDigits(it)) } ?: tr("گیگابایت")
+    TextFade(left to unit, Modifier.fillMaxWidth(), "left") { (big, small) ->
+        Row(verticalAlignment = Alignment.Bottom) {
+            T(big, size = 30.sp, color = ink, font = if (LangState.en) Poppins else Vazir, weight = FontWeight.Black, maxLines = 1, tnum = true)
+            if (small != null) {
+                Spacer(Modifier.width(6.dp))
+                T(small, size = 14.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, tnum = true, modifier = Modifier.padding(bottom = 6.dp))
+            }
         }
     }
     Spacer(Modifier.height(gap))
     // پنل قدیمی که کل حجم را نمی‌دهد: سهمی نیست که نوارش کشیده شود
     if (ui == null || endless || ui.gbFrac != null) NeonBar(if (ui == null) 0f else ui.gbFrac ?: 1f, warn = warn)
-    ui?.gbUsed?.let {
-        Spacer(Modifier.height(gap))
-        T(trf("حجم مصرف‌شده: %s گیگابایت", latinDigits(it)), size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, tnum = true)
+    Unfold(ui == null || ui.gbUsed != null) {
+        ComingLine(rememberLast(ui?.gbUsed)?.let { trf("حجم مصرف‌شده: %s گیگابایت", latinDigits(it)) }, "used", Modifier.padding(top = gap)) {
+            T(it, size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, tnum = true)
+        }
     }
 }
 
+/** یک خط که متنش شاید هنوز نرسیده باشد ([text] = null): بلندی‌اش از همان اول هست و نوشته نرم پیدا می‌شود */
+@Composable
+private fun ComingLine(text: String?, label: String, modifier: Modifier = Modifier, line: @Composable (String) -> Unit) =
+    TextFade(text ?: NO_TEXT, modifier.fillMaxWidth(), label) { Box(if (it == NO_TEXT) Modifier.clearAndSetSemantics { } else Modifier) { line(it) } }
+
+private const val NO_TEXT = " "
+
 /** یک کارت کوچک: آیکون و برچسب، مقدار درشت (null: هنوز در راه، نوار نور به همان بلندی) و یک خط کوچک زیرش */
 @Composable
-private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, value: String?, foot: String, color: Color = K.Text) {
+private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, value: String?, foot: String?, color: Color = K.Text) {
     KCard(Modifier.weight(1f).fillMaxHeight(), padding = D.S3, radius = D.RL) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(16.dp)) { icon(K.Gold) }
@@ -249,13 +252,14 @@ private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, va
             T(label, size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
         }
         Spacer(Modifier.height(D.S2))
-        Roll(value, Modifier.fillMaxWidth(), "mini") {
+        val ink by animateColorAsState(color, stateTween(), label = "mini")
+        TextFade(value, Modifier.fillMaxWidth(), "mini") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                T(it ?: "0", size = 20.sp, color = color, weight = FontWeight.Black, maxLines = 1, fit = true, tnum = true, modifier = if (it == null) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier)
+                T(it ?: "0", size = 20.sp, color = ink, weight = FontWeight.Black, maxLines = 1, fit = true, tnum = true, modifier = if (it == null) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier)
                 if (it == null) Shimmer(Modifier.testTag("counting").size(56.dp, 12.dp))
             }
         }
-        if (foot.isNotEmpty()) T(foot, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true, tnum = true)
+        ComingLine(foot, "foot") { T(it, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true, tnum = true) }
     }
 }
 
@@ -301,10 +305,7 @@ private fun RowScope.CopyTile(onCopy: () -> Boolean) {
     var copies by remember { mutableIntStateOf(0) }
     LaunchedEffect(copies) { if (copies > 0) { delay(COPIED_MS); copies = 0 } }
     ActionTile("کپی کد اشتراک", { if (onCopy()) copies++ }) {
-        AnimatedContent(
-            copies > 0, label = "copied",
-            transitionSpec = { ContentTransform(fadeIn(tween(160, 80)) + scaleIn(tween(200, 80, FastOutSlowInEasing), .7f), fadeOut(tween(100)) + scaleOut(tween(100), .8f), sizeTransform = null) },
-        ) { done -> ActionIcon(Modifier.testTag(if (done) "copied" else "copy")) { if (done) checkGlyph(it) else copyGlyph(it) } }
+        TextFade(copies > 0, label = "copied") { done -> ActionIcon(Modifier.testTag(if (done) "copied" else "copy")) { if (done) checkGlyph(it) else copyGlyph(it) } }
     }
 }
 
@@ -341,14 +342,14 @@ private fun Modifier.tapOutside(onTap: () -> Unit): Modifier {
 
 /** کارت شیشه‌ای وسط صفحه: تیک به رنگ تم، «اشتراک شما با موفقیت فعال / تمدید شد»، حجم و انقضای تازه و «باشه» */
 @Composable
-fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
+fun PurchaseDoneCard(d: PurchaseDone, modifier: Modifier = Modifier, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     Box(
         Modifier.fillMaxSize().background(K.Veil.copy(alpha = .76f)).tapOutside(onClose),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
-            Modifier.safeEdges().padding(D.PagePad).fillMaxWidth()
+            Modifier.safeEdges().padding(D.PagePad).then(modifier).fillMaxWidth()
                 .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
             padding = D.S5, radius = D.RX, border = K.Gold.copy(alpha = .45f),
         ) {

@@ -3,9 +3,16 @@ package cafe.kankipro.vpn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -28,8 +35,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// خشکی‌های نقشه. مرز کشورها هیچ‌وقت وسط انیمیشن کشیده نمی‌شود: برای هر نما یک عکس تیز آماده می‌شود، و زیر حرکت دوربین عکس کل جهان ([MapData.world]) هست،
+// خشکی‌های نقشه. مرز کشورها هیچ‌وقت وسط انیمیشن کشیده نمی‌شود: برای هر نما یک عکس تیز پشت صحنه آماده می‌شود، و زیر حرکت دوربین عکس کل جهان ([MapData.world]) هست،
 // پس دوربین از هر جای دنیا به هر جای دیگر برود هیچ تکه‌ای خالی نمی‌ماند. عکس‌ها ماسک بی‌رنگ‌اند و رنگ تم موقع نشان دادن رویشان می‌نشیند.
 
 /** عکس خشکی‌های یک نما: فقط ماسک، بی رنگ */
@@ -68,54 +80,72 @@ private fun ink(a: Float) = Color.White.copy(alpha = a)
 private fun DrawScope.fill(c: Country, a: Float) = drawPath(c.path, ink(a))
 private fun DrawScope.edge(c: Country, w: Float, a: Float) = drawPath(c.border, ink(a), style = Stroke(w))
 
-/** عکس‌های آماده‌ی صحنه‌ی الان: خشکی‌های نمای تازه و نمای قبلی، و کشورهای روشن (شما و سرور)؛ فقط با عوض شدن نما یا اندازه‌ی قاب از نو کشیده می‌شوند */
-private class LandCache {
-    private var countries: List<Country>? = null
-    private var px = IntSize.Zero
-    private var span: MapView? = null
-    private val lit = HashMap<String, LandSheet?>()
-    var now: LandSheet? = null
-        private set
-    var before: LandSheet? = null
-        private set
+/** یک عکس آماده و پیدایی‌اش روی صفحه */
+@Stable
+private class Shown(val sheet: LandSheet) { var seen by mutableFloatStateOf(0f) }
 
-    fun set(list: List<Country>?, size: IntSize, from: MapView, to: MapView) {
-        val same = list === countries && size == px
-        val sheet = now
-        if (!same || sheet == null || sheet.view != to) {
-            before = sheet.takeIf { same }
-            now = list?.let { landSheet(it, to, size) { c, line -> fill(c, .07f); edge(c, line * 3f, .10f); edge(c, line, .38f) } }
+/**
+ * عکس‌های آماده‌ی صحنه‌ی الان: خشکی‌های نما و کشورهای روشن (شما و سرور). کشیدن هر کدام روی گوشی ده‌ها میلی‌ثانیه طول می‌کشد، پس کار [mapPainter] است و صفحه
+ * هیچ‌وقت منتظرش نمی‌ماند: دوربین همان لحظه روی عکس کل جهان و عکس قبلی راه می‌افتد و عکس تازه که آماده شد نرم روی همان‌ها می‌نشیند.
+ */
+@Stable
+private class LandSheets {
+    var before by mutableStateOf<LandSheet?>(null)
+        private set
+    var now by mutableStateOf<Shown?>(null)
+        private set
+    val lit = mutableStateMapOf<String, Shown>()
+
+    suspend fun land(list: List<Country>, px: IntSize, view: MapView) {
+        val made = withContext(mapPainter) {
+            landSheet(list, view, px) { c, line -> fill(c, .07f); edge(c, line * 3f, .10f); edge(c, line, .38f) }.also { it.mask.prepareToDraw() }
         }
-        countries = list
-        px = size
-        // کشورهای روشن یک بار برای تمام راه دوربین
-        val near = from.near(to)
-        val all = MapView(minOf(near.lon0, to.lon0), maxOf(near.lon1, to.lon1), maxOf(near.lat0, to.lat0), minOf(near.lat1, to.lat1))
-        if (!same || all != span) { span = all; lit.clear() }
+        before = now?.sheet
+        val top = Shown(made)
+        now = top
+        softly(SHARP_MS) { top.seen = it }
+        before = null
     }
 
-    fun clearBefore() { before = null }
+    /** کشورهای [isos]، تا جایی که در راه دوربین از [from] تا [to] دیده می‌شوند و با دقت نزدیک‌ترین نما */
+    suspend fun countries(list: List<Country>, px: IntSize, from: MapView, to: MapView, isos: Set<String>, gone: String?) = coroutineScope {
+        lit.keys.toList().forEach { if (it !in isos && it != gone) lit.remove(it) }
+        for (iso in isos) {
+            val made = withContext(mapPainter) { country(list, px, from.near(to), to, iso)?.also { it.mask.prepareToDraw() } } ?: continue
+            // کشوری که از قبل روشن بود همان‌طور روشن می‌ماند و فقط عکسش تیزتر می‌شود
+            val was = lit[iso]
+            val top = Shown(made).also { it.seen = was?.seen ?: 0f }
+            lit[iso] = top
+            if (top.seen < 1f) launch { val at = top.seen; softly(SHARP_MS) { top.seen = at + (1f - at) * it } }
+        }
+    }
+}
 
-    /** کشور [iso] تنها، تا جایی که در راه دوربین دیده می‌شود و با دقت نزدیک‌ترین نما؛ null: در این راه نیست */
-    fun country(iso: String, closest: Double): LandSheet? = lit.getOrPut(iso) {
-        val all = span ?: return@getOrPut null
-        val c = countries?.firstOrNull { it.iso == iso } ?: return@getOrPut null
-        val k = px.width / closest
-        val pad = 6 / k
-        // کشوری که از ۱۸۰ درجه رد می‌شود (روسیه، آمریکا) دو تکه‌ی دور از هم دارد: همه‌ی راه
-        val view = if (c.maxLon - c.minLon > 300f) all else {
-            val turn = nearLon((c.minLon + c.maxLon) / 2.0, all.lon) - (c.minLon + c.maxLon) / 2.0
-            MapView(maxOf(all.lon0, c.minLon + turn - pad), minOf(all.lon1, c.maxLon + turn + pad), minOf(all.lat0, c.maxLat + pad), maxOf(all.lat1, c.minLat - pad))
-        }
-        val w = (view.lon1 - view.lon0) * k
-        val h = (view.lat0 - view.lat1) * k
-        if (w < 1 || h < 1) return@getOrPut null
-        val less = minOf(1.0, px.width * LIT_MAX / w, px.height * LIT_MAX / h)
-        landSheet(listOf(c), view, IntSize((w * less).toInt().coerceAtLeast(1), (h * less).toInt().coerceAtLeast(1))) { one, px ->
-            // عکس کوچک‌تر موقع نشان دادن بزرگ می‌شود؛ خط مرزش به همان اندازه نازک‌تر است تا روی صفحه مثل بقیه‌ی کشورها باشد
-            val line = px * less.toFloat()
-            fill(one, .25f); edge(one, line * 4f, .28f); edge(one, line * 1.6f, 1f)
-        }
+/** عکس تازه‌ی یک نما در این زمان روی عکس قبلی تیز می‌شود */
+private const val SHARP_MS = 160
+
+/** عکس‌های نقشه یکی‌یکی و بیرون از رشته‌ی اصلی کشیده می‌شوند */
+internal var mapPainter: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+
+/** کشور [iso] تنها، برای راه دوربین بین دو نما؛ null: در این راه نیست */
+private fun country(list: List<Country>, px: IntSize, near: MapView, to: MapView, iso: String): LandSheet? {
+    val c = list.firstOrNull { it.iso == iso } ?: return null
+    val all = MapView(minOf(near.lon0, to.lon0), maxOf(near.lon1, to.lon1), maxOf(near.lat0, to.lat0), minOf(near.lat1, to.lat1))
+    val k = px.width / minOf(near.wide, to.wide)
+    val pad = 6 / k
+    // کشوری که از ۱۸۰ درجه رد می‌شود (روسیه، آمریکا) دو تکه‌ی دور از هم دارد: همه‌ی راه
+    val view = if (c.maxLon - c.minLon > 300f) all else {
+        val turn = nearLon((c.minLon + c.maxLon) / 2.0, all.lon) - (c.minLon + c.maxLon) / 2.0
+        MapView(maxOf(all.lon0, c.minLon + turn - pad), minOf(all.lon1, c.maxLon + turn + pad), minOf(all.lat0, c.maxLat + pad), maxOf(all.lat1, c.minLat - pad))
+    }
+    val w = (view.lon1 - view.lon0) * k
+    val h = (view.lat0 - view.lat1) * k
+    if (w < 1 || h < 1) return null
+    val less = minOf(1.0, px.width * LIT_MAX / w, px.height * LIT_MAX / h)
+    return landSheet(listOf(c), view, IntSize((w * less).toInt().coerceAtLeast(1), (h * less).toInt().coerceAtLeast(1))) { one, dot ->
+        // عکس کوچک‌تر موقع نشان دادن بزرگ می‌شود؛ خط مرزش به همان اندازه نازک‌تر است تا روی صفحه مثل بقیه‌ی کشورها باشد
+        val line = dot * less.toFloat()
+        fill(one, .25f); edge(one, line * 4f, .28f); edge(one, line * 1.6f, 1f)
     }
 }
 
@@ -135,35 +165,37 @@ private val softSpot: ImageBitmap by lazy {
 
 /** لایه‌ی خشکی‌ها: همه‌ی کشورها با ته‌رنگ شفاف تم، کشور شما به لهجه‌ی روشن آن و کشور سرور به رنگ اصلی؛ دریا هیچ رنگی ندارد و زمینه‌ی خود صفحه دیده می‌شود */
 @Composable
-internal fun LandLayer(countries: List<Country>?, stage: MapStage, userIso: String?) {
-    val cache = remember { LandCache() }
+internal fun LandLayer(countries: List<Country>?, stage: MapStage, userIso: String?, px: IntSize) {
+    val sheets = remember { LandSheets() }
+    val to = stage.shot.view
+    val server = stage.marks.pin?.iso
+    LaunchedEffect(countries, px, to, userIso, server) {
+        val list = countries ?: return@LaunchedEffect
+        sheets.countries(list, px, stage.view, to, setOfNotNull(userIso, server), stage.gone?.iso)
+    }
+    LaunchedEffect(countries, px, to) { countries?.let { sheets.land(it, px, to) } }
     Spacer(
-        Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-            cache.set(countries, IntSize(size.width.toInt(), size.height.toInt()), stage.from.view, stage.shot.view)
-            onDrawBehind {
-                val now = cache.now ?: return@onDrawBehind
-                val v = stage.view
-                // لایه‌ی جدای خود نقشه، تا ماسک‌ها فقط خشکی را محو کنند نه زمینه‌ی پشتش؛ مرز لایه نمای بزرگ‌تر از قاب را هم می‌بُرد
-                clipRect {
-                    drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), Paint()) }
-                    if (stage.t >= 1f) { cache.clearBefore(); sheet(now, v, K.Gold) } else {
-                        MapData.world?.let { w -> for (turn in TURNS) sheet(w, v, K.Gold, at = w.view.turned(turn)) }
-                        cache.before?.let { over(it, v, 1f) }
-                        over(now, v, smooth(stage.t))
-                    }
-                    val closest = minOf(stage.from.view.wide, stage.shot.view.wide)
-                    fun lit(iso: String?, c: Color, a: Float) { if (iso != null && a > 0f) cache.country(iso, closest)?.let { sheet(it, v, c, a) } }
-                    val server = stage.marks.pin?.iso
-                    val left = stage.gone?.iso
-                    // کشور خود شما وقتی کشور سرور هم هست رنگ سرور را می‌گیرد
-                    val taken = (if (server == userIso) stage.pinLit else 0f) + (if (left == userIso) stage.goneLit else 0f)
-                    lit(userIso, K.UserCountry, YOU_LIT * (1f - taken).coerceIn(0f, 1f))
-                    lit(left, K.Gold, stage.goneLit)
-                    lit(server, K.Gold, stage.pinLit)
-                    drawRect(edgeMaskV, blendMode = BlendMode.DstIn)
-                    drawRect(edgeMaskH, blendMode = BlendMode.DstIn)
-                    drawIntoCanvas { it.restore() }
+        Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {
+            val v = stage.view
+            val now = sheets.now
+            // لایه‌ی جدای خود نقشه، تا ماسک‌ها فقط خشکی را محو کنند نه زمینه‌ی پشتش؛ مرز لایه نمای بزرگ‌تر از قاب را هم می‌بُرد
+            clipRect {
+                drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), Paint()) }
+                if (now != null && now.seen >= 1f && stage.t >= 1f && now.sheet.view == stage.shot.view) sheet(now.sheet, v, K.Gold) else {
+                    MapData.world?.let { w -> for (turn in TURNS) sheet(w, v, K.Gold, at = w.view.turned(turn)) }
+                    sheets.before?.let { over(it, v, 1f) }
+                    now?.let { over(it.sheet, v, it.seen) }
                 }
+                fun lit(iso: String?, c: Color, a: Float) { if (iso != null && a > 0f) sheets.lit[iso]?.let { sheet(it.sheet, v, c, a * it.seen) } }
+                val left = stage.gone?.iso
+                // کشور خود شما وقتی کشور سرور هم هست رنگ سرور را می‌گیرد
+                val taken = (if (server == userIso) stage.pinSeen else 0f) + (if (left == userIso) stage.goneSeen else 0f)
+                lit(userIso, K.UserCountry, YOU_LIT * (1f - taken).coerceIn(0f, 1f))
+                lit(left, K.Gold, stage.goneSeen)
+                lit(server, K.Gold, stage.pinSeen)
+                drawRect(edgeMaskV, blendMode = BlendMode.DstIn)
+                drawRect(edgeMaskH, blendMode = BlendMode.DstIn)
+                drawIntoCanvas { it.restore() }
             }
         },
     )
