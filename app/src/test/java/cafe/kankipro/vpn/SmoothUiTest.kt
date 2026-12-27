@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -278,6 +279,33 @@ class SmoothUiTest {
         }
         change(100) { font = 1f; kind = kinds[0]; wide = 360 }
         assertFalse("with room for both the kind is whole", layout(kinds[0]).isLineEllipsized(0))
+    }
+
+    /** the narrowest phone with the largest usual font, in both languages: no name, number or state of the home, the settings or the server rows ends in «…» */
+    @Test
+    fun a_large_font_cuts_no_word() {
+        var page by mutableStateOf(0)
+        var state by mutableStateOf(VState.OFF)
+        val row = SheetServer("a", "xray", "🇩🇪", "آلمان", "VLESS", 1318, city = "فرانکفورت", no = 2)
+        show {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                when (page) {
+                    0 -> Box(Modifier.size(320.dp, 640.dp)) { HomeContent(home(state), HomeActions()) }
+                    1 -> Box(Modifier.size(320.dp, 2_000.dp)) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.58.0"), null, SettingsActions(), {}) }
+                    else -> Box(Modifier.size(272.dp, 80.dp)) { ServerCard(row, false, true, false) {} }
+                }
+            }
+        }
+        for (fa in listOf(true, false)) for (p in 0..2) for (s in if (p == 0) VState.entries else listOf(VState.OFF)) {
+            change { rtl = fa; LangState.lang = if (fa) "fa" else "en"; page = p; state = s }
+            val words = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes().map { n ->
+                mutableListOf<TextLayoutResult>().also { n.config[SemanticsActions.GetTextLayoutResult].action!!(it) }[0]
+            }
+            assertTrue("$fa $p $s: ${words.size} texts", words.size >= if (p == 2) 4 else 9)
+            val cut = words.filter { w -> (0 until w.lineCount).any(w::isLineEllipsized) }.map { it.layoutInput.text.text }
+            // only the city and way under the server's name, beside the longest state, may still be too long for their line
+            assertEquals("$fa $p $s", emptyList<String>(), if (p == 0) cut - "فرانکفورت · Reality" else cut)
+        }
     }
 
     /** the colour of a ping says how good the ping is and nothing else: the picked, the live and any other server with the same ping look the same, in every theme */

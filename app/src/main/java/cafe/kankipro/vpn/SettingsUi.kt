@@ -85,7 +85,7 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
         Group("ظاهر و زبان") {
             ThemePicker(act.setTheme)
             HDivider()
-            Row(Modifier.fillMaxWidth().height(D.RowH), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = D.RowH), verticalAlignment = Alignment.CenterVertically) {
                 SettingIcon("lang", K.Gold)
                 Spacer(Modifier.width(D.S3))
                 T("زبان", size = D.TxtTitle, modifier = Modifier.weight(1f))
@@ -100,14 +100,14 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
 
         Group("حساب و پشتیبانی") {
             Row(
-                Modifier.fillMaxWidth().height(D.RowH).clip(RoundedCornerShape(D.RS)).clickable(onClick = act.guide),
+                Modifier.fillMaxWidth().heightIn(min = D.RowH).clip(RoundedCornerShape(D.RS)).clickable(onClick = act.guide),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(D.IconBox), contentAlignment = Alignment.Center) { RobotFace(D.IconBox) }
                 Spacer(Modifier.width(D.S3))
                 Column(Modifier.weight(1f)) {
-                    T("راهنمای برنامه", size = D.TxtTitle, maxLines = 1)
-                    T("ربات کانکی همه‌جای برنامه را نشانت می‌دهد", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+                    T("راهنمای برنامه", size = D.TxtTitle, maxLines = 1, fit = true)
+                    T("ربات کانکی همه‌جای برنامه را نشانت می‌دهد", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
                 }
                 Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) { Chevron(K.Gold) }
             }
@@ -133,7 +133,7 @@ fun SettingsContent(ui: SettingsUi, tip: RobotAlert?, act: SettingsActions, onCl
 private fun LogoutCard(onClick: () -> Unit) {
     val shape = RoundedCornerShape(D.RL)
     Row(
-        Modifier.fillMaxWidth().height(D.RowH + D.S2).clip(shape).background(K.Red.copy(alpha = .12f)).border(1.dp, K.Red.copy(alpha = .45f), shape)
+        Modifier.fillMaxWidth().heightIn(min = D.RowH + D.S2).clip(shape).background(K.Red.copy(alpha = .12f)).border(1.dp, K.Red.copy(alpha = .45f), shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -145,8 +145,8 @@ private fun LogoutCard(onClick: () -> Unit) {
         }
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
-            T("خروج از حساب", size = D.TxtTitle, color = lerp(K.Red, Color.White, .35f), weight = FontWeight.Black, maxLines = 1)
-            T("حذف اشتراک از این گوشی", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+            T("خروج از حساب", size = D.TxtTitle, color = lerp(K.Red, Color.White, .35f), weight = FontWeight.Black, maxLines = 1, fit = true)
+            T("حذف اشتراک از این گوشی", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
         }
     }
 }
@@ -166,12 +166,12 @@ private val TrailW = 48.dp
 
 @Composable
 fun SwitchRow(icon: String, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(D.RowH), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = D.RowH), verticalAlignment = Alignment.CenterVertically) {
         SettingIcon(icon, K.Gold)
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
-            T(title, size = D.TxtTitle, maxLines = 1)
-            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+            T(title, size = D.TxtTitle, maxLines = 1, fit = true)
+            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
         }
         Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) { KankiSwitch(checked, onChange) }
     }
@@ -183,14 +183,14 @@ fun MenuRow(
     arrow: Boolean = false, tint: Color = K.Gold, onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(D.RowH).clip(RoundedCornerShape(D.RS)).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = D.RowH).clip(RoundedCornerShape(D.RS)).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingIcon(icon, tint)
         Spacer(Modifier.width(D.S3))
         Column(Modifier.weight(1f)) {
-            T(title, size = D.TxtTitle, maxLines = 1)
-            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, maxLines = 1)
+            T(title, size = D.TxtTitle, maxLines = 1, fit = true)
+            T(sub, size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
         }
         Box(Modifier.width(TrailW), contentAlignment = Alignment.Center) {
             if (arrow) Chevron(K.Gold) else ChevronDown(expanded, K.Gold)

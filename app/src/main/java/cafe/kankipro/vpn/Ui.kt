@@ -271,8 +271,8 @@ fun Modifier.pressable(enabled: Boolean = true, scale: Float = .965f, onClick: (
  * وزیر: رقم‌های Poppins هم‌عرض نیستند و ویژگی tnum هم ندارد.
  */
 @Composable
-fun NumT(text: String, size: TextUnit, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold) =
-    T(text, size = size, color = color, weight = weight, modifier = modifier, ltr = true, maxLines = 1, tnum = true)
+fun NumT(text: String, size: TextUnit, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold, fit: Boolean = false) =
+    T(text, size = size, color = color, weight = weight, modifier = modifier, ltr = true, maxLines = 1, fit = fit, tnum = true)
 
 @Composable
 fun T(
@@ -285,20 +285,18 @@ fun T(
     modifier: Modifier = Modifier,
     ltr: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
-    /** متن تا ۷۰٪ کوچک می‌شود تا در همان تعداد خط کامل جا شود (بی «…») */
+    /** متن یک‌خطی که اگر جا نشود کوچک می‌شود ([shrinkToFit])، نه «…» */
     fit: Boolean = false,
     /** رقم‌های هم‌عرض (فقط فونت وزیر) */
     tnum: Boolean = false,
 ) {
     val s = latinDigits(tr(text))
-    var scale by remember(s, size) { mutableFloatStateOf(1f) }
     Text(
-        s, modifier = modifier,
+        s, modifier = if (fit) modifier.shrinkToFit() else modifier,
         maxLines = maxLines,
-        overflow = if (maxLines == Int.MAX_VALUE || (fit && scale > .7f)) TextOverflow.Clip else TextOverflow.Ellipsis,
-        onTextLayout = { r -> if (fit && r.hasVisualOverflow && scale > .7f) scale = (scale - .05f).coerceAtLeast(.7f) },
+        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
         style = TextStyle(
-            fontFamily = font, fontWeight = weight, fontSize = if (fit) size * scale else size, color = color, shadow = shadow,
+            fontFamily = font, fontWeight = weight, fontSize = size, color = color, shadow = shadow,
             fontFeatureSettings = if (tnum) "tnum" else null,
             // جمله‌ی فارسی که با کلمه‌ی لاتین شروع می‌شود (مثل «Amnezia برای …») هم راست‌به‌چپ بماند
             textDirection = when {

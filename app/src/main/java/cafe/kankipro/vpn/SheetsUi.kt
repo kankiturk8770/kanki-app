@@ -191,7 +191,7 @@ private fun PingColumn(ping: Long?) {
         when {
             ping == null -> T("…", size = 11.5.sp, color = K.Sub, maxLines = 1)
             ping < 0 -> T("—", size = 11.5.sp, color = K.Sub, maxLines = 1)
-            else -> NumT("$ping ms", 11.5.sp, pingColor(ping))
+            else -> NumT("$ping ms", 11.5.sp, pingColor(ping), fit = true)
         }
     }
 }
@@ -221,7 +221,7 @@ fun ServerCard(sv: SheetServer, selected: Boolean, enabled: Boolean, gaming: Boo
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AutoText(configTitle(sv.name, sv.no), size = 13.sp, color = K.Text, maxLines = 1, fit = true)
-                sv.city?.let { T(it, size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false)) }
+                sv.city?.let { T(it, size = 11.sp, color = K.Sub, weight = FontWeight.Normal, maxLines = 1, fit = true, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false)) }
             }
             Spacer(Modifier.height(2.dp))
             StatusLine(sv, gaming)

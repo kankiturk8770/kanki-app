@@ -292,7 +292,8 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
                         w.title, size = ((if (w.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (w.lit) ac else K.Text, weight = FontWeight.Black,
                         shadow = if (w.lit) glow(ac, 10f) else null, maxLines = 1, fit = true,
                     )
-                    OrbHint(w.hint, k)
+                    // گنبد این‌جا از کنار زمان اتصال باریک‌تر است
+                    OrbHint(w.hint, k, Modifier.widthIn(max = diameter * HINT_W))
                 }
             }
         }
@@ -357,12 +358,13 @@ private fun OrbClock(live: LiveUi, size: TextUnit) {
 
 /** خط کوچک زیر اسم حالت یا زمان: نقره‌ای خوانا روی گنبد تیره، روی گوشی کوچک هم ریز نمی‌شود؛ اگر جا نشد کمی کوچک می‌شود، بیرون نمی‌زند */
 @Composable
-private fun OrbHint(text: String, k: Float) =
-    T(text, size = (12f * k).coerceAtLeast(9.5f).sp, color = lerp(K.Sub, Color.White, .35f), weight = FontWeight.Bold, maxLines = 1, fit = true)
+private fun OrbHint(text: String, k: Float, modifier: Modifier) =
+    T(text, modifier = modifier, size = (12f * k).coerceAtLeast(9.5f).sp, color = lerp(K.Sub, Color.White, .35f), weight = FontWeight.Bold, maxLines = 1, fit = true)
 
 /** شعاع گنبد وسط و پهنای نوشته‌های داخلش، نسبت به شعاع و قطر دکمه: نوشته در پایین گنبد هم از لبه‌ی گرد آن دور می‌ماند */
 internal const val DOME = .66f
 private const val TEXT_W = .50f
+private const val HINT_W = TEXT_W - .05f
 
 /**
  * نشان وسط دکمه‌ی اتصال (۱.۳۲، به‌جای کلید): عدسی شیشه‌ای کوچک با لبه‌ی براق. خاموش: پاور روشن و زنده با ته‌رنگ تم؛ در حال اتصال و وصل به رنگ اصلی

@@ -143,14 +143,21 @@ fun ClockT(seconds: Long, size: TextUnit, color: Color) {
     }
 }
 
-/** چیزی که در پهنای جایش جا نشود (فونت بزرگ گوشی)، یک‌جا و به یک نسبت کوچک می‌شود؛ نه بریده می‌شود نه «…» می‌گیرد */
-private fun Modifier.shrinkToFit() = layout { m, c ->
-    val p = m.measure(c.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+/**
+ * چیزی که در پهنای جایش جا نشود (قلم بزرگ گوشی، گوشی باریک)، در همان چیدمان اول یک‌جا و به اندازه‌ی لازم کوچک می‌شود، نه پله‌پله در چند فریم. فقط متنی که
+ * با [LEAST_FIT] هم جا نشود «…» می‌گیرد: هیچ نوشته‌ای، قلم گوشی هر چه باشد، از این سهم اندازه‌ی معمول خودش ریزتر نمی‌شود.
+ */
+internal fun Modifier.shrinkToFit() = layout { m, c ->
+    val most = if (c.hasBoundedWidth) (c.maxWidth * maxOf(fontScale, 1f) / LEAST_FIT).toInt() else Constraints.Infinity
+    // دقیقاً پهنای خود نوشته، نه بیشتر: متنی که قاب بزرگ‌تری بگیرد درخشش دورش بریده می‌شود
+    val p = m.measure(c.copy(maxWidth = m.maxIntrinsicWidth(c.maxHeight).coerceIn(c.minWidth, most)))
     val k = if (p.width > c.maxWidth) c.maxWidth / p.width.toFloat() else 1f
     layout((p.width * k).roundToInt(), (p.height * k).roundToInt()) {
-        p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) }
+        if (k < 1f) p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) } else p.place(0, 0)
     }
 }
+
+private const val LEAST_FIT = .68f
 
 /** متنی که خودش فونت مناسب (فارسی یا لاتین) را انتخاب می‌کند */
 @Composable

@@ -392,11 +392,11 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
             Swap(text.title, Modifier.fillMaxWidth(), "stripTitle") { T(it, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true) }
-            // راه کانفیگ با همان برچسب رنگی فهرست‌ها («مستقیم» / «تانل»)، کنار شهر و نشانه‌ی لینک؛ جمله‌ی بلند «…» می‌گیرد، ریز نمی‌شود
+            // راه کانفیگ با همان برچسب رنگی فهرست‌ها («مستقیم» / «تانل»)، کنار شهر و نشانه‌ی لینک؛ با قلم بزرگ گوشی کمی کوچک می‌شود و فقط جمله‌ی خیلی بلند «…» می‌گیرد
             Swap(text.tunnel to text.sub, Modifier.fillMaxWidth(), "stripSub") { (tunnel, sub) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (tunnel != null) { SideTag(tunnel); Spacer(Modifier.width(6.dp)) }
-                    AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1)
+                    AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, fit = true)
                 }
             }
         }
