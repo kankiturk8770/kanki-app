@@ -44,7 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 1.58: no empty and no doubled frame between two states or two screens, the place of the chip and the notice, the login field and the server rows; measured on the real composables, frame by frame */
+/** 1.57.3: no empty and no doubled frame between two states or two screens, the place of the chip and the notice, the login field and the server rows; measured on the real composables, frame by frame */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w600dp-h900dp-mdpi")
@@ -291,7 +291,7 @@ class SmoothUiTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
                 when (page) {
                     0 -> Box(Modifier.size(320.dp, 640.dp)) { HomeContent(home(state), HomeActions()) }
-                    1 -> Box(Modifier.size(320.dp, 2_000.dp)) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.58.0"), null, SettingsActions(), {}) }
+                    1 -> Box(Modifier.size(320.dp, 2_000.dp)) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.57.3"), null, SettingsActions(), {}) }
                     else -> Box(Modifier.size(272.dp, 80.dp)) { ServerCard(row, false, true, false) {} }
                 }
             }

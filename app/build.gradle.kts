@@ -67,7 +67,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 141
-        versionName = "1.58.0"
+        versionName = "1.57.3"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }

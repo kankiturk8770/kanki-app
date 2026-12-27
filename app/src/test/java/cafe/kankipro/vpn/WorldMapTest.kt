@@ -37,7 +37,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 1.58: the map's camera, line, radar and pins, for a user in any country of the world and a server in any other */
+/** 1.57.3: the map's camera, line, radar and pins, for a user in any country of the world and a server in any other */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w600dp-h900dp-mdpi")
