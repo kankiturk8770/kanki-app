@@ -131,7 +131,7 @@ class EngineTest {
     fun a_config_that_can_never_work_says_so() {
         val plain = "xray: Failed to start: main: failed to load config files: [stdin:] > infra/conf: failed to build outbound config with tag proxy > " +
             "VLESS without encryption is prohibited unless the server address is a private IP or domain"
-        assertTrue("رمزنگاری ندارد" in connectError(plain))
+        assertTrue("امن نیست" in connectError(plain))
         assertTrue("به‌روز کنید" in connectError("hysteria2: obfs=new is not supported (update the app)"))
         assertTrue("بازی" in connectError(GAME_NONE))
         for (w in listOf(null, "timeout (server did not answer)", "the core failed", "tls: first record does not look like a TLS handshake")) assertEquals(CONNECT_FAILED, connectError(w))

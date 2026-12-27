@@ -95,15 +95,15 @@ private fun SettingLink(title: String, sub: String, onClick: () -> Unit) {
 private fun SetLabel(text: String) =
     T(text, size = 13.sp, color = K.Text, weight = FontWeight.Black, modifier = Modifier.padding(top = D.S4, bottom = D.S1))
 
-/** ایراد یک مقدار MTU برای کاربر؛ null یعنی درست است. خالی یعنی پیش‌فرض پنل؛ مقدار پنل یا بیشتر از آن هیچ اثری ندارد ([applyMtu]) */
+/** ایراد یک مقدار MTU برای کاربر؛ null یعنی درست است. خالی یعنی پیش‌فرض پنل؛ مقدار پنل یا بیشتر از آن هیچ اثری ندارد ([applyMtu]).
+ * کاربر از پنل خبر ندارد: پیام فقط می‌گوید چه عددی بنویسد */
 internal fun mtuError(v: String, panel: Int?): String? {
     if (v.isBlank()) return null
-    val n = v.toIntOrNull()
+    val most = if (panel == null) MTU_RANGE.last else minOf(MTU_RANGE.last, panel - 1)
     return when {
-        // چیزی کمتر از مقدار پنل ممکن نیست: دو پیام بعدی هیچ عددی را قبول نمی‌کردند
-        panel != null && panel <= MTU_RANGE.first -> trf("مقدار پنل (%d) کمترین اندازه است؛ این خانه را خالی بگذارید.", panel)
-        n == null || n !in MTU_RANGE -> trf("عددی بین %d تا %d بنویسید، یا خالی بگذارید.", MTU_RANGE.first, MTU_RANGE.last)
-        panel != null && n >= panel -> trf("باید کمتر از مقدار پنل (%d) باشد.", panel)
+        // چیزی کمتر از مقدار پنل ممکن نیست: پیام بعدی هیچ عددی را قبول نمی‌کرد
+        most < MTU_RANGE.first -> tr("این اندازه کمتر نمی‌شود؛ این خانه را خالی بگذارید.")
+        v.toIntOrNull() !in MTU_RANGE.first..most -> trf("عددی بین %d تا %d بنویسید، یا خالی بگذارید.", MTU_RANGE.first, most)
         else -> null
     }
 }
@@ -129,7 +129,7 @@ private fun MtuFields(families: List<GameFamilyUi>, store: MtuStore) {
     val error = errors.values.firstOrNull { it != null }
 
     SetLabel("اندازه بسته (MTU)")
-    T("اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً 1280). خالی یعنی پیش‌فرض پنل.", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
+    T("اگر سایت‌ها نیمه‌کاره باز می‌شوند عدد کمتری امتحان کنید (مثلاً 1280)؛ وگرنه خالی بگذارید.", size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal)
     Spacer(Modifier.height(D.S2))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
         mine.forEach { (k, protos) ->
@@ -140,7 +140,7 @@ private fun MtuFields(families: List<GameFamilyUi>, store: MtuStore) {
                         value = text[k].orEmpty(),
                         onValueChange = { text = text + (k to mtuDigits(it)); done = false },
                         modifier = Modifier.fillMaxWidth().testTag("mtu_$k"), singleLine = true, isError = errors[k] != null,
-                        placeholder = { T("پیش‌فرض پنل", size = 12.sp, color = K.Sub.copy(alpha = .75f), weight = FontWeight.Normal, maxLines = 1, fit = true) },
+                        placeholder = { T("پیش‌فرض", size = 12.sp, color = K.Sub.copy(alpha = .75f), weight = FontWeight.Normal, maxLines = 1, fit = true) },
                         textStyle = TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = K.Text, fontFeatureSettings = "tnum"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),

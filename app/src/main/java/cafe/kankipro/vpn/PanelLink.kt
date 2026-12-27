@@ -143,20 +143,18 @@ object PanelLink {
 class PanelError(val kind: Kind, cause: Throwable? = null) : IOException(kind.name, cause) {
     enum class Kind { NO_HOSTS, BAD_INPUT, DNS, NETWORK, TLS, PIN, INVALID_CODE, RELAY, HTTP, SEAL, PARSE, BARE_UNSUPPORTED }
 
-    /** the message the user sees */
+    /** the message the user sees: what to do, never what lies behind the app (a panel, a relay, a status code); [kind] itself goes to the log */
     val persian: String get() = when (kind) {
-        Kind.NO_HOSTS -> "این نسخه آدرس پنل ندارد (KANKI_PANEL_HOSTS هنگام ساخت داده نشده). لینک کامل اشتراک را وارد کنید."
+        Kind.NO_HOSTS -> "با کد وارد نشدیم. لینک کامل اشتراک را وارد کنید."
         Kind.BAD_INPUT -> "لینک یا کد اشتراک معتبر نیست. کد فعال‌سازی را از ربات کپی کنید."
-        Kind.DNS -> "آدرس پنل پیدا نشد (DNS). اینترنت یا DNS گوشی را بررسی کنید."
-        Kind.NETWORK -> "پنل در دسترس نیست (اینترنت قطع است یا آدرس مسدود شده). دوباره امتحان کنید."
-        Kind.TLS -> "اتصال امن به پنل برقرار نشد (گواهی TLS). تاریخ و ساعت گوشی را بررسی کنید."
-        Kind.PIN -> "گواهی پنل با گواهی مورد انتظار این نسخه یکی نیست (پین TLS). نسخه‌ی تازه‌ی برنامه را نصب کنید."
-        Kind.INVALID_CODE -> "این کد اشتراک پیدا نشد یا معتبر نیست (401/404). کد را دوباره از ربات کپی کنید."
-        Kind.RELAY -> "سرور واسط اشتراک جواب درست نداد (502 یا حذف سرآیند). کمی بعد دوباره امتحان کنید."
-        Kind.HTTP -> "پنل خطا داد. کمی بعد دوباره امتحان کنید."
-        Kind.SEAL -> "جواب رمزشده‌ی پنل باز نشد. یک بار خارج و دوباره وارد شوید."
-        Kind.PARSE -> "جواب پنل صفحه‌ی اشتراک نبود (JSON/HTML نامعتبر)."
-        Kind.BARE_UNSUPPORTED -> "پنل این کد کوتاه را نمی‌شناسد. کد کامل kanki-… را از ربات وارد کنید."
+        Kind.DNS, Kind.NETWORK -> "ارتباط برقرار نشد. اینترنت گوشی را بررسی کنید و دوباره امتحان کنید."
+        Kind.TLS -> "ارتباط امن برقرار نشد. تاریخ و ساعت گوشی را بررسی کنید."
+        Kind.PIN -> "ارتباط امن برقرار نشد. نسخه‌ی تازه‌ی برنامه را نصب کنید."
+        Kind.INVALID_CODE -> "این کد اشتراک پیدا نشد یا معتبر نیست. کد را دوباره از ربات کپی کنید."
+        Kind.RELAY, Kind.HTTP -> "مشکلی موقتی پیش آمد. کمی بعد دوباره امتحان کنید."
+        Kind.SEAL -> "اطلاعات اشتراک خوانده نشد. یک بار خارج و دوباره وارد شوید."
+        Kind.PARSE -> "اطلاعات اشتراک خوانده نشد. کمی بعد دوباره امتحان کنید."
+        Kind.BARE_UNSUPPORTED -> "این کد کوتاه شناخته نشد. کد کامل kanki-… را از ربات وارد کنید."
     }
 
     companion object {

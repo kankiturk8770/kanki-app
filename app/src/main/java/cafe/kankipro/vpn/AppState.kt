@@ -56,7 +56,7 @@ class AppState private constructor(context: Context) {
     var account by mutableStateOf<Account?>(null)
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
-    /** جزئیات فنی آخرین خطا (با زدن «جزئیات» دیده می‌شود) */
+    /** دلیل فنی آخرین اتصال ناموفق؛ کاربر آن را نمی‌بیند (تست زنده آن را ثبت می‌کند) */
     var errorDetail by mutableStateOf<String?>(null)
     /**
      * همه‌ی کارهای پس‌زمینه‌ی اتصال روی رشته‌ی اصلی (یک نویسنده برای vstate). خطایی که از یک کار بیرون بزند دیگر برنامه را

@@ -208,7 +208,7 @@ fun DnsPicker(current: String, onSet: (String) -> Unit) {
     val customBad = custom.isNotBlank() && customOk == null
     Column(Modifier.padding(bottom = 6.dp)) {
         DnsOptions.list.forEach { (value, title) ->
-            DnsRow(title, value.ifBlank { "از کانفیگ سرور" }, !customMode && current == value) { customMode = false; onSet(value) }
+            DnsRow(title, value.ifBlank { "تنظیم پیشنهادی" }, !customMode && current == value) { customMode = false; onSet(value) }
         }
         DnsRow("DNS دلخواه", "آدرس را خودتان وارد کنید", customMode) { customMode = true; customOk?.let(onSet) }
         Unfold(customMode) {

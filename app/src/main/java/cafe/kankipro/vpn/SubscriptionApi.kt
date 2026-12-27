@@ -477,7 +477,7 @@ fun applyMtu(cfg: String, mtu: String): String {
 /** گزینه‌های DNS و اعمال آن روی متن کانفیگ */
 object DnsOptions {
     val list = listOf(
-        "" to "پیش‌فرض سرور",
+        "" to "پیش‌فرض",
         "1.1.1.1, 1.0.0.1" to "Cloudflare",
         "8.8.8.8, 8.8.4.4" to "Google",
         "94.140.14.14, 94.140.15.15" to "AdGuard · ضد تبلیغ",

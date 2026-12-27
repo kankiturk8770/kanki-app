@@ -417,16 +417,15 @@ data class RobotAlert(
     val text: String,
     val action: String? = null,
     val actionId: String? = null,
-    val detail: String? = null,
 )
 
 private const val DAY_MS = 86_400_000L
 
-/** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است) */
+/** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است). [errorDetail]: دلیل فنی یک اتصال ناموفق؛ خودش نشان داده نمی‌شود */
 fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?): RobotAlert? {
     if (error != null) {
         return when {
-            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "اتصال خودکار", "auto", errorDetail)
+            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "اتصال خودکار", "auto")
             else -> RobotAlert("err:$error", 2, error)
         }
     }
@@ -460,7 +459,6 @@ fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?):
 fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (String) -> Unit = {}, onClose: () -> Unit) {
     val c = when (alert.level) { 2 -> K.Red; 1 -> K.Warn; else -> K.Gold }
     val shape = RoundedCornerShape(D.RM)
-    var showDetail by remember(alert.id) { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().goldGlass(shape, tint = c)
             .padding(start = D.S2, end = D.S1, top = D.S2, bottom = D.S2),
@@ -470,10 +468,6 @@ fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (Str
         Spacer(Modifier.width(D.S2))
         Column(Modifier.weight(1f)) {
             T(alertWords(alert.text), size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 3)
-            alert.detail?.let { d ->
-                T(if (showDetail) "▲ جزئیات" else "▼ جزئیات", size = 11.sp, color = K.Sub, modifier = Modifier.clickable { showDetail = !showDetail }.padding(vertical = 2.dp))
-                if (showDetail) T(d, size = 10.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
-            }
         }
         alert.action?.let { a ->
             Spacer(Modifier.width(6.dp))

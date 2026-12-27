@@ -47,6 +47,23 @@ class LocaleThemeTest {
         assertEquals(emptyList<String>(), missing.distinct())
     }
 
+    /** the user has a code and servers, nothing else: no text, in either language, names the panel, the core, a status code or a certificate */
+    @Test
+    fun no_text_speaks_of_what_lies_behind_the_app() {
+        val inside = Regex("پنل|هسته|واسط|سرآیند|رمزشده|گواهی|کانفیگ سرور|\\b(panel|core|relay|certificate|JSON|HTML|HTTP|TLS|KANKI_\\w+|[45]0\\d)\\b", RegexOption.IGNORE_CASE)
+        val comment = Regex("(?m)^\\s*(//|\\*|/\\*).*$|\\s//\\s.*$")
+        val literal = Regex("\"([^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*)\"")
+        val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") }!!
+        val both = setOf("I18n.kt", "Guide.kt") // here the English is written beside the Persian
+        val texts = files.flatMap { f -> literal.findAll(comment.replace(f.readText(), "")).map { it.groupValues[1] }.filter { f.name in both || persian.containsMatchIn(it) } }
+        assertTrue("${texts.size} texts", texts.size > 500)
+        assertEquals(emptyList<String>(), texts.filter(inside::containsMatchIn))
+        for (kind in PanelError.Kind.entries) assertTrue("$kind", !inside.containsMatchIn(PanelError(kind).persian))
+        // why a connection failed, in the engine's own words, stays out of the robot's message
+        val said = robotAlertFor(null, 0, CONNECT_FAILED, "xray: dial tcp 192.0.2.1:443: i/o timeout")!!
+        assertEquals(CONNECT_FAILED to "auto", said.text to said.actionId)
+    }
+
     @Test
     fun an_english_screen_names_every_place_in_english() {
         LangState.lang = "en"

@@ -162,7 +162,7 @@ class PolishTest {
             GameOf(fams, "amnezia", settings = true, MtuStore(get = { "" }, set = { p, v -> set.add(p to v) }, panel = { 1420 })) { closed++ }
         }
         val save = "ذخیره تغییرات"
-        assertEquals("empty means the panel's own", 2, count("پیش‌فرض پنل"))
+        assertEquals("an empty box says that nothing is needed", 2, count("پیش‌فرض"))
         rule.onNodeWithTag("mtu_wireguard").performClick()
         settle()
         // the keyboard: the lower 280 dp of the 640
@@ -180,7 +180,7 @@ class PolishTest {
 
         rule.onNodeWithTag("mtu_wireguard").performTextInput("۹۹۹۹")
         settle()
-        assertEquals(1, count("عددی بین 1280 تا 1500 بنویسید، یا خالی بگذارید."))
+        assertEquals(1, count("عددی بین 1280 تا 1419 بنویسید، یا خالی بگذارید."))
         rule.onNodeWithText(save).assertIsNotEnabled().performClick()
         settle()
         assertTrue("a wrong number is not saved", set.isEmpty())
@@ -195,7 +195,7 @@ class PolishTest {
         assertEquals("the engine's own least, and the panel's value the most", listOf(null, null, true, true, true),
             listOf(mtuError("", 1420), mtuError("1280", 1420), mtuError("1420", 1420) != null, mtuError("1279", null) != null, mtuError("1501", null) != null))
         // the panel is at the least already: one clear answer for every number, and empty is right
-        assertEquals(List(3) { "مقدار پنل (1280) کمترین اندازه است؛ این خانه را خالی بگذارید." }, listOf("1200", "1280", "1400").map { mtuError(it, 1280) })
+        assertEquals(List(3) { "این اندازه کمتر نمی‌شود؛ این خانه را خالی بگذارید." }, listOf("1200", "1280", "1400").map { mtuError(it, 1280) })
         assertEquals(null, mtuError("", 1280))
         assertEquals("1280", mtuDigits("۱۲۸۰ x"))
     }

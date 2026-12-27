@@ -46,7 +46,7 @@ class DigitsTest {
         try {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag("fa-IR"))
             assertEquals("a phone in Persian", "افت 5%", trf("افت %d%%", 5))
-            assertEquals("مقدار پنل (1280) کمترین اندازه است؛ این خانه را خالی بگذارید.", mtuError("1200", 1280))
+            assertEquals("عددی بین 1280 تا 1419 بنویسید، یا خالی بگذارید.", mtuError("1200", 1420))
             assertEquals("7.5" to "MB/s", rateParts(7_500_000))
             assertEquals(listOf("00", "00", "02"), clockParts(2))
         } finally { java.util.Locale.setDefault(was) }

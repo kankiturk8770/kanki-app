@@ -40,7 +40,7 @@ object Backoff {
 }
 
 /**
- * چرا وصل نشد، به زبان کاربر؛ [why] پیام خود موتور یا هسته است (در «جزئیات» دیده می‌شود)
+ * چرا وصل نشد، به زبان کاربر؛ [why] پیام خود موتور یا هسته است و هیچ‌وقت به کاربر نشان داده نمی‌شود
  */
 fun connectError(why: String?): String = when {
     why == GAME_NONE -> "هیچ بازی‌ای انتخاب نشده؛ در گیمینگ «بازی‌ها» را بزن و بازی‌ات را روشن کن."
@@ -48,7 +48,7 @@ fun connectError(why: String?): String = when {
     // the config asks for something this version does not know (HyUri, WgConf)
     "(update the app)" in why -> "این کانفیگ با این نسخه‌ی برنامه باز نمی‌شود؛ برنامه را به‌روز کنید."
     // Xray refuses VLESS and Trojan without encryption to a public address
-    "is prohibited unless the server address" in why -> "این کانفیگ رمزنگاری ندارد و هسته آن را قبول نمی‌کند؛ کانفیگ دیگری انتخاب کنید."
+    "is prohibited unless the server address" in why -> "این سرور امن نیست و وصل نمی‌شود؛ سرور دیگری انتخاب کنید."
     CERT_FAULT.containsMatchIn(why) -> CERT_FAILED
     else -> CONNECT_FAILED
 }
@@ -59,7 +59,7 @@ fun connectError(why: String?): String = when {
  */
 internal val CERT_FAULT = Regex("x509:|certificate|peer cert is", RegexOption.IGNORE_CASE)
 
-const val CERT_FAILED = "گواهی امنیتی سرور نامعتبر است یا ساعت گوشی تنظیم نیست"
+const val CERT_FAILED = "اتصال امن به این سرور برقرار نشد. ساعت گوشی را بررسی کنید یا سرور دیگری انتخاب کنید."
 
 const val CONNECT_FAILED = "اتصال برقرار نشد. سرور یا پروتکل دیگری را امتحان کنید."
 
