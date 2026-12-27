@@ -218,7 +218,7 @@ class UiHardeningTest {
         for (p in listOf("amneziawg", "AmneziaWG", "AMNEZIAWG-DIRECT")) assertEquals(p, "Amnezia", protoLabel(p))
         assertEquals(protoLabel("wireguard"), protoLabel("WireGuard"))
         assertEquals("Iran, not its capital", "ایران", countryName("IR"))
-        assertEquals(listOf(0, 3, 2, 1), listOf(null, 60L, 150L, 400L).map { signalLevel(it) })
+        assertEquals(listOf(0, 0, 0, 3, 3, 2, 2, 1, 1), listOf(null, -1L, 0L, 1L, 99L, 100L, 199L, 200L, 4_000L).map { signalLevel(it) })
     }
 
     @Test

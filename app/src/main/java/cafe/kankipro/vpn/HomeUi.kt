@@ -12,9 +12,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -92,13 +92,17 @@ data class HomeUi(
     val searching: Boolean = false,
     /** پروتکل سرور انتخابی پیش از اتصال (Sweden · Xray) */
     val cardProto: String? = null,
-    /** اسم سرور انتخابی پیش از اتصال («سوئد 2»)؛ null: فقط کشورش */
+    /** اسم سرور انتخابی پیش از اتصال («سوئد 2»)؛ null: هیچ سروری در این اشتراک نیست */
     val cardName: String? = null,
+    /** کشور سرور انتخابی؛ null: هنوز معلوم نیست. کارت از خود انتخاب می‌آید، نه از سنجاق نقشه: سرور بی‌کشور سنجاق ندارد ولی کارت و وضعیتش همیشه هست */
+    val cardIso: String? = null,
     /** شهر و نشانه‌ی کوتاه لینک سرور انتخابی، همان دو چیزی که بعد از اتصال هم گفته می‌شود ([ServerChipUi]) */
     val cardCity: String? = null,
     val cardRoute: String? = null,
     /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
     val cardTunnel: Boolean? = null,
+    /** پیام کوتاهی که جای پینگ و سرعت را می‌گیرد؛ null: هیچ */
+    val notice: String? = null,
 ) {
     /** وسط وصل یا قطع: حالت و سرور عوض نمی‌شوند */
     val busy: Boolean get() = vstate == VState.CONNECTING || vstate == VState.DISCONNECTING
@@ -182,11 +186,11 @@ fun HomeContent(real: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     ServerStrip(ui, conn, act.openPicker)
-                    // حساب هنوز خوانده نشده: چرخنده یا «تلاش دوباره»، وگرنه پینگ و سرعت؛ هر سه در یک قاب، تا چیزی از خانه جابه‌جا نشود
-                    Swap(if (ui.hasAccount) null else ui.loading, Modifier.fillMaxWidth(), "account") { loading ->
+                    // حساب هنوز خوانده نشده: چرخنده یا «تلاش دوباره»، وگرنه پینگ و سرعت (یا پیام کوتاه)؛ همه در یک قاب، تا چیزی از خانه جابه‌جا نشود
+                    Swap(if (ui.hasAccount || ui.notice != null) null else ui.loading, Modifier.fillMaxWidth(), "account") { loading ->
                         Box(Modifier.fillMaxWidth().height(if (compact) D.StatRowS else D.StatRow), contentAlignment = Alignment.Center) {
                             when (loading) {
-                                null -> StatsCard(ui.live, conn)
+                                null -> StatsCard(ui.live, conn, if (ui.hasAccount) ui.notice else rememberLast(ui.notice))
                                 true -> Spinner(28.dp)
                                 false -> GoldButton("تلاش دوباره", Modifier.fillMaxWidth(), onClick = act.retry)
                             }
@@ -270,8 +274,8 @@ private val CHIP_MAX = 200.dp
 
 /**
  * چیپ شیشه‌ای گوشه‌ی بالای نقشه، زیر لوگو: «موقعیت شما ایران» با نشان سنجاق، و وقتی وصل است «IP شما آلمان» (کشور IP خروجی، [exit]) با سپری که آرام
- * می‌تپد. همیشه به رنگ تم است و با زنده شدن تونل ([live]) روشن‌تر می‌شود. نوشته و نشان با محو شدن هم‌زمان عوض می‌شوند، پس هیچ لحظه‌ای خالی نیست؛
- * پهنایش با نوشته‌ی تازه نرم باز و بسته می‌شود.
+ * می‌تپد. همیشه به رنگ تم است و با زنده شدن تونل ([live]) روشن‌تر می‌شود. نوشته با [Roll] عوض می‌شود، پس هیچ لحظه‌ای خالی نیست و پهنایش هم با آن
+ * نرم باز و بسته می‌شود.
  */
 @Composable
 private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: Modifier) {
@@ -287,7 +291,7 @@ private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: M
                 val round = CornerRadius(size.height / 2 + spread)
                 if (lit.value > 0f) drawRoundRect(glow.copy(alpha = .13f * lit.value), Offset(-spread, -spread), Size(size.width + spread * 2, size.height + spread * 2), round)
             }
-            .clip(shape).background(face.copy(alpha = .90f)).border(1.dp, K.Gold.copy(alpha = .25f + .40f * lit.value), shape).capsuleSize()
+            .clip(shape).background(face.copy(alpha = .90f)).border(1.dp, K.Gold.copy(alpha = .25f + .40f * lit.value), shape)
             .padding(start = 9.dp, end = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -301,7 +305,7 @@ private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: M
             }
         }
         Spacer(Modifier.width(6.dp))
-        Swap(exit to iso, label = "ip", align = startEdge()) { (out, cc) ->
+        Roll(exit to iso, label = "ip", align = startEdge()) { (out, cc) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T(tr(if (out) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
                 Spacer(Modifier.width(5.dp))
@@ -364,10 +368,9 @@ private fun stripText(ui: HomeUi): StripText? {
     ui.server?.let { return StripText(it.flag, it.country + " · " + protoLabel(it.proto), line(it.city, it.route), it.tunnel) }
     if (!ui.hasAccount) return null
     if (ui.searching) return StripText("🌐", tr("یافتن سریع‌ترین سرور…"), tr(ui.mode.title), null)
-    val pick = ui.pins.firstOrNull { it.selected } ?: return null
+    val name = ui.cardName ?: return null
     return StripText(
-        flagEmoji(pick.iso) ?: "🌐",
-        listOfNotNull(ui.cardName ?: countryName(pick.iso) ?: pick.iso ?: "—", ui.cardProto?.let { protoLabel(it) }).joinToString(" · "),
+        flagEmoji(ui.cardIso) ?: "🌐", listOfNotNull(name, ui.cardProto?.let { protoLabel(it) }).joinToString(" · "),
         line(ui.cardCity, ui.cardRoute), ui.cardTunnel,
     )
 }
@@ -388,12 +391,12 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
             .padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Swap(text.flag, label = "stripFlag") { FlagBadge(it, 30.dp, K.Frost.copy(alpha = .30f)) }
+        Crossfade(text.flag, animationSpec = tween(ROLL_MS), label = "stripFlag") { FlagBadge(it, 30.dp, K.Frost.copy(alpha = .30f)) }
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
-            Swap(text.title, Modifier.fillMaxWidth(), "stripTitle") { T(it, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true) }
+            Roll(text.title, Modifier.fillMaxWidth(), "stripTitle") { T(it, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true) }
             // راه کانفیگ با همان برچسب رنگی فهرست‌ها («مستقیم» / «تانل»)، کنار شهر و نشانه‌ی لینک؛ با قلم بزرگ گوشی کمی کوچک می‌شود و فقط جمله‌ی خیلی بلند «…» می‌گیرد
-            Swap(text.tunnel to text.sub, Modifier.fillMaxWidth(), "stripSub") { (tunnel, sub) ->
+            Roll(text.tunnel to text.sub, Modifier.fillMaxWidth(), "stripSub") { (tunnel, sub) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (tunnel != null) { SideTag(tunnel); Spacer(Modifier.width(6.dp)) }
                     AutoText(sub, size = 11.sp, color = K.Sub, weight = FontWeight.Bold, maxLines = 1, fit = true)
@@ -402,12 +405,12 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
         }
         Spacer(Modifier.width(D.S3))
         Row(
-            Modifier.testTag("pill").widthIn(min = PILL_MIN).clip(RoundedCornerShape(50)).background(state.copy(alpha = .12f)).border(1.dp, state.copy(alpha = .26f), RoundedCornerShape(50)).capsuleSize().padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.testTag("pill").widthIn(min = PILL_MIN).clip(RoundedCornerShape(50)).background(state.copy(alpha = .12f)).border(1.dp, state.copy(alpha = .26f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LiveDot(state)
             Spacer(Modifier.width(6.dp))
-            Swap(conn, label = "linkPill", align = startEdge()) { l ->
+            Roll(conn, label = "linkPill", align = startEdge()) { l ->
                 T(l.pill, size = 11.sp, color = if (l == UiConnState.Disconnected) lerp(K.Sub, K.Frost, .5f) else K.Text, weight = FontWeight.Bold, maxLines = 1)
             }
         }
@@ -417,14 +420,11 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
 }
 
 /**
- * لبه‌ی شروع نوشته‌ی یک کپسول، برای [Swap]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی
+ * لبه‌ی شروع نوشته‌ی یک کپسول، برای [Roll]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی
  * یک‌باره به چپ می‌پرد.
  */
 @Composable
 private fun startEdge(): Alignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
-
-/** کپسول با نوشته‌اش ([Swap]) نرم پهن و باریک می‌شود */
-private fun Modifier.capsuleSize(): Modifier = animateContentSize(tween(200, easing = FastOutSlowInEasing))
 
 /** کمترین پهنای کپسول وضعیت کارت سرور: با هیچ نوشته‌ای (حتی «آماده») به اندازه‌ی یک نقطه جمع نمی‌شود */
 private val PILL_MIN = 66.dp

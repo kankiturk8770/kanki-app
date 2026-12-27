@@ -123,7 +123,7 @@ class ConnMotionTest {
 
     /** the leaving and the coming words of a capsule begin at one edge: in neither language does the old one jump aside because the new one is wider */
     @Test
-    fun the_words_of_a_capsule_fade_where_they_are() {
+    fun the_words_of_a_capsule_change_where_they_are() {
         var real by mutableStateOf(VState.ON)
         var rtl by mutableStateOf(true)
         rule.setContent {
@@ -173,18 +173,18 @@ class ConnMotionTest {
         var ui by mutableStateOf(home(VState.OFF))
         rule.setContent { Box(Modifier.size(393.dp, 760.dp)) { HomeContent(ui, HomeActions()) } }
         pass(1_000)
-        assertEquals("ping, download and upload", 3, count("--"))
+        said("--- ms"); said("-- KB/s", 2)
         frame { ui = home(VState.CONNECTING) }
         pass(30)
         frame { ui = home(VState.ON) }
-        said("آلمان 1 · Xray", 0); said("IP شما", 0); said("74", 0)
+        said("آلمان 1 · Xray", 0); said("IP شما", 0); said("74 ms", 0)
         pass(400)
-        said("74")
-        assertEquals("no sample yet: nothing, not 0.0 KB/s", 2, count("--"))
-        said("0.0", 0)
+        said("74 ms")
+        assertEquals("no sample yet: nothing, not 0.0 KB/s", 2, count("-- KB/s"))
+        said("0.0 KB/s", 0)
         frame { ui = home(VState.ON).copy(live = LiveUi(ping = { 74 }, rx = { 0 }, tx = { 7_500_000 })) }
-        pass(100)
-        said("0.0"); said("7.5"); said("--", 0)
+        pass(200)
+        said("0.0 KB/s"); said("7.5 MB/s"); said("-- KB/s", 0)
     }
 
     /** automatic, still looking: the card names no server and keeps its height, then the one that was found */

@@ -1,22 +1,26 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -27,7 +31,12 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,17 +45,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-// ردیف زنده‌ی پایین صفحه‌ی خانه: پینگ و سرعت
+// ردیف زنده‌ی پایین صفحه‌ی خانه: پینگ و سرعت، و پیام کوتاه خانه در همان قاب
 
 /**
- * سه خانه‌ی کم‌ارتفاع پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عدد یا نموداری ندارد؛ سرعت هم تا اولین سنجش واقعی «--»
- * است، نه صفر. عددها و نمودارها با همان [Swap] و در همان فریمی عوض می‌شوند که نوشته‌ی دکمه و وضعیت کارت سرور ([conn])، و تا محو شوند آخرین مقدارشان
- * را نگه می‌دارند.
+ * قاب شیشه‌ای پایین خانه با سه خانه‌ی پینگ (با ضربان زنده)، دانلود و آپلود. تا وصل نیست کم‌رنگ است و هیچ عددی ندارد؛ سرعت هم تا اولین سنجش واقعی
+ * «-- KB/s» است، نه صفر. عددها با همان [Roll] و در همان فریمی عوض می‌شوند که نوشته‌ی دکمه و وضعیت کارت سرور ([conn])، و تا بروند آخرین مقدارشان را
+ * نگه می‌دارند. پیام کوتاه ([notice]) جای هر سه خانه را در همین قاب می‌گیرد و بعد پس می‌دهد: نه جایی را می‌پوشاند و نه کلمه‌ای از پشتش پیداست.
  */
 @Composable
-internal fun StatsCard(now: LiveUi, conn: UiConnState) {
+internal fun StatsCard(now: LiveUi, conn: UiConnState, notice: String?) {
     val on = conn.live
-    val lit by animateFloatAsState(if (on) 1f else .66f, conn.lights(), label = "stats")
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
     val txHist = remember { mutableStateListOf<Long>() }
@@ -63,11 +71,18 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState) {
             kotlinx.coroutines.delay(1000)
         }
     }
-    Row(
-        Modifier.fillMaxWidth().height(if (LocalCompact.current) D.StatRowS else D.StatRow).softGlass(RoundedCornerShape(D.RL))
-            .guideTarget("stats").padding(horizontal = D.S1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val told by animateFloatAsState(if (notice != null) 1f else 0f, stateTween(), label = "notice")
+    Roll(notice, Modifier.fillMaxWidth().height(if (LocalCompact.current) D.StatRowS else D.StatRow).softGlass(RoundedCornerShape(D.RL), told).guideTarget("stats"), "stats") { said ->
+        if (said != null) Notice(said, Modifier.fillMaxSize().padding(horizontal = D.S4))
+        else StatCells(now, conn, rxHist, txHist, Modifier.fillMaxSize().padding(horizontal = D.S1))
+    }
+}
+
+@Composable
+private fun StatCells(now: LiveUi, conn: UiConnState, rxHist: List<Long>, txHist: List<Long>, modifier: Modifier) {
+    val on = conn.live
+    val lit by animateFloatAsState(if (on) 1f else .66f, conn.lights(), label = "stats")
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         val cell = Modifier.weight(1f).graphicsLayer { alpha = lit }.padding(horizontal = 3.dp)
         PingCell(now, on, cell)
         StatDivider()
@@ -77,59 +92,78 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState) {
     }
 }
 
-/** آنچه خانه‌ی پینگ نشان می‌دهد: «--» (وصل نیست)، نوار نور (وصل، تا رسیدن اولین عدد)، یا خود عدد */
-private enum class PingFace { NONE, WAITING, VALUE }
+/** پیام کوتاه خانه در جای پینگ و سرعت */
+@Composable
+private fun Notice(text: String, modifier: Modifier) {
+    Row(modifier.testTag("notice"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Dot(K.Gold, 7.dp)
+        Spacer(Modifier.width(D.S2))
+        T(text, size = 12.5.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+    }
+}
 
-/** پینگ با ضربان زنده ([PingFace])؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد مثل دو خانه‌ی دیگر به رنگ تم است */
+/**
+ * پینگ با ضربان زنده. نشان، ضربان و عددش یک رنگ دارند ([semanticPingColor])، در همه‌ی تم‌ها همان. وصل ولی هنوز بی‌عدد: برقی آرام از روی «--- ms» رد
+ * می‌شود.
+ */
 @Composable
 private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
     val p = if (on) live.ping() else null
-    val icon by animateColorAsState(if (p != null) pingColor(p) else K.Gold, stateTween(), label = "pingIcon")
+    val color by animateColorAsState(semanticPingColor(p), stateTween(), label = "pingColor")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MiniIcon("gauge", icon, 13.dp)
+            MiniIcon("gauge", color, 13.dp)
             Spacer(Modifier.width(D.S1))
             T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // روی گوشی باریک یا فونت بزرگ نمودار هر خانه کوتاه‌تر می‌شود، نه عدد و واحدش
-                Swap(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(16.dp), "pulse") { beats ->
+                Crossfade(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(16.dp), tween(ROLL_MS), "pulse") { beats ->
                     val hist = if (beats) rememberLast(if (on) live.pingHist() else null).orEmpty() else emptyList()
-                    PingPulse(hist, if (beats) rememberLast(p) else null, Modifier.fillMaxSize())
+                    PingPulse(hist, if (beats) rememberLast(p) else null, color, Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.width(5.dp))
-                NumSlot("000") {
-                    Swap(if (!on) PingFace.NONE else if (p == null) PingFace.WAITING else PingFace.VALUE, Modifier.testTag("stat_ping"), "ping", Alignment.CenterEnd) { face ->
-                        when (face) {
-                            PingFace.NONE -> NumT("--", 14.sp, K.Sub)
-                            PingFace.WAITING -> Waiting()
-                            PingFace.VALUE -> rememberLast(p)?.let { NumT("$it", 14.sp, animateColorAsState(pingColor(it), stateTween(), label = "pingInk").value) }
-                        }
+                Roll(p != null, Modifier.testTag("stat_ping"), "ping", Alignment.CenterEnd) { has ->
+                    val last = if (has) rememberLast(p) else null
+                    ReadingSlot("000", "ms") {
+                        if (last != null) Reading("$last", "ms", animateColorAsState(semanticPingColor(last), stateTween(), label = "pingInk").value)
+                        else Reading("---", "ms", K.Sub, if (on) Modifier.testTag("ping_wait").glint() else Modifier)
                     }
                 }
-                Spacer(Modifier.width(3.dp))
-                T("ms", size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true)
             }
         }
     }
 }
 
-/** جای ثابت یک عدد زنده به پهنای [widest]، چسبیده به واحدش: با کم و زیاد شدن رقم‌ها نه واحد تکان می‌خورد نه نمودار کنارش */
+/**
+ * عدد زنده با واحدش، یک نوشته‌ی یک‌تکه («86 ms»، «3.2 KB/s») که با هم می‌آید و با هم می‌رود؛ بی‌عدد هم خط تیره دارد («--- ms»)، پس واحد هیچ‌وقت تنها
+ * نیست. رقم‌ها هم‌عرض‌اند ([NumT]).
+ */
 @Composable
-private fun NumSlot(widest: String, content: @Composable () -> Unit) = Box(contentAlignment = Alignment.CenterEnd) {
-    NumT(widest, 14.sp, Color.Transparent, Modifier.clearAndSetSemantics { })
+private fun Reading(value: String, unit: String, color: Color, modifier: Modifier = Modifier) = Text(
+    buildAnnotatedString {
+        append(value)
+        withStyle(SpanStyle(color = K.Sub.copy(alpha = K.Sub.alpha * color.alpha), fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp)) { append(" $unit") }
+    },
+    modifier, maxLines = 1, softWrap = false,
+    style = TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color, fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr),
+)
+
+/** جای ثابت یک [Reading] به پهنای بزرگ‌ترین عددش، چسبیده به لبه‌ی پایان: با کم و زیاد شدن رقم‌ها نه واحد تکان می‌خورد نه نمودار کنارش */
+@Composable
+private fun ReadingSlot(widest: String, unit: String, content: @Composable () -> Unit) = Box(contentAlignment = Alignment.CenterEnd) {
+    Reading(widest, unit, Color.Transparent, Modifier.clearAndSetSemantics { })
     content()
 }
 
-/** «هنوز در راه است»: نوار باریکی به رنگ تم که برقی آرام از رویش رد می‌شود */
+/** «هنوز در راه است»: برقی آرام از روی خود نوشته رد می‌شود */
 @Composable
-private fun Waiting() {
+private fun Modifier.glint(): Modifier {
     val clock = motionTime()
-    Canvas(Modifier.testTag("ping_wait").size(20.dp, 7.dp)) {
-        val at = size.width * (-.6f + 2.2f * (clock.value / 1.1f % 1f))
-        val glint = Brush.horizontalGradient(listOf(K.Gold.copy(alpha = .18f), K.Gold.copy(alpha = .75f), K.Gold.copy(alpha = .18f)), at - size.width * .6f, at + size.width * .6f)
-        drawRoundRect(glint, cornerRadius = CornerRadius(size.height / 2))
+    return graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        drawRect(glintBrush(clock.value, Color.Transparent, K.Text), blendMode = BlendMode.SrcAtop)
     }
 }
 
@@ -219,31 +253,18 @@ private fun SpeedCell(icon: String, label: String, on: Boolean, rate: () -> Long
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Swap(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(14.dp), "spark") {
+                Crossfade(on, Modifier.weight(1f, fill = false).widthIn(max = 30.dp).fillMaxWidth().height(14.dp), tween(ROLL_MS), "spark") {
                     Sparkline(if (it) hist else emptyList(), Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.width(5.dp))
-                // عدد با واحد خودش عوض می‌شود: «7.5 MB/s» هیچ لحظه‌ای «7.5 KB/s» خوانده نمی‌شود
-                Swap(bytesPerSec != null, Modifier.testTag("stat_$icon"), "rate", Alignment.CenterEnd) { live ->
+                Roll(bytesPerSec != null, Modifier.testTag("stat_$icon"), "rate", Alignment.CenterEnd) { live ->
                     val (v, unit) = (if (live) rememberLast(bytesPerSec) else null)?.let { rateParts(it) } ?: ("--" to "KB/s")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        NumSlot("00.0") { NumT(v, 14.sp, if (live) K.Text else K.Sub) }
-                        Spacer(Modifier.width(3.dp))
-                        Box(Modifier.padding(bottom = 2.dp)) {
-                            RateUnit("MB/s", Modifier.alpha(0f).clearAndSetSemantics { })
-                            RateUnit(unit)
-                        }
-                    }
+                    ReadingSlot("00.0", "MB/s") { Reading(v, unit, if (live) K.Text else K.Sub) }
                 }
             }
         }
     }
 }
-
-/** واحد سرعت؛ جایش همیشه به اندازه‌ی واحد پهن‌تر است */
-@Composable
-private fun RateUnit(text: String, modifier: Modifier = Modifier) =
-    T(text, size = 9.5.sp, color = K.Sub, font = Poppins, weight = FontWeight.SemiBold, ltr = true, maxLines = 1, modifier = modifier)
 
 /** شکل یک ضربان نوار قلب (u = ۰..۱ از دوره، خروجی نسبت به خط پایه): برآمدگی کوچک، جهش بلند، فرورفتگی، موج آرام */
 private val ecgBeat: List<Pair<Float, Float>> = buildList {
@@ -255,15 +276,13 @@ private val ecgBeat: List<Pair<Float, Float>> = buildList {
 
 /**
  * ضربان زنده‌ی پینگ (کنار عدد پینگ): نوار قلبی که از راست می‌آید و به چپ می‌رود، با ریتم پینگ (پینگ کم آرام،
- * پینگ بالا تند) و به رنگ کیفیت پینگ. با هر ضربان یک هاله از قله‌اش بیرون می‌زند و با هر نمونه‌ی تازه‌ی پینگ
+ * پینگ بالا تند) و به رنگ کیفیت همان پینگ ([col]). با هر ضربان یک هاله از قله‌اش بیرون می‌زند و با هر نمونه‌ی تازه‌ی پینگ
  * (هر چند ثانیه) سرِ نمودار یک «شلیک» کوچک می‌کند. خط پایه همان پینگ‌های اخیر است (بالا و پایین رفتن پینگ).
  * وقتی وصل نیست: یک ضربان ثابت کم‌رنگ، بدون انیمیشن.
  */
 @Composable
-private fun PingPulse(values: List<Long>, ping: Long?, modifier: Modifier) {
+private fun PingPulse(values: List<Long>, ping: Long?, col: Color, modifier: Modifier) {
     val live = values.size >= 2
-    // خود ضربان به رنگ تم؛ فقط عدد و نشان پینگ رنگ کیفیت می‌گیرند
-    val col = K.Gold
     val period by rememberUpdatedState(beatPeriod(ping))
     var beat by remember { mutableFloatStateOf(0f) }
     var time by remember { mutableFloatStateOf(0f) }
@@ -304,7 +323,7 @@ private fun PingPulse(values: List<Long>, ping: Long?, modifier: Modifier) {
         if (!live) {
             val path = Path()
             ecgBeat.forEachIndexed { i, (u, v) -> val x = w * (.1f + .8f * u); val y = y0 - amp * v; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
-            drawPath(path, K.Gold.copy(alpha = .25f), style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, col.copy(alpha = .35f), style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             return@Canvas
         }
         // خط پایه از پینگ‌های اخیر (کم‌دامنه تا ضربان خوانا بماند)

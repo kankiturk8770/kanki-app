@@ -172,7 +172,7 @@ private fun SideSwitch(sel: String, counts: Map<String, Int>, onPick: (String) -
 @Composable
 fun SignalBars(ping: Long?, modifier: Modifier = Modifier) {
     val on = signalLevel(ping)
-    val c = if (ping == null) K.Sub else pingColor(ping)
+    val c = semanticPingColor(ping)
     Canvas(modifier.size(15.dp, 11.dp)) {
         val w = size.width * .24f
         for (i in 0..2) {
@@ -190,8 +190,8 @@ private fun PingColumn(ping: Long?) {
         Spacer(Modifier.height(3.dp))
         when {
             ping == null -> T("…", size = 11.5.sp, color = K.Sub, maxLines = 1)
-            ping < 0 -> T("—", size = 11.5.sp, color = K.Sub, maxLines = 1)
-            else -> NumT("$ping ms", 11.5.sp, pingColor(ping), fit = true)
+            ping <= 0 -> T("—", size = 11.5.sp, color = K.Sub, maxLines = 1)
+            else -> NumT("$ping ms", 11.5.sp, semanticPingColor(ping), fit = true)
         }
     }
 }
@@ -274,7 +274,7 @@ private fun serverStatus(sv: SheetServer, gaming: Boolean): Pair<String, Color>?
         val lv = Modes.stability(sv.q)
         val name = when (lv) { 0 -> tr("پایدار"); 1 -> tr("متوسط"); else -> tr("ضعیف") }
         // درصد افت فقط وقتی سنجش به‌اندازه‌ی کافی بسته داشت
-        (if (sv.q.n >= Modes.LOSS_MIN_SAMPLES) name + " · " + trf("افت %d%%", sv.q.loss) else name) to when (lv) { 0 -> K.Good; 1 -> K.Warn; else -> K.Red }
+        (if (sv.q.n >= Modes.LOSS_MIN_SAMPLES) name + " · " + trf("افت %d%%", sv.q.loss) else name) to when (lv) { 0 -> K.Good; 1 -> K.Fair; else -> K.Bad }
     }
     sv.link == ServerLink.CONNECTED -> tr("متصل") to K.Gold
     sv.ping == null -> tr("در حال سنجش…") to K.Sub

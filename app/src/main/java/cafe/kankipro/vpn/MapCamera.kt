@@ -23,7 +23,7 @@ import kotlin.math.hypot
 /** سنجاق سرور (dp): قطر پرچم، بلندی میله، و جای برچسب نام بالای پرچم با فاصله‌اش */
 internal const val BADGE_ON = 21f
 internal const val POLE_ON = 15f
-private const val NAME_H = 24f
+internal const val NAME_H = 24f
 
 /** نیم‌پهنای برچسب نام کشورها، و فاصله‌ی همیشگی هر نشان از لبه‌ی نقشه (dp) */
 private const val NAME_HALF = 44f
@@ -151,6 +151,7 @@ private class Plan(val f: MapFrame, val home: Geo?, val sel: MapPin?, val label:
     private val wave = with(f.density) { YOU_WAVE.dp.toPx() }
     private val gap = with(f.density) { YOU_GAP.dp.toPx() }
     private val lift = with(f.density) { MIN_LIFT.toPx() }
+    private val air = with(f.density) { TOP_AIR.toPx() }
 
     /** جای نقطه‌ی «شما» با برچسبش زیر آن */
     private val dot = maxOf(wave, label.width / 2f).let { Rect(-it, -wave, it, gap + label.height) }
@@ -181,7 +182,9 @@ private class Plan(val f: MapFrame, val home: Geo?, val sel: MapPin?, val label:
             val view = fitView(listOf(spot(sel.geo, Rect(-r, -r, r, r))), f.w, f.h, LOCAL_SPAN)
             return MapShot(MapFocus.LOCAL, view, null, Offset.Zero)
         }
-        var view = fitView(listOf(spot(home, dot), spot(sel.geo, pin)), f.w, f.h, ROUTE_SPAN)
+        // برچسب سروری که شمالی‌تر از کاربر است بالاترین چیز نقشه است و زیر نشان‌های سربرگ می‌افتد: کمی بیشتر جا
+        val flag = if (sel.geo.lat > home.lat) Rect(pin.left, pin.top - air, pin.right, pin.bottom) else pin
+        var view = fitView(listOf(spot(home, dot), spot(sel.geo, flag)), f.w, f.h, ROUTE_SPAN)
         fun tall() = maxOf(cover - pin.translate(view.project(sel.geo, f.w, f.h)).top, cover - dot.translate(view.project(home, f.w, f.h)).top) > 0f ||
             maxOf(pin.translate(view.project(sel.geo, f.w, f.h)).bottom, dot.translate(view.project(home, f.w, f.h)).bottom) > f.h
         if (tall()) view = fitView(listOf(spot(home, dotTight, 0f), spot(sel.geo, pinTight, 0f)), f.w, f.h, ROUTE_SPAN, EARTH_MORE)
@@ -221,6 +224,9 @@ private val WORLD = MapView(-170.0, 190.0, 84.0, -60.0)
 
 /** بالاترین جای کمان: زیر لبه‌ی بالای نقشه و هر چیزی که آن را پوشانده */
 internal fun arcTop(h: Float, cover: Float): Float = maxOf(h * .06f, cover)
+
+/** فاصله‌ی اضافه‌ی برچسب سرور شمالی (هلند، سوئد، …) تا بالای نقشه */
+internal val TOP_AIR = 12.dp
 
 /** کمترین خمیدگی کمان، برای کشورهای نزدیک هم */
 internal val MIN_LIFT = 40.dp

@@ -63,6 +63,7 @@ internal fun AppState.adopt(a: Account) {
         if (!filterAuto && filterProto.startsWith("xray-")) movedXray(old, a.xrayById, filterProto)?.takeIf { it != filterProto }?.let { setFilter(false, it, null) }
     }
     account = a
+    usageRead = vstate to android.os.SystemClock.elapsedRealtime()
     if (node == null || a.configs.none { it.node == node }) node = a.configs.firstOrNull()?.node
 }
 
@@ -238,9 +239,9 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
         unlocking = true
         base = h; code = c
         prefs.edit().putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()).apply()
-        account = aug
+        node = null
+        adopt(aug)
         pruneOld(aug)   // کانفیگ‌های ذخیره‌شده‌ی اشتراک قبلی جای این یکی را نمی‌گیرند
-        node = aug.configs.firstOrNull()?.node
         loading = false
         // بعد از ورود (startupLoad) پینگ همه‌ی کانفیگ‌ها هم گرفته می‌شود؛ موقعیت خروجی‌ها از داده‌ی پنل می‌آید
         pingAfterLoad = true
@@ -324,27 +325,36 @@ suspend fun AppState.refreshNow(): String {
 
 /**
  * «اشتراک من» جلوی چشم است: حجم، زمان و اتصال‌های فعال همین حالا، نه مال آخرین بروزرسانی که شاید چهار ساعت پیش بوده. فقط صفحه‌ی اشتراک خوانده
- * می‌شود و فقط همین عددها عوض می‌شوند، نه سرورها. بی‌صدا: اگر نشد همان عددهای قبلی می‌مانند. تا اتصال عوض نشده، هر [USAGE_GAP_MS] یک بار.
+ * می‌شود و فقط همین عددها عوض می‌شوند، نه سرورها. بی‌صدا: اگر نشد همان عددهای قبلی می‌مانند. تا اتصال عوض نشده، هر [USAGE_GAP_MS] یک بار؛ یک
+ * بروزرسانی در جریان همان عددها را می‌آورد، پس اول منتظر آن می‌ماند.
  */
 internal suspend fun AppState.readUsage() {
     val b = base ?: return
     val c = code ?: return
-    val now = android.os.SystemClock.elapsedRealtime()
-    if (busy || usageRead?.let { (state, at) -> state == vstate && now - at < USAGE_GAP_MS } == true) return
-    // یک بروزرسانی در جریان است: همان عددهای تازه را می‌آورد
-    if (!syncLock.tryLock()) return
-    try {
-        usageRead = vstate to now
-        val a = withContext(Dispatchers.IO) { loadAccount(b, c) }
-        if (!lastFromCache && code == c) account = account?.withUsage(a)
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        android.util.Log.w("Kanki", "usage: ${PanelError.of(e).kind}")
-    } finally { syncLock.unlock() }
+    if (busy) return
+    syncLock.withLock {
+        if (usageKnown(USAGE_GAP_MS)) return
+        val state = vstate
+        try {
+            val a = withContext(Dispatchers.IO) { loadAccount(b, c) }
+            if (!lastFromCache && code == c) account = account?.withUsage(a)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Kanki", "usage: ${PanelError.of(e).kind}")
+        }
+        usageRead = state to android.os.SystemClock.elapsedRealtime()
+    }
 }
 
 private const val USAGE_GAP_MS = 60_000L
+
+/** شمار اتصال‌ها تا این مدت، و فقط تا اتصال همین گوشی عوض نشده، عددی است که می‌شود نشانش داد؛ بعد از آن تا جواب تازه «در راه» است */
+private const val USAGE_TRUST_MS = 10 * 60_000L
+
+/** عددهای اشتراک برای همین وضعیت اتصال و در همین [within] میلی‌ثانیه پرسیده شده‌اند */
+internal fun AppState.usageKnown(within: Long = USAGE_TRUST_MS): Boolean =
+    usageRead?.let { (state, at) -> state == vstate && android.os.SystemClock.elapsedRealtime() - at < within } == true
 
 /** همین حساب با عددهای [a]: وضعیت، حجم، زمان و اتصال‌ها؛ سرورها و کانفیگ‌ها همان می‌مانند */
 internal fun Account.withUsage(a: Account): Account = copy(
@@ -499,7 +509,7 @@ private suspend fun AppState.forgetAccount() {
     // the cores' config files hold this account's keys and passwords
     dropCoreFiles()
     dismissed.clear()
-    base = null; code = null; account = null; node = null
+    base = null; code = null; account = null; node = null; usageRead = null
     infos.clear(); badCfg.clear()
     pings.clear(); gameQ.clear(); gameSeries.clear(); familyMeasured.clear(); measuredAt.clear()
     resetPicks()

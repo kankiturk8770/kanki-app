@@ -143,6 +143,17 @@ class WorldMapTest {
         assertTrue("$far far, $near near", far > near * 5 && near > 500)
     }
 
+    /** the name over the flag of a northern server (the Netherlands, Sweden, …) keeps clear of the signs of the header right above the map, not only of its edge */
+    @Test
+    fun a_northern_servers_name_has_room_above_it() {
+        for (f in listOf(map(393, 290), map(360, 240), map(411, 312, rtl = false))) for ((from, user) in listOf("IR" to iran, "TR" to tr.geo, "EG" to Geo(30.0, 31.2))) for (to in listOf("NL", "GB", "SE", "FI", "NO")) {
+            val s = scene(f, MapPin(geoOfIso(to)!!, to, true), user, from, RouteMode.LIVE)
+            assertEquals(MapFocus.ROUTE, s.shot.focus)
+            val name = f.at(s, geoOfIso(to)!!).y - px(POLE_ON + BADGE_ON + NAME_H)
+            assertTrue("$from→$to ${f.size}: ${name / phone.density} dp", name >= px(MAP_INSET + 12f) - .5f)
+        }
+    }
+
     /** one city, two cities of one country and two neighbours have no line; two ends of a wide country do, and a place that is not known has none */
     @Test
     fun only_a_real_distance_gets_a_line() {

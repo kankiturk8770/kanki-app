@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -80,7 +82,7 @@ class EdgeToEdgeTest {
     /** the last four are drawn over the home page in the same window: a sheet or a dialog brings no bar of its own */
     private enum class Page { SPLASH, LOGIN, UNLOCK, HOME, SETTINGS, SUB, GAMES, SHEET, LOGOUT, RENEWED, GUIDE }
 
-    private val families = listOf(GameFamilyUi("amnezia", "Amnezia", emptyList()))
+    private val families = listOf(GameFamilyUi("amnezia", "Amnezia", (1..9).map { SheetServer("s$it", "amneziawg", "🇹🇷", "ترکیه", "Amnezia", 50L + it, "direct", no = it) }))
 
     private fun home() = HomeUi(
         vstate = VState.OFF, hasAccount = true, loading = false, mode = KMode.FILTER, live = LiveUi(), alert = null, countries = emptyList(), pins = emptyList(),
@@ -134,6 +136,12 @@ class EdgeToEdgeTest {
             val b = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888).also { rule.runOnUiThread { content.draw(android.graphics.Canvas(it)) } }
             val h = b.height
             if (p in listOf(Page.HOME, Page.SETTINGS, Page.SUB)) Guide.targets.getValue(KTab.HOME.guide).let { assertTrue("$p: the tabs stand above the phone's buttons: $it", it.bottom <= h - bottom) }
+            if (p == Page.SHEET) {
+                // the sheet's own surface goes on to the very edge of the display, also under the phone's buttons; only what is in it stops above them
+                assertEquals("${theme.id}: the sheet ends at the display's edge", h.toFloat(), rule.onNodeWithTag("sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom, .5f)
+                val list = rule.onAllNodes(hasScrollAction(), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.height > 60f }
+                assertTrue("${theme.id}: the list stands above the phone's buttons: $list of $h", list.isNotEmpty() && list.all { it.bottom <= h - bottom })
+            }
             // a column no content reaches: the page's own margin
             fun at(y: Int) = b.getPixel(3, y).let { listOf(Color.red(it), Color.green(it), Color.blue(it)) }
             val hue = listOf(theme.gold.red, theme.gold.green, theme.gold.blue)

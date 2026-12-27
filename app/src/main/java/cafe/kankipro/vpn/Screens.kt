@@ -183,9 +183,13 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     fun startGuide() { state.tab = KTab.HOME; Guide.start() }
 
+    // پیام کوتاه در خانه جای پینگ و سرعت می‌آید؛ در دو تب دیگر و روی پنل باز، شناور بالای نوار پایین
+    val anySheet = state.gameSheet || state.filterSheet || state.pickerOpen || state.gameAppsOpen || showSplit
+    val inHome = tab == KTab.HOME && !anySheet
+
     MainFrame(tab, onTab = { state.tab = it }, onRobot = { startGuide() }, onStore = { state.renewInBot() }) { t ->
         when (t) {
-            KTab.HOME -> HomeTab(state, countries, onToggle)
+            KTab.HOME -> HomeTab(state, countries, state.toast.takeIf { inHome }, onToggle)
             KTab.SUB -> SubTab(state)
             KTab.SETTINGS -> SettingsContent(
                 SettingsUi(state.dns, state.autoConnect, state.sounds, LangState.lang, state.excluded.size, appVersion(ctx)),
@@ -229,11 +233,11 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
 
     Overlay(showSplit) { SplitTunnelPanel(state) { showSplit = false } }
     Overlay(state.gameAppsOpen) { GameAppsPanel(state) { state.gameAppsOpen = false } }
-    // پیام کوتاه شناور (مثل «این حالت در پلن اشتراک شما نیست»)؛ با باز شدن هر پنلی یا رفتن به تب دیگر همان لحظه برداشته می‌شود
-    val anySheet = state.gameSheet || state.filterSheet || state.pickerOpen || state.gameAppsOpen || showSplit
+    // پیام کوتاه (مثل «این حالت در پلن اشتراک شما نیست») با باز شدن هر پنلی یا رفتن به تب دیگر همان لحظه برداشته می‌شود
     LaunchedEffect(anySheet) { if (anySheet) state.toast = null }
     LaunchedEffect(Unit) { snapshotFlow { state.tab }.drop(1).collect { state.toast = null } }
-    GlassToast(state.toast) { state.toast = null }
+    ToastTimer(state.toast) { state.toast = null }
+    GlassToast(state.toast.takeIf { !inHome })
     // اول پرسش کامل می‌رود، بعد خروج؛ در محدوده‌ی خود برنامه، تا با بسته شدن صفحه نیمه‌کاره نماند
     Overlay(askLogout, onGone = { if (signOut) { signOut = false; state.bg.launch { state.logout() } } }) {
         LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false }, modifier = Modifier.cardPop(this))
@@ -300,7 +304,7 @@ private fun rememberLive(state: AppState): LiveUi {
 private const val NO_COUNTRY = "—"
 
 @Composable
-private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> Unit) {
+private fun HomeTab(state: AppState, countries: List<Country>?, notice: String?, onToggle: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val a = state.account
@@ -344,10 +348,15 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         } else null,
         searching = state.searching,
         cardProto = shownProto.takeIf { state.pickerRows(it).isNotEmpty() },
-        cardName = pick?.let { state.configName(it, shownProto) },
+        // انتخابی که دیگر در اشتراک نیست اسمی ندارد: کارت همان‌جا می‌ماند و فهرست را پیشنهاد می‌کند
+        cardName = pick?.let { state.configName(it, shownProto) }
+            ?: a?.configs?.firstOrNull { it.node == shownNode }?.let { state.placeName(it.node) }
+            ?: tr("انتخاب سرور").takeIf { a?.configs?.isNotEmpty() == true },
+        cardIso = shownNode?.let { state.isoOfNode(it) },
         cardCity = pick?.let { state.placeCity(it) },
         cardRoute = pick?.let { state.xrayRoute(it, shownProto) },
         cardTunnel = pick?.let { state.cfgSide(it, shownProto) == "tunnel" },
+        notice = notice,
     )
 
     HomeContent(
@@ -387,7 +396,11 @@ private fun SubTab(state: AppState) {
     LaunchedEffect(here, state.vstate) { if (here) state.readUsage() }
     SubscriptionContent(
         // تب زنده می‌ماند: زمان مانده با هر بار باز شدنش (و هر داده‌ی تازه) دوباره حساب می‌شود
-        state.account?.let { acc -> subTabUi(acc, remember(acc, here) { System.currentTimeMillis() }, state.code) },
+        state.account?.let { acc ->
+            // شمار اتصال‌ها از یک وضعیت دیگر یا چند ساعت پیش نشان داده نمی‌شود: تا جواب پنل نوار نور، پس عدد جلوی چشم نمی‌پرد
+            val counted = remember(here, state.usageRead, state.vstate) { state.usageKnown() }
+            subTabUi(acc, remember(acc, here) { System.currentTimeMillis() }, state.code, counted)
+        },
         refreshing = state.loading,
         act = SubTabActions(
             renew = { state.renewInBot() },

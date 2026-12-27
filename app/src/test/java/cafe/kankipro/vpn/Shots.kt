@@ -120,6 +120,8 @@ abstract class ShotsBase {
         exitIso = "DE".takeIf { on },
         sheetOpen = false,
         server = if (on) ServerChipUi("🇩🇪", countryName("DE").orEmpty(), cityName("DE"), "amneziawg", tunnel = true) else null,
+        cardName = countryName("DE") + " 1",
+        cardIso = "DE",
         cardCity = cityName("DE"),
         cardProto = "AmneziaWG",
         cardTunnel = true,
@@ -153,6 +155,10 @@ abstract class ShotsBase {
 
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
     protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(true), HomeActions()) } }
+    /** پیام کوتاه خانه، در جای نوار پینگ و سرعت */
+    protected fun pgHomeNotice(): @Composable () -> Unit = {
+        Frame(KTab.HOME) { HomeContent(home(false).copy(notice = tr("انتخاب شد؛ برای وصل شدن دکمه‌ی وسط را بزنید")), HomeActions()) }
+    }
     protected fun pgHomeConnecting(): @Composable () -> Unit = {
         Frame(KTab.HOME) { HomeContent(home(false, vs = VState.CONNECTING), HomeActions()) }
     }
@@ -357,6 +363,7 @@ abstract class ShotsBase {
 class ShotsSmall : ShotsBase() {
     @Test fun w01() = shot("s640-kanki-01-home-off", "kanki", pgHomeOff())
     @Test fun w01b() = shot("s640-kanki-00b-login-code", "kanki", pgLoginCode())
+    @Test fun w01c() = shot("s640-kanki-03-home-notice", "kanki", pgHomeNotice())
     @Test fun w02() = shot("s640-kanki-02-home-on", "kanki", pgHomeOn())
     @Test fun w03() = shotEn("s640-kanki-en-02-home-on", "kanki", pgHomeOn())
     @Test fun w04() = shot("s640-kanki-11-home-connecting", "kanki", pgHomeConnecting())
@@ -445,6 +452,8 @@ class Shots : ShotsBase() {
     // ------------------------------------------------------------------ Vulcanico
     @Test fun v01() = shot("vulcan-01-home-off", "vulcan", pgHomeOff())
     @Test fun v02() = shot("vulcan-02-home-on", "vulcan", pgHomeOn())
+    @Test fun v03() = shot("vulcan-03-home-notice", "vulcan", pgHomeNotice())
+    @Test fun v04() = shot("vulcan-10-filter", "vulcan", pgFilter())
     @Test fun v05() = shot("vulcan-05-sub", "vulcan", pgSub())
     @Test fun v06() = shot("vulcan-06-settings", "vulcan", pgSettings())
     @Test fun v08() = shot("vulcan-08c-gaming-settings", "vulcan", pgGame(settings = true))

@@ -38,15 +38,16 @@ private fun keyOf(c: Pair<String, String>) = c.first + "/" + c.second
 
 /** پینگ یک کانفیگ (برای نمایش) و این‌که کی و روی کدام شبکه گرفته شد */
 internal fun AppState.keepPing(k: String, ms: Long) {
-    pings[k] = ms
+    // اول زمان، بعد پینگ: صفحه با خود پینگ خبر می‌شود و همان لحظه هر دو را می‌خواند
     measuredAt[k] = MeasuredAt(android.os.SystemClock.elapsedRealtime(), Modes.networkKey(ctx))
+    pings[k] = ms
 }
 
 private fun AppState.isRecent(k: String): Boolean =
     measuredAt[k]?.let { it.net == Modes.networkKey(ctx) && android.os.SystemClock.elapsedRealtime() - it.at < RECENT_MS } == true
 
-/** همین تازگی و روی همین شبکه به دست‌دادن واقعی (پینگ پنل‌ها) جواب نداده */
-internal fun AppState.isSilent(c: Pair<String, String>): Boolean = isRecent(keyOf(c)) && (pings[keyOf(c)] ?: 0L) < 0
+/** همین تازگی و روی همین شبکه به دست‌دادن واقعی (پینگ پنل‌ها) جواب نداده. اول خود پینگ خوانده می‌شود تا کارت سرور با اولین جواب هم به‌روز شود */
+internal fun AppState.isSilent(c: Pair<String, String>): Boolean = (pings[keyOf(c)] ?: 0L) < 0 && isRecent(keyOf(c))
 
 /** سنجشی که در همین تلاش (از [since]) تمام شد و جوابی نگرفت؛ سنجش نیمه‌کاره چیزی را ثابت نمی‌کند */
 private fun AppState.provenDead(c: Pair<String, String>, since: Long): Boolean =

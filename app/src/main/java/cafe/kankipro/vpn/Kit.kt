@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -369,7 +371,7 @@ fun SmallLine(text: String, modifier: Modifier = Modifier, color: Color = K.Gold
 fun Heading(title: String) = T(title, size = D.TxtPage, color = K.Text, weight = FontWeight.Black)
 
 /** پیام کوتاه تا این مدت می‌ماند */
-private const val TOAST_MS = 2_200L
+private const val TOAST_MS = 2_000L
 
 /** لبه‌های امن صفحه: نوارهای سیستم و بریدگی دوربین. زمینه‌ها تا خود لبه‌ی نمایشگر می‌روند و فقط محتوا از این لبه‌ها فاصله می‌گیرد */
 val SafeEdges: WindowInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -377,18 +379,35 @@ val SafeEdges: WindowInsets @Composable get() = WindowInsets.systemBars.union(Wi
 @Composable
 fun Modifier.safeEdges(): Modifier = windowInsetsPadding(SafeEdges)
 
-/**
- * پیام کوتاه شیشه‌ای شناور به رنگ تم، در هر سه تب درست بالای نوار تب‌ها: نه روی نقشه و دکمه‌ی اتصال می‌آید، نه روی خود نوار. لمس را نمی‌گیرد و بعد از
- * [TOAST_MS] خودش محو می‌شود؛ پیام تازه زمان را از اول می‌گیرد و تا پایان محو شدن متنش همان می‌ماند.
- */
+/** برقی آرام با رنگ [light] که روی زمینه‌ی [base] از یک سر تا سر دیگر رد می‌شود؛ [time]: [motionTime] */
+internal fun DrawScope.glintBrush(time: Float, base: Color, light: Color): Brush {
+    val at = size.width * (-.6f + 2.2f * (time / 1.1f % 1f))
+    return Brush.horizontalGradient(listOf(base, light, base), at - size.width * .6f, at + size.width * .6f)
+}
+
+/** جای چیزی که هنوز در راه است: نوار باریکی به رنگ تم با برقی آرام */
 @Composable
-fun GlassToast(text: String?, onGone: () -> Unit) {
-    val words = rememberLast(text).orEmpty()
-    // پیامی که زیر صفحه‌ی شروع آمده تا دیده شدن خانه می‌ماند
+fun Shimmer(modifier: Modifier) {
+    val clock = motionTime()
+    Canvas(modifier) { drawRoundRect(glintBrush(clock.value, K.Gold.copy(alpha = .16f), K.Gold.copy(alpha = .60f)), cornerRadius = CornerRadius(size.height / 2)) }
+}
+
+/** پیام کوتاه بعد از [TOAST_MS] خودش می‌رود؛ پیام تازه زمان را از اول می‌گیرد، و پیامی که زیر صفحه‌ی شروع آمده تا دیده شدن خانه می‌ماند */
+@Composable
+fun ToastTimer(text: String?, onGone: () -> Unit) {
     val seen = LocalShown.current
     LaunchedEffect(text, seen) {
         if (text != null && seen) { kotlinx.coroutines.delay(TOAST_MS); onGone() }
     }
+}
+
+/**
+ * پیام کوتاه شیشه‌ای شناور به رنگ تم، درست بالای نوار تب‌ها، در دو تب دیگر و روی پنل باز (در خانه همان پیام در قاب پینگ و سرعت می‌آید: [StatsCard]). لمس را
+ * نمی‌گیرد و تا پایان محو شدن متنش همان می‌ماند.
+ */
+@Composable
+fun GlassToast(text: String?) {
+    val words = rememberLast(text).orEmpty()
     Box(Modifier.fillMaxSize().safeEdges().padding(start = D.S5, end = D.S5, bottom = NAV_ROOM + D.S1), contentAlignment = Alignment.BottomCenter) {
         androidx.compose.animation.AnimatedVisibility(
             visible = text != null,

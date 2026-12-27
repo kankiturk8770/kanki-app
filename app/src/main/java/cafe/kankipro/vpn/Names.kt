@@ -1,5 +1,7 @@
 package cafe.kankipro.vpn
 
+import androidx.compose.ui.graphics.Color
+
 // اسم‌ها، پرچم‌ها و برچسب‌های مشترک (بدون وابستگی به اندروید)
 
 fun faStatus(s: String) = when (s.lowercase()) {
@@ -127,15 +129,19 @@ fun protoLabel(p: String): String = when (p.lowercase()) {
 
 private val ROUTE_SUFFIX = Regex("""\s*[·(\-]?\s*(Direct|Tunnel|مستقیم|تانل)\s*\)?\s*$""", RegexOption.IGNORE_CASE)
 
-/** سه رده‌ی پینگ: ۳ خوب، ۲ متوسط، ۱ زیاد؛ ۰ یعنی هنوز سنجیده نشده یا جواب نداد */
-fun signalLevel(ms: Long?): Int = when {
-    ms == null || ms < 0 -> 0
-    ms < 90 -> 3
-    ms < 200 -> 2
+/** سه رده‌ی پینگ: ۳ خوب (تا 99)، ۲ متوسط (تا 199)، ۱ زیاد؛ ۰ یعنی هنوز سنجیده نشده یا جواب نداد */
+fun signalLevel(pingMs: Long?): Int = when {
+    pingMs == null || pingMs <= 0 -> 0
+    pingMs < 100 -> 3
+    pingMs < 200 -> 2
     else -> 1
 }
 
-fun pingColor(ms: Long) = when (signalLevel(ms)) { 3 -> K.Good; 2 -> K.Warn; else -> K.Red }
+/**
+ * تنها رنگ پینگ در همه‌ی برنامه: عدد، میله‌های سیگنال، نشان و ضربان پینگ، در خانه و هر سه پنل. فقط از خود پینگ می‌آید؛ نه تم و نه انتخاب بودن
+ * سرور عوضش نمی‌کند.
+ */
+fun semanticPingColor(pingMs: Long?): Color = when (signalLevel(pingMs)) { 3 -> K.Good; 2 -> K.Fair; 1 -> K.Bad; else -> K.Sub }
 
 fun dnsTitle(dns: String) = DnsOptions.list.firstOrNull { it.first == dns }?.second ?: trf("دلخواه · %s", dns)
 

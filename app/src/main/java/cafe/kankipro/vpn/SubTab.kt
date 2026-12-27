@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,8 @@ data class SubTabUi(
     val expiry: String?,
     /** دستگاه‌های وصل و سقف پلن («0» و «1»؛ سقف «∞» یعنی بی‌سقف)؛ null اگر پنل نگفت */
     val devices: Pair<String, String>?,
+    /** [devices] مال همین حالاست؛ false: جواب تازه هنوز در راه است و عدد کهنه نشان داده نمی‌شود */
+    val counted: Boolean = true,
 ) {
     /** the pill's word: the panel's own status (a used-up volume or a disabled account is not «expired») */
     val statusText: String get() = if (active) faStatus("active") else faStatus(status.ifBlank { "expired" })
@@ -91,9 +95,9 @@ fun gbText(v: Double): String = if (v >= 100.0) String.format(Locale.US, "%.0f",
 
 /**
  * داده‌ی تب «اشتراک من» از حساب. حجم صفر در پنل یعنی بی‌سقف (∞)، هرگز «۰ گیگابایت». code: کد اشتراک، فقط برای اینکه اگر پنل
- * به‌جای اسم حساب خود کد را داده بود روی صفحه نیاید.
+ * به‌جای اسم حساب خود کد را داده بود روی صفحه نیاید. counted: [SubTabUi.counted].
  */
-fun subTabUi(a: Account, now: Long, code: String? = null): SubTabUi {
+fun subTabUi(a: Account, now: Long, code: String? = null, counted: Boolean = true): SubTabUi {
     val limit = a.limitGb?.takeIf { it > 0 }
     val left = if (limit != null && a.usedGb != null) (limit - a.usedGb).coerceAtLeast(0.0) else null
     val gbLeft = when {
@@ -120,6 +124,7 @@ fun subTabUi(a: Account, now: Long, code: String? = null): SubTabUi {
         timeLow = rest != null && rest <= 3 * DAY_MS,
         expiry = a.expiresAt?.let { PanelTime.dateShown(it).substringBefore(" · ") },
         devices = a.connections.split("/").map { it.trim() }.takeIf { it.size == 2 && it.none(String::isEmpty) }?.let { it[0] to it[1] },
+        counted = counted,
     )
 }
 
@@ -155,7 +160,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                 val dev = ui?.devices
                 MiniCard(
                     { devicesGlyph(it) }, "اتصال‌های فعال",
-                    value = when { dev == null -> "—"; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
+                    value = when { dev == null -> "—"; !ui.counted -> null; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
                     foot = if (dev == null) "" else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
                 )
             }
@@ -234,9 +239,9 @@ private fun Usage(ui: SubTabUi?, gap: Dp) {
     }
 }
 
-/** یک کارت کوچک: آیکون و برچسب، مقدار درشت و یک خط کوچک زیرش */
+/** یک کارت کوچک: آیکون و برچسب، مقدار درشت (null: هنوز در راه، نوار نور به همان بلندی) و یک خط کوچک زیرش */
 @Composable
-private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, value: String, foot: String, color: Color = K.Text) {
+private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, value: String?, foot: String, color: Color = K.Text) {
     KCard(Modifier.weight(1f).fillMaxHeight(), padding = D.S3, radius = D.RL) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(16.dp)) { icon(K.Gold) }
@@ -244,7 +249,12 @@ private fun RowScope.MiniCard(icon: DrawScope.(Color) -> Unit, label: String, va
             T(label, size = 12.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
         }
         Spacer(Modifier.height(D.S2))
-        T(value, size = 20.sp, color = color, weight = FontWeight.Black, maxLines = 1, fit = true, tnum = true)
+        Roll(value, Modifier.fillMaxWidth(), "mini") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                T(it ?: "0", size = 20.sp, color = color, weight = FontWeight.Black, maxLines = 1, fit = true, tnum = true, modifier = if (it == null) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier)
+                if (it == null) Shimmer(Modifier.testTag("counting").size(56.dp, 12.dp))
+            }
+        }
         if (foot.isNotEmpty()) T(foot, size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true, tnum = true)
     }
 }

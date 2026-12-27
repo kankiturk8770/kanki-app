@@ -420,8 +420,11 @@ class AppState private constructor(context: Context) {
     // ---------------- تمدیدی که در ربات شروع شد: با برگشتن به برنامه دیده می‌شود (AppStateAccount.kt)
     internal var renewWatch: kotlinx.coroutines.Job? = null
 
-    /** آخرین خواندن عددهای اشتراک ([readUsage]): با کدام وضعیت اتصال، و چه وقت (ساعت یکنوا) */
-    internal var usageRead: Pair<VState, Long>? = null
+    /**
+     * آخرین باری که پرسیدن عددهای اشتراک تمام شد ([readUsage]، [adopt])، چه با جواب و چه بی‌جواب: با کدام وضعیت اتصال، و چه وقت (ساعت یکنوا). خواندنی
+     * که وسطش رها شده حساب نیست.
+     */
+    internal var usageRead by mutableStateOf<Pair<VState, Long>?>(null)
     /** کارت شیشه‌ای «اشتراک شما با موفقیت فعال / تمدید شد» */
     var purchaseDone by mutableStateOf<PurchaseDone?>(null)
 

@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -168,6 +169,9 @@ class RenewFlowTest {
         val s = signedIn()
         val servers = s.account!!.configs
         assertEquals(("1" to "3") to "2.5", s.shown())
+        assertTrue("just read with the whole subscription", s.usageKnown())
+        fun later(minutes: Long) = org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(minutes))
+        later(2)
         now(0, 3.0)
         val before = asked.size
         runBlocking { s.readUsage() }
@@ -183,13 +187,18 @@ class RenewFlowTest {
         runBlocking { s.readUsage() }
         assertEquals(before + 1, asked.size)
         s.vstate = VState.ON
+        assertFalse("another state: the number is of before", s.usageKnown())
         runBlocking { s.readUsage() }
         assertEquals("2" to "3", s.shown().first)
+        assertTrue(s.usageKnown())
+        later(11)
+        assertFalse("nor is it kept for good", s.usageKnown())
         // nobody answers: the numbers stay, and nothing is said
         broken = true
         s.vstate = VState.OFF
         runBlocking { s.readUsage() }
         assertEquals("2" to "3", s.shown().first)
+        assertTrue("the last real number is all there is", s.usageKnown())
         assertTrue(s.error == null && s.toast == null)
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -19,7 +20,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -32,7 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.first
 
-// گذرهای مشترک برنامه. بین صفحه‌های اصلی گذر پیوسته است و هیچ فریمی خالی نیست؛ داخل یک قاب، قبلی زود می‌رود و بعد تازه می‌آید.
+// گذرهای مشترک برنامه. بین صفحه‌های اصلی گذر پیوسته است و هیچ فریمی خالی نیست؛ یک نوشته هم با یک حرکت پیوسته جایش را می‌دهد ([Roll]).
 
 /** گذر پیوسته بین صفحه‌های اصلی (ورود، فعال شدن، خانه) روی زمینه‌ی مشترک تم */
 const val STAGE_MS = 280
@@ -178,18 +181,34 @@ fun Appear(visible: Boolean, modifier: Modifier = Modifier, content: @Composable
     AnimatedVisibility(visible, modifier, enter = fadeIn(stateTween()), exit = fadeOut(stateTween())) { content() }
 
 /**
- * تنها راه عوض شدن یک نوشته یا محتوا سر جای خودش، در همه‌ی برنامه (کپسول IP، وضعیت و اسم سرور، دکمه‌ی وسط، فهرست‌ها): قبلی کامل محو می‌شود و تازه بعد
- * بعدی می‌آید، پس دو نوشته در هیچ فریمی روی هم نیستند. اندازه را خود قاب عوض می‌کند.
+ * تنها راه عوض شدن یک نوشته‌ی یک‌خطی سر جای خودش (کپسول IP، وضعیت و اسم سرور، دکمه‌ی وسط، عددهای زنده، پیام کوتاه خانه): تازه از لبه‌ی پایین قاب بالا
+ * می‌آید و قبلی را از بالای آن بیرون می‌برد. هر دو با یک ساعت و درست به اندازه‌ی بلندی قاب می‌روند، پس در هر فریم زیر هم‌اند، نه روی هم، و قاب
+ * هیچ لحظه‌ای خالی نیست. اندازه‌ی قاب هم در همان زمان به نوشته‌ی تازه می‌رسد. [align]: لبه‌ای که هر دو به آن چسبیده‌اند.
  */
-internal fun wordSwap(): ContentTransform = ContentTransform(fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS)), fadeOut(tween(WORDS_OUT_MS)), sizeTransform = null)
-
-internal const val WORDS_OUT_MS = 80
-internal const val WORDS_IN_MS = 140
-
-/** جای یک محتوا در قاب ثابت خودش را به محتوای دیگری می‌دهد ([wordSwap])؛ [align]: لبه‌ای که هر دو به آن چسبیده‌اند */
 @Composable
-fun <S> Swap(target: S, modifier: Modifier = Modifier, label: String, align: Alignment = Alignment.TopStart, content: @Composable (S) -> Unit) =
-    AnimatedContent(target, modifier, transitionSpec = { wordSwap() }, contentAlignment = align, label = label) { content(it) }
+fun <S> Roll(target: S, modifier: Modifier = Modifier, label: String, align: Alignment = Alignment.TopStart, content: @Composable (S) -> Unit) =
+    AnimatedContent(target, modifier, transitionSpec = { roll() }, contentAlignment = align, label = label) { content(it) }
+
+/** هر دو یک خط کامل می‌روند: با راه کوتاه‌تر (مثلاً یک‌سوم خط) تازه و قبلی چند فریم روی هم خوانده می‌شوند */
+private fun roll(): ContentTransform = ContentTransform(
+    fadeIn(tween(ROLL_MS, easing = FastOutSlowInEasing)) + slideInVertically(tween(ROLL_MS, easing = FastOutSlowInEasing)) { it },
+    fadeOut(tween(ROLL_OUT_MS)) + slideOutVertically(tween(ROLL_MS, easing = FastOutSlowInEasing)) { -it },
+    sizeTransform = SizeTransform(clip = true) { _, _ -> tween(ROLL_MS, easing = FastOutSlowInEasing) },
+)
+
+internal const val ROLL_MS = 150
+private const val ROLL_OUT_MS = 100
+
+/** یک بخش کامل (فهرست، جای پینگ و سرعت) در قاب ثابت خودش جایش را به بخش دیگری می‌دهد: اولی محو می‌شود، بعد دومی می‌آید */
+@Composable
+fun <S> Swap(target: S, modifier: Modifier = Modifier, label: String, content: @Composable (S) -> Unit) =
+    AnimatedContent(
+        target, modifier, transitionSpec = { ContentTransform(fadeIn(tween(SWAP_IN_MS, SWAP_OUT_MS)), fadeOut(tween(SWAP_OUT_MS)), sizeTransform = null) },
+        contentAlignment = Alignment.TopStart, label = label,
+    ) { content(it) }
+
+private const val SWAP_OUT_MS = 80
+private const val SWAP_IN_MS = 140
 
 /**
  * ورق خوردن بین صفحه‌های یک پنل (شماره‌ی کوچک‌تر، صفحه‌ی اول‌تر): قبلی با لغزش کوتاه می‌رود و محو می‌شود، بعد بعدی از طرف مقابل می‌آید؛ در

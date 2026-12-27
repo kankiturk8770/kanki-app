@@ -98,65 +98,113 @@ class SmoothUiTest {
         cardProto = "xray", cardName = "آلمان 1", cardCity = "فرانکفورت", cardRoute = "Reality", cardTunnel = false,
     )
 
+    private val words get() = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
+        .map { it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") to it }
+
+    /** every text that can be seen inside [r], with the part of its place that is inside its own frame */
+    private fun texts(r: Rect): List<Pair<String, Rect>> = words.map { (t, n) -> t to n.boundsInRoot }.filter { (_, at) -> !at.isEmpty && at.overlaps(r) }
+
+    /** the top of the text [t] in or on its way into [r], also while it is still outside its frame */
+    private fun top(r: Rect, t: String): Float? = words.filter { it.first == t && it.second.positionInRoot.let { p -> p.y in r.top - 2f..r.bottom + 2f && p.x < r.right && p.x + 1f > r.left } }.minOfOrNull { it.second.positionInRoot.y }
+
+    /** the part of its own height that the letters of each text really take: from the first to the last row with ink, measured where it stands still */
+    private val letters = mutableMapOf<String, Pair<Float, Float>>()
+
+    private fun measureLetters(r: Rect, p: Bitmap = picture()) {
+        for ((t, n) in words) {
+            val at = n.boundsInRoot
+            if (at.isEmpty || !at.overlaps(r)) continue
+            val rows = (at.top.toInt() until at.bottom.toInt()).filter { y -> (at.left.toInt() until at.right.toInt()).any { x -> Color(p.getPixel(x, y)).let { maxOf(it.red, it.green, it.blue) } > .42f } }
+            if (rows.isNotEmpty()) letters[t] = rows.first() - at.top to rows.last() + 1 - at.top
+        }
+    }
+
+    /** no letters of two texts inside [r] stand on each other (two pixels of soft edges may touch) */
+    private fun apart(what: String, r: Rect) {
+        val all = words.filter { (_, n) -> n.boundsInRoot.let { !it.isEmpty && it.overlaps(r) } }.map { (t, n) ->
+            val (from, to) = letters.getValue(t)
+            val seen = n.boundsInRoot
+            Triple(t, seen, maxOf(n.positionInRoot.y + from, seen.top) to minOf(n.positionInRoot.y + to, seen.bottom))
+        }
+        for (i in all.indices) for (j in 0 until i) {
+            val (t1, a, y1) = all[i]
+            val (t2, b, y2) = all[j]
+            if (minOf(a.right, b.right) - maxOf(a.left, b.left) <= 1f) continue
+            val both = minOf(y1.second, y2.second) - maxOf(y1.first, y2.first)
+            assertTrue("$what: «$t1» $y1 on «$t2» $y2", both <= 2f)
+        }
+    }
+
+    /** how clearly the brightest letter in [r] stands out from the surface around it (0..1) */
+    private fun contrast(r: Rect, p: Bitmap): Float {
+        val all = (r.top.toInt() until r.bottom.toInt()).flatMap { y -> (r.left.toInt() until r.right.toInt()).map { x -> Color(p.getPixel(x, y)).let { maxOf(it.red, it.green, it.blue) } } }.sorted()
+        return all.last() - all[all.size / 2]
+    }
+
+    private fun button(): Rect = Guide.targets.getValue("connect").let { Rect(it.left + it.width * .27f, it.top + it.height * .48f, it.right - it.width * .27f, it.top + it.height * .72f) }
+
     /**
-     * the words of the chip on the map and of the state on the server card change one after the other: the old ones are gone before the new ones begin (no two
-     * texts on each other), the pause between them is too short to see an empty capsule, and the capsule itself stays
+     * a connection and its end, one state after the other: in every single frame the chip, the state on the card, the words in the button and the three readings
+     * hold something to read, and no text stands on another. The old ones are pushed out by the new ones: no pause between them, no two at one place
      */
     @Test
-    fun the_words_of_the_chip_and_the_state_never_lie_on_each_other() {
-        var ui by mutableStateOf(home(VState.OFF))
+    fun no_place_is_ever_empty_and_no_text_lies_on_another() {
+        var ui by mutableStateOf(home(VState.OFF).copy(live = LiveUi()))
         show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
         // the words alone: without the sign of the chip and the light of the state, which stand on the right in Persian
-        fun words(tag: String) = bounds(tag).let { it.copy(right = it.right - if (tag == "chip") 30f else 22f) }
-        val was = listOf("chip", "pill").associateWith { ink(words(it)) }.toMutableMap()
-        assertTrue("$was", was.values.all { it > 15f })
-        for ((s, changes) in listOf(VState.CONNECTING to listOf("pill"), VState.ON to listOf("chip", "pill"), VState.DISCONNECTING to listOf("pill"), VState.OFF to listOf("chip", "pill"))) {
-            val seen = mapOf("chip" to mutableListOf<Float>(), "pill" to mutableListOf())
-            frames(900, { ui = home(s) }) { val p = picture(); for ((tag, all) in seen) { all += ink(words(tag), p); assertTrue("$s $tag", bounds(tag).width > 40f) } }
-            for ((tag, all) in seen) {
-                val least = minOf(was.getValue(tag), all.last())
-                val quiet = all.count { it < least * .10f }
-                if (tag in changes) assertTrue("$s $tag: one text leaves, then the other comes: $quiet quiet frames in $all", quiet in 1..7)
-                else assertEquals("$s $tag: nothing to change: $all", 0, quiet)
-                was[tag] = all.last()
+        fun words(tag: String) = when (tag) {
+            "button" -> button()
+            "chip" -> bounds(tag).let { it.copy(right = it.right - 30f) }
+            "pill" -> bounds(tag).let { it.copy(right = it.right - 22f) }
+            else -> bounds(tag)
+        }
+        val tags = listOf("chip", "pill", "button", "stat_ping", "stat_down", "stat_up")
+        fun light(p: Bitmap) = tags.associateWith { contrast(words(it), p) }
+        val busy = LiveUi({ 74 }, { listOf(70, 74, 72) }, { 88_000 }, { 7_500_000 }, { 12 })
+        val way = listOf(VState.CONNECTING to LiveUi(), VState.ON to LiveUi(), VState.ON to busy, VState.DISCONNECTING to LiveUi(), VState.OFF to LiveUi())
+        for ((s, live) in way) { change { ui = home(s).copy(live = live) }; for (tag in tags) measureLetters(words(tag)) }
+        var was = light(picture())
+        assertTrue("$was", was.values.all { it > .3f })
+        for ((s, live) in way) {
+            val seen = tags.associateWith { mutableListOf<Float>() }
+            frames(640, { ui = home(s).copy(live = live) }) { n ->
+                for ((tag, l) in light(picture())) seen.getValue(tag) += l
+                for (tag in tags) apart("$s frame $n $tag", words(tag))
+                // a number, or its dashes, and its unit are one text
+                for ((t, _) in texts(words("stat_ping"))) assertTrue("$s frame $n: «$t»", Regex("""(---|\d+) ms""").matches(t))
+                for (tag in listOf("stat_down", "stat_up")) for ((t, _) in texts(words(tag))) assertTrue("$s frame $n: «$t»", Regex("""(--|\d+(\.\d)?) [KM]B/s""").matches(t))
             }
+            for ((tag, all) in seen) assertTrue("$s $tag: ${was.getValue(tag)} → $all", all.min() > minOf(was.getValue(tag), all.last()) * .3f)
+            was = seen.mapValues { it.value.last() }
         }
     }
 
     /**
-     * one touch on the button, one frame for everything: its own words, the state on the server card and the three numbers below leave together, are gone
-     * together and come together, in both modes. While they leave, the numbers stay what they were, also when their source is emptied at once
+     * one touch on the button, one frame for everything: its own words, the state on the server card and the three numbers below begin to change together and
+     * arrive together, in both modes. While they leave, the numbers stay what they were, also when their source is emptied at once
      */
     @Test
     fun the_button_the_state_and_the_numbers_change_in_one_frame() {
         var ui by mutableStateOf(home(VState.OFF))
         show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
-        val orb = Guide.targets.getValue("connect")
-        val button = Rect(orb.left + orb.width * .27f, orb.top + orb.height * .48f, orb.right - orb.width * .27f, orb.top + orb.height * .72f)
-        val places = mapOf(
-            "button" to { button }, "pill" to { bounds("pill").let { it.copy(right = it.right - 22f) } },
-            "stat_ping" to { bounds("stat_ping") }, "stat_down" to { bounds("stat_down") }, "stat_up" to { bounds("stat_up") },
-        )
+        val places = mapOf("button" to { button() }, "pill" to { bounds("pill") }, "stat_ping" to { bounds("stat_ping") }, "stat_down" to { bounds("stat_down") }, "stat_up" to { bounds("stat_up") })
         for (mode in KMode.entries) {
             change { ui = home(VState.CONNECTING, mode) }
             change { ui = home(VState.ON, mode).copy(live = LiveUi({ 74 }, { listOf(70, 74, 72) }, { 88_000 }, { 88_000 }, { 12 })) }
-            val before = picture()
-            fun lit(k: String, p: Bitmap) = ink(places.getValue(k)(), p, hued = k == "stat_ping")
-            val was = places.keys.associateWith { lit(it, before) }
-            assertTrue("$mode: all of them are there: $was", was.values.all { it > 4f })
+            val new = mapOf("button" to "در حال قطع", "pill" to "در حال قطع", "stat_ping" to "--- ms", "stat_down" to "-- KB/s", "stat_up" to "-- KB/s")
+            val old = mapOf("stat_ping" to "74 ms", "stat_down" to "88 KB/s", "stat_up" to "88 KB/s")
+            val seen = new.mapValues { mutableListOf<Float?>() }
             // what the engine does on a cut: the state changes and every live number is dropped in the same moment
-            val seen = places.keys.associateWith { mutableListOf<Float>() }
-            frames(320, { ui = home(VState.DISCONNECTING, mode).copy(live = LiveUi()) }) { val p = picture(); for (k in places.keys) seen.getValue(k) += lit(k, p) }
-            val gone = seen.mapValues { (k, all) -> all.indexOfFirst { it < was.getValue(k) * .2f } }
+            frames(320, { ui = home(VState.DISCONNECTING, mode).copy(live = LiveUi()) }) { n ->
+                for ((k, t) in new) seen.getValue(k) += top(places.getValue(k)(), t)
+                if (n < 5) for ((k, t) in old) assertTrue("$mode frame $n: $k still says $t: ${texts(places.getValue(k)())}", texts(places.getValue(k)()).any { it.first == t })
+            }
             val steps = mapOf(
-                "starts to leave" to seen.mapValues { (k, all) -> all.indexOfFirst { it < was.getValue(k) * .97f } },
-                "is gone" to gone,
-                "comes" to seen.mapValues { (_, all) -> 6 + all.drop(6).indexOfFirst { it > all.last() * .5f } },
+                "comes in" to seen.mapValues { (_, all) -> all.indexOfFirst { it != null } },
+                "arrives" to seen.mapValues { (_, all) -> all.indexOfFirst { it != null && it <= all.last()!! + .01f } },
             )
             for ((step, at) in steps) assertTrue("$mode, the frame in which each $step: $at in $seen", at.values.min() >= 0 && at.values.max() - at.values.min() <= 1)
-            assertTrue("$mode: gone after 80 ms: $gone", gone.values.all { it in 3..5 })
-            assertTrue("$mode: nothing between the two: $seen", seen.values.all { it[6] < it.last() * .1f })
-            for ((k, all) in seen) assertTrue("$mode $k: none before the others and none twice: $all", (1..gone.getValue(k)).all { all[it] <= all[it - 1] + .5f })
+            assertTrue("$mode: all there after 150 ms: ${steps["arrives"]}", steps.getValue("arrives").values.all { it in 8..11 })
         }
     }
 
@@ -231,47 +279,51 @@ class SmoothUiTest {
         assertEquals(0f, pad, 0f)
     }
 
-    /** the running time is gone before «disconnecting» appears: between the two there is a frame with nearly nothing, never one with both */
+    /**
+     * a short notice of the home page takes the very frame of the three readings and gives it back: no word of theirs is left beside or behind it, in no frame
+     * does one text stand on another, nothing else moves and the card above still works. On the two other tabs it floats right above the bottom bar
+     */
     @Test
-    fun the_words_in_the_button_never_lie_on_each_other() {
-        var ui by mutableStateOf(home(VState.ON))
-        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
-        val orb = Guide.targets.getValue("connect")
-        val words = Rect(orb.left + orb.width * .27f, orb.top + orb.height * .48f, orb.right - orb.width * .27f, orb.top + orb.height * .72f)
-        val before = ink(words)
-        val seen = mutableListOf<Float>()
-        frames(450, { ui = home(VState.DISCONNECTING) }) { seen += ink(words) }
-        val low = seen.indexOf(seen.min())
-        assertTrue("$before → $seen", seen.min() < minOf(before, seen.last()) * .12f)
-        assertTrue("the old words are gone after 80 ms: frame $low", low in 4..6)
-        assertTrue("one goes down, the other comes up: $seen", (1..low).all { seen[it] <= seen[it - 1] + .5f } && (low + 1 until 17).all { seen[it] >= seen[it - 1] - .5f })
-    }
-
-    /** a short notice stands right above the bottom bar on every tab, never on the map or the button, and it never takes a touch */
-    @Test
-    fun a_notice_stands_above_the_bottom_bar() {
+    fun a_notice_takes_the_place_of_the_readings() {
         var tab by mutableStateOf(KTab.HOME)
         var said by mutableStateOf<String?>(null)
+        var wide by mutableStateOf(393)
         var taps = 0
         show {
-            Box(Modifier.size(360.dp, 740.dp)) {
-                MainFrame(tab, {}, onRobot = {}) { if (it == KTab.HOME) HomeContent(home(VState.OFF), HomeActions(openPicker = { taps++ })) }
-                GlassToast(said) { said = null }
+            Box(Modifier.size(wide.dp, 740.dp)) {
+                MainFrame(tab, {}, onRobot = {}) { if (it == KTab.HOME) HomeContent(home(VState.OFF).copy(live = LiveUi(), notice = said.takeIf { tab == KTab.HOME }), HomeActions(openPicker = { taps++ })) }
+                GlassToast(said.takeIf { tab != KTab.HOME })
             }
         }
-        for (t in KTab.entries) {
-            change { tab = t; said = "انتخاب شد؛ برای وصل شدن دکمه وسط را بزنید" }
+        val long = tr("انتخاب شد؛ برای وصل شدن دکمه‌ی وسط را بزنید")
+        val names = listOf("پینگ", "دانلود", "آپلود")
+        for (w in listOf(393, 320)) {
+            change { wide = w }
+            val frame = Guide.targets.getValue("stats")
+            measureLetters(frame)
+            change { said = long }
+            measureLetters(frame)
+            change { said = null }
+            assertEquals("$w: as wide as the server card", Guide.targets.getValue("server_card").let { it.left to it.right }, frame.left to frame.right)
+            for (words in listOf(long, null)) frames(400, { said = words }) { n ->
+                apart("$w frame $n", frame)
+                assertEquals("$w frame $n: the frame stays", frame, Guide.targets.getValue("stats"))
+                assertTrue("$w frame $n: something is there", texts(frame).isNotEmpty())
+                val inside = texts(frame).map { it.first }
+                if (n > 12) assertEquals("$w $words", if (words != null) listOf(long) else names, inside.filter { it in names + long })
+                texts(frame).filter { it.first == long && n > 12 }.forEach { (_, at) -> assertTrue("$w: whole inside: $at in $frame", at.top >= frame.top && at.bottom <= frame.bottom && at.left >= frame.left && at.right <= frame.right) }
+            }
+        }
+        change(400) { said = long }
+        rule.onNodeWithText("آلمان 1 · Xray", useUnmergedTree = true).performClick()
+        settle(300)
+        assertEquals("the card above it still works", 1, taps)
+        for (t in listOf(KTab.SUB, KTab.SETTINGS)) {
+            change { tab = t }
             val toast = bounds("toast")
             val nav = Guide.targets.getValue(KTab.HOME.guide)
             assertTrue("$t: $toast above $nav", toast.bottom <= nav.top && nav.top - toast.bottom < 24f)
-            assertTrue("$t", toast.top > Guide.targets.getValue("connect").bottom)
-            change(5_000) { said = null }
         }
-        change(400) { tab = KTab.HOME; said = "انتخاب شد" }
-        rule.onNodeWithTag("server_card_touch", useUnmergedTree = true).assertDoesNotExist()
-        rule.onNodeWithText("آلمان 1 · Xray", useUnmergedTree = true).performClick()
-        settle(300)
-        assertEquals("the card under it still works", 1, taps)
     }
 
     /** login, activation and home follow each other without one empty frame: what goes away is replaced by exactly as much of what comes, also when the way changes halfway */
@@ -392,8 +444,36 @@ class SmoothUiTest {
         show { ServerCard(sv, picked, true, false) {} }
         for (theme in Themes) for (ping in listOf(48L, 143L, 390L)) for (sel in listOf(false, true)) for (link in listOf(null, ServerLink.CONNECTED)) {
             change(400) { ThemeState.snap(theme.id); picked = sel; sv = sv.copy(ping = ping, link = link) }
-            assertEquals("${theme.id} $ping $sel $link", pingColor(ping), layout("$ping ms").layoutInput.style.color)
+            assertEquals("${theme.id} $ping $sel $link", semanticPingColor(ping), layout("$ping ms").layoutInput.style.color)
         }
-        assertEquals("three qualities, three colours", 3, listOf(48L, 143L, 390L).map { pingColor(it) }.distinct().size)
+        for (theme in Themes) {
+            ThemeState.snap(theme.id)
+            assertEquals(theme.id, listOf(0xFF22C55E, 0xFFF59E0B, 0xFFEF4444).map { Color(it) }, listOf(99L, 199L, 200L).map { semanticPingColor(it) })
+            for (none in listOf(null, 0L, -1L)) assertEquals("${theme.id} $none", K.Sub, semanticPingColor(none))
+        }
+    }
+
+    /** a good ping on the home page has nothing of the theme's colour, not even in the red theme: its sign, its pulse and its number are all the colour of the ping itself */
+    @Test
+    fun a_ping_on_the_home_page_is_never_the_colour_of_the_theme() {
+        var ping by mutableStateOf(63L)
+        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(home(VState.ON).copy(live = LiveUi({ ping }, { listOf(ping, ping + 3) }, elapsedSec = { 12 })), HomeActions()) } }
+        fun hue(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.rgb((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()), it) }
+        for (theme in Themes) for (ms in listOf(63L, 143L, 390L)) {
+            change { ThemeState.snap(theme.id); ping = ms }
+            // the first of the three places: on the right in Persian
+            val r = Guide.targets.getValue("stats").let { it.copy(left = it.right - it.width * .32f, top = it.top + 2f, right = it.right - 3f, bottom = it.bottom - 2f) }
+            val p = picture()
+            val want = hue(semanticPingColor(ms))[0]
+            var seen = 0
+            for (y in r.top.toInt() until r.bottom.toInt()) for (x in r.left.toInt() until r.right.toInt()) {
+                val (h, sat, v) = hue(Color(p.getPixel(x, y))).let { Triple(it[0], it[1], it[2]) }
+                if (sat < .45f || v < .45f) continue
+                seen++
+                val off = kotlin.math.abs(h - want).let { minOf(it, 360f - it) }
+                assertTrue("${theme.id} $ms ms: hue $h at $x,$y, not $want", off < 14f)
+            }
+            assertTrue("${theme.id} $ms ms: $seen coloured pixels", seen > 60)
+        }
     }
 }

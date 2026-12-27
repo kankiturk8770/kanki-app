@@ -5,8 +5,6 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -281,16 +279,19 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
         Column(Modifier.offset(y = -(2.dp * s)).width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
             PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { pad.value })
             Spacer(Modifier.height(3.dp * s))
-            AnimatedContent(OrbWords.of(conn, ui.mode), transitionSpec = { wordSwap() using WORDS_SIZE }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (w.title == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
+            val words = OrbWords.of(conn, ui.mode)
+            Roll(words.title, Modifier.fillMaxWidth(), "orbTitle", Alignment.TopCenter) { t ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (t == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
                     else T(
-                        w.title, size = ((if (w.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (w.lit) ac else K.Text, weight = FontWeight.Black,
-                        shadow = if (w.lit) glow(ac, 10f) else null, maxLines = 1, fit = true,
+                        t.text, size = ((if (t.busy) 15f else 20f) * k).coerceAtLeast(11f).sp, color = if (t.lit) ac else K.Text, weight = FontWeight.Black,
+                        shadow = if (t.lit) glow(ac, 10f) else null, maxLines = 1, fit = true,
                     )
-                    // گنبد این‌جا از کنار زمان اتصال باریک‌تر است
-                    OrbHint(w.hint, k, Modifier.widthIn(max = diameter * HINT_W))
                 }
+            }
+            Roll(words.hint, Modifier.fillMaxWidth(), "orbHint", Alignment.TopCenter) {
+                // گنبد این‌جا از کنار زمان اتصال باریک‌تر است
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OrbHint(it, k, Modifier.widthIn(max = diameter * HINT_W)) }
             }
         }
     }
@@ -319,22 +320,22 @@ private fun DrawScope.tails(n: Int, r: Float, w: Float, span: Float, from: Color
     }
 }
 
-/** بلندی نوشته‌های وسط همراه آمدن نوشته‌ی تازه عوض می‌شود، نه یک‌باره: نشان بالایشان نمی‌پرد و درخشش نوشته بریده نمی‌شود */
-private val WORDS_SIZE = SizeTransform(clip = false) { _, _ -> tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing) }
+/** اسم وضعیت وسط دکمه */
+private data class OrbTitle(val text: String, val busy: Boolean = false, val lit: Boolean = false)
 
 /** نوشته‌های وسط دکمه: اسم وضعیت (null: وصل است و زمان اتصال جایش می‌آید) و خط کوچک زیرش */
-private data class OrbWords(val title: String?, val hint: String, val busy: Boolean, val lit: Boolean) {
+private class OrbWords(val title: OrbTitle?, val hint: String) {
     companion object {
         fun of(conn: UiConnState, mode: KMode) = when (conn) {
-            UiConnState.Connected -> OrbWords(null, "لمس برای قطع", busy = false, lit = false)
-            UiConnState.Connecting -> OrbWords(conn.pill, "لمس برای لغو", busy = true, lit = true)
-            UiConnState.Disconnecting -> OrbWords(conn.pill, "لحظه‌ای صبر کنید", busy = true, lit = false)
-            UiConnState.Disconnected -> OrbWords(if (LangState.en) "Connect" else "اتصال", mode.title, busy = false, lit = false)
+            UiConnState.Connected -> OrbWords(null, "لمس برای قطع")
+            UiConnState.Connecting -> OrbWords(OrbTitle(conn.pill, busy = true, lit = true), "لمس برای لغو")
+            UiConnState.Disconnecting -> OrbWords(OrbTitle(conn.pill, busy = true), "لحظه‌ای صبر کنید")
+            UiConnState.Disconnected -> OrbWords(OrbTitle(if (LangState.en) "Connect" else "اتصال"), mode.title)
         }
     }
 }
 
-/** زمان اتصال؛ فقط همین خانه هر ثانیه دوباره چیده می‌شود. با قطع شدن، تا محو شود همان عدد آخر می‌ماند */
+/** زمان اتصال؛ فقط همین خانه هر ثانیه دوباره چیده می‌شود. با قطع شدن، تا برود همان عدد آخر می‌ماند */
 @Composable
 private fun OrbClock(live: LiveUi, size: TextUnit) {
     val last = remember { longArrayOf(0L) }

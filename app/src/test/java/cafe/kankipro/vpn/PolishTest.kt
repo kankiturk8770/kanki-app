@@ -25,6 +25,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -326,9 +327,68 @@ class PolishTest {
         rule.onNodeWithContentDescription("بستن").performClick()
         settle()
         assertTrue(!s.filterSheet && !s.sheetSettings)
+        // a short notice of the home page stands in the place of the readings; on another tab and over a sheet it floats
+        fun there(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+        change(400) { s.toast = "hint" }
+        assertEquals("in the readings' own frame", listOf(1, 0, 0), listOf(there("notice"), there("toast"), count("دانلود")))
+        settle(2_000)
+        assertEquals("gone after two seconds, the readings are back", listOf(0, 0, 1), listOf(there("notice"), there("toast"), count("دانلود")))
+        change(400) { s.filterSheet = true }
+        change(400) { s.toast = "hint" }
+        assertEquals("over a sheet", listOf(0, 1), listOf(there("notice"), there("toast")))
+        change { s.filterSheet = false; s.toast = null }
+        // how many are connected: a number of an hour ago or of another state is not shown and then swapped before one's eyes; until the panel answers it is on its way
+        s.account = s.account!!.copy(connections = "3 / 3")
+        s.usageRead = null
+        change(100) { s.tab = KTab.SUB }
+        repeat(20) { settle(32); assertEquals("frame $it", listOf(0, 1), listOf(count("3 از 3"), there("counting"))) }
+        change(400) { s.account = s.account!!.copy(connections = "1 / 3"); s.usageRead = s.vstate to android.os.SystemClock.elapsedRealtime() }
+        assertEquals(listOf(1, 0), listOf(count("1 از 3"), there("counting")))
+        change(400) { s.toast = "copied" }
+        assertEquals("on the other tabs above the bottom bar", listOf(0, 1), listOf(there("notice"), there("toast")))
         // the subscription page's numbers are the panel's own
-        change { s.tab = KTab.SUB }
         assertEquals(1, count("7.5"))
+        HyEngine.down(rule.activity)
+    }
+
+    /**
+     * not connected, automatic: while the pings of the Xray servers come in again, the best one is for a moment a server whose country is not known (it has no pin
+     * on the map). The card and its «ready» stay in every frame, whichever server is named and however many times it changes
+     */
+    @Test
+    fun the_ready_state_never_leaves_while_servers_are_measured() {
+        AppState::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val html = javaClass.classLoader!!.getResource("sub-panel-3.32.html")!!.readText()
+        fun link(name: String, host: String) = """{"name":"$name","link":"vless://11111111-2222-3333-4444-555555555555@$host:443?security=tls&type=tcp#x","via":"direct","group":"$host"}"""
+        val s = AppState.from(rule.activity.application)
+        s.guideDone = true
+        s.account = augment(SubscriptionApi.parse(html.replace("\"xray\":null", "\"xray\":[${link("🇹🇷 Turkey · 1", "tr.example.com")},${link("HEL9 · 7", "new.example.com")}]"), "https://panel.example.com"))
+        fun id(host: String) = s.account!!.xrayById.entries.single { host in it.value.link }.key
+        val (turkey, unknown) = listOf("tr.example.com", "new.example.com").map { id(it) }
+        s.node = turkey; s.proto = "xray"
+        s.changeMode(KMode.FILTER)
+        s.setFilter(true, "", null)
+        s.locateNodes()
+        show { MainScreen(s) {} }
+        fun steady(what: String, name: String, act: () -> Unit) {
+            rule.runOnUiThread(act); rule.waitForIdle()
+            repeat(75) {
+                rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
+                assertEquals("$what, frame $it: ready", 1, count("آماده"))
+                val pill = rule.onNodeWithTag("pill", useUnmergedTree = true).fetchSemanticsNode()
+                assertTrue("$what, frame $it: ${pill.boundsInRoot}", pill.boundsInRoot.width > 40f && pill.boundsInRoot.height > 14f)
+            }
+            assertEquals("$what: ${s.shownPick()}", 1, count(name))
+        }
+        s.pings["$unknown/xray"] = 40
+        steady("the last server does not answer at first, one without a country does", "HEL9 1 · Xray") { s.keepPing("$turkey/xray", -1) }
+        steady("then it answers", "ترکیه 1 · Xray") { s.keepPing("$turkey/xray", 30) }
+        steady("picked by hand", "HEL9 1 · Xray") { s.lockPick(unknown, "xray") }
+        // a connection to it and its end, then the pings again
+        change { s.vstate = VState.ON }
+        change(300) { s.vstate = VState.OFF }
+        steady("after the end of a connection", "HEL9 1 · Xray") { s.keepPing("$unknown/xray", 70) }
+        steady("the pick has left the subscription", "انتخاب سرور · Xray") { s.account = s.account!!.copy(configs = s.account!!.configs.filter { it.node != unknown }) }
         HyEngine.down(rule.activity)
     }
 }

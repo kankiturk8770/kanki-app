@@ -189,8 +189,12 @@ object K {
     val Accent: Color get() = ThemeState.current.goldLight
     val RouteDirect: Color get() = ThemeState.current.routeDirect
     val RouteTunnel: Color get() = ThemeState.current.routeTunnel
-    /** کیفیت پینگ و پایداری (زمردی خوب، کهربایی متوسط، مرجانی بد)، خطا و هشدار: معنایی‌اند و با تم عوض نمی‌شوند؛ «وصل» و «فعال» رنگ تم‌اند ([Gold]) */
-    val Good = Color(0xFF34D399)
+    // رنگ‌های معنایی: در هر چهار تم همان‌اند؛ «وصل» و «فعال» رنگ تم‌اند ([Gold])
+    /** کیفیت پینگ و پایداری: سبز خوب، کهربایی متوسط، قرمز بد. پینگ فقط از [semanticPingColor] رنگ می‌گیرد */
+    val Good = Color(0xFF22C55E)
+    val Fair = Color(0xFFF59E0B)
+    val Bad = Color(0xFFEF4444)
+    /** هشدار و خطا */
     val Warn = Color(0xFFFFC24A)
     val Red = Color(0xFFFF6C65)
     /** کشور خود کاربر روی نقشه */

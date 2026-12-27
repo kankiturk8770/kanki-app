@@ -48,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -64,6 +65,7 @@ import kotlinx.coroutines.launch
 
 // بدنه‌ی مشترک همه‌ی پنل‌های پایین صفحه: گیمینگ، ضد فیلتر و فهرست سریع سرورها
 
+/** فاصله‌ی بالای پنل تا لبه‌ی امن بالای صفحه، وقتی کیبورد جایش را تنگ کرده */
 private val SHEET_GAP = 12.dp
 private val SHEET_R = 26.dp
 
@@ -107,7 +109,8 @@ private class SheetDrag(private val scope: CoroutineScope, private val fling: Fl
 }
 
 /**
- * پنل پایین صفحه: شیشه‌ی تیره‌ی شناور با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا.
+ * پنل پایین صفحه: شیشه‌ی تیره با دستگیره، سربرگ یک‌خطی ([icon]، عنوان، [actions] و ✕) و محتوا. زمینه‌اش یک‌تکه تا لبه‌ی واقعی نمایشگر، زیر دکمه‌های
+ * گوشی، می‌رود و فقط محتوایش بالای آن‌ها می‌ایستد.
  * - صفحه‌ای که راه برگشت دارد ([back]) به‌جای نشان پنل، در شروع سربرگ «بازگشت» می‌گیرد و در پایان فقط ✕.
  * - صفحه‌ی دیگر همان پنل ([page]، مثل تنظیمات) سربرگ و محتوا را با هم ورق می‌زند ([pageTurn])؛ خود پنل مات سر جایش می‌ماند.
  * - با سر خوردن کامل به پایین بسته می‌شود، مات و بی محو شدن.
@@ -152,9 +155,9 @@ fun GlassSheet(
     val move = rememberTransition(shown, label = "sheet")
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val bars = SafeEdges
-    // راهی که پنل می‌رود تا کامل از صفحه بیرون برود: بلندی خودش، فاصله‌ی زیرش و نوار سیستم یا کیبورد
-    val away: (Int) -> Int = { it + with(density) { (D.S2 + SHEET_LIFT).roundToPx() } + maxOf(bars.getBottom(density), ime.getBottom(density)) }
-    // پرده تا لبه‌ی نمایشگر می‌رود، پشت نوارهای سیستم هم؛ خود پنل در لبه‌های امن است و بلندی‌اش سهمی از همان جا
+    // راهی که پنل می‌رود تا کامل از صفحه بیرون برود: بلندی خودش با سایه‌اش، و کیبورد اگر زیرش است
+    val away: (Int) -> Int = { it + with(density) { SHEET_LIFT.roundToPx() } + ime.getBottom(density) }
+    // پرده تا لبه‌ی نمایشگر می‌رود، پشت نوارهای سیستم هم؛ بلندی محتوای پنل سهمی از فضای بین همان نوارهاست
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val full = maxHeight - with(density) { (bars.getTop(this) + bars.getBottom(this)).toDp() }
         move.AnimatedVisibility({ it }, enter = fadeIn(tween(200)), exit = fadeOut(tween(220))) {
@@ -165,7 +168,8 @@ fun GlassSheet(
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (typing) focus.clearFocus() else onClose() },
             )
         }
-        BoxWithConstraints(Modifier.fillMaxSize().safeEdges().imePadding().padding(start = SHEET_GAP, end = SHEET_GAP, top = SHEET_GAP, bottom = D.S2), contentAlignment = Alignment.BottomCenter) {
+        val under = D.S2 + with(density) { bars.getBottom(this).toDp() }
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(bars.only(WindowInsetsSides.Top)).imePadding().padding(top = SHEET_GAP), contentAlignment = Alignment.BottomCenter) {
             val room = maxHeight
             val h by animateDpAsState(sheetHeight(full, want), tween(260, easing = FastOutSlowInEasing), label = "sheetH")
             move.AnimatedVisibility(
@@ -173,20 +177,22 @@ fun GlassSheet(
                 enter = slideInVertically(tween(300, easing = FastOutSlowInEasing), away),
                 exit = slideOutVertically(tween(240, easing = FastOutLinearInEasing), away),
             ) {
-                val shape = RoundedCornerShape(SHEET_R)
+                val shape = RoundedCornerShape(topStart = SHEET_R, topEnd = SHEET_R)
                 Column(
-                    Modifier.fillMaxWidth().height(minOf(h, room))
+                    Modifier.testTag("sheet").fillMaxWidth().height(minOf(h + under, room))
                         .onSizeChanged { drag.height = it.height.toFloat() }
                         .graphicsLayer { translationY = drag.y }
                         .drawBehind { liftShadow(shape.createOutline(size, layoutDirection, this), SHEET_LIFT.toPx(), .7f) }
                         .clip(shape)
-                        .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.Veil, Color.Black, .45f).copy(alpha = .98f))))
+                        // پایینش هم ته‌رنگ خود تم است، نه سیاه: زیر دکمه‌های گوشی نوار جدایی دیده نمی‌شود
+                        .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), K.BgBottom)))
                         .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
-                        .border(1.dp, Brush.verticalGradient(listOf(K.Frost.copy(alpha = .30f), K.Gold.copy(alpha = .12f))), shape)
+                        .border(1.dp, Brush.verticalGradient(listOf(K.Frost.copy(alpha = .30f), K.Gold.copy(alpha = .10f), Color.Transparent)), shape)
                         // لمس جای خالی پنل به زیرش نمی‌رسد و کیبورد باز را می‌بندد (نه clickable: همه‌ی پنل را برای صفحه‌خوان یک تکه می‌کرد)
                         .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
                         .nestedScroll(nested)
-                        .padding(horizontal = D.S4),
+                        .windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .padding(start = D.PagePad, end = D.PagePad, bottom = D.S2),
                 ) {
                     val grip = Modifier.fillMaxWidth().draggable(
                         rememberDraggableState { drag.by(it) }, Orientation.Vertical, enabled = !typing,
