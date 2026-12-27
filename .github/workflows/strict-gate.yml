@@ -64,6 +64,20 @@ jobs:
             (cd "$(dirname "$f")" && cargo clippy --all-targets -- -D warnings && cargo test)
           done < <(find . -name 'Cargo.toml' -not -path './.git/*' -print0)
 
+      # Robolectric downloads its Android jars itself while the tests run, and never tries twice: one failed answer of Maven
+      # Central turned 287 tests red (2026-12-26). Only a green run saves them; a new Robolectric or test SDK is a new key.
+      - name: Name the Robolectric jars this commit needs
+        id: robolectric
+        run: |
+          set -euo pipefail
+          version=$(grep -oP 'org\.robolectric:robolectric:\K[0-9.]+' app/build.gradle.kts)
+          sdks=$(grep -rhoP 'sdk = \[\K[0-9]+(?=\])' app/src/test | sort -u | paste -sd-)
+          echo "key=robolectric-$version-sdk$sdks" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ steps.robolectric.outputs.key }}
+
       # the repository has no Gradle wrapper jar: the pinned Gradle from setup-gradle runs the app's unit tests
       - name: Verify Kotlin / Android
         run: gradle :app:testDebugUnitTest

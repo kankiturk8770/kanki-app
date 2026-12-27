@@ -70,7 +70,7 @@
   `AppApi.openableWalletUri`); `DnsOptions.isIp/normalize` (≤4 IPs, no control chars) used by `DnsPicker` (inline error), `AppState.dns` load and `apply`;
   `SubTabUi.statusText`; `resolveFamily` (ServersUi); `GeoLookup.get` (no redirects, 200 only, 32 KiB) + `parseIpinfo/parseIpApi/geoOf`; `flagEmoji` A–Z only;
   `Sfx` under one lock; BackHandlers (login store, guide, purchase done); `LightsData` + `city_lights.csv` removed; EN map deduplicated, `trf` falls back.
-- Build/CI: `KANKI_PANEL_PINS` typo fails the build; `fetchAssets` 200-only + disconnect; strict-gate pinned and runs `gradle :app:testDebugUnitTest`;
+- Build/CI: `KANKI_PANEL_PINS` typo fails the build; `fetchAssets` 200-only + disconnect; strict-gate pinned, keeps the Robolectric jars in the Actions cache and runs `gradle :app:testDebugUnitTest`;
   keystore 0600 and passwords via `:env`, Telegram token via `curl -K`; shots no longer overwrite Vazirmatn. Tests: `UiHardeningTest`; Shots duplicates removed.
 
 ## 1.51.0 (versionCode 129) — Phase 1 remediation: KANKI MIX removed, TON status per device, races/parsers hardened (with panel 3.85)
