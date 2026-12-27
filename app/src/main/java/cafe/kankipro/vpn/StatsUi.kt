@@ -45,7 +45,7 @@ import kotlin.math.sin
 @Composable
 internal fun StatsCard(now: LiveUi, conn: UiConnState) {
     val on = conn.live
-    val lit by animateFloatAsState(if (on) 1f else .5f, conn.lights(), label = "stats")
+    val lit by animateFloatAsState(if (on) 1f else .66f, conn.lights(), label = "stats")
     // ۱.۳۴: تاریخچه‌ی کوتاه سرعت دانلود و آپلود (هر ثانیه یک نقطه، ۲۴ نقطه‌ی آخر) برای نمودار کوچک زنده
     val rxHist = remember { mutableStateListOf<Long>() }
     val txHist = remember { mutableStateListOf<Long>() }
@@ -75,14 +75,15 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState) {
     }
 }
 
-/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد خاکستری است. وصل، تا رسیدن اولین عدد: یک نوار نور که آرام می‌تپد */
+/** پینگ با ضربان زنده؛ نشانش مثل خود عدد رنگ کیفیت پینگ را می‌گیرد و بی‌عدد مثل دو خانه‌ی دیگر به رنگ تم است. وصل، تا رسیدن اولین عدد: یک نوار نور که آرام می‌تپد */
 @Composable
 private fun PingCell(live: LiveUi, on: Boolean, modifier: Modifier) {
     val p = if (on) live.ping() else null
     val tint by animateColorAsState(if (p != null) pingColor(p) else K.Sub, stateTween(), label = "ping")
+    val icon by animateColorAsState(if (p != null) pingColor(p) else K.Gold, stateTween(), label = "pingIcon")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MiniIcon("gauge", tint, 13.dp)
+            MiniIcon("gauge", icon, 13.dp)
             Spacer(Modifier.width(D.S1))
             T("پینگ", size = 11.sp, color = K.Sub, weight = FontWeight.Bold)
         }
@@ -131,7 +132,7 @@ fun NeonBar(fraction: Float, modifier: Modifier = Modifier, warn: Boolean = fals
         val w = size.width
         val cr = CornerRadius(h / 2)
         drawRoundRect(Color.Black.copy(alpha = .45f), Offset.Zero, size, cr)
-        drawRoundRect(Color.White.copy(alpha = .07f), Offset.Zero, size, cr)
+        drawRoundRect(c.copy(alpha = .12f), Offset.Zero, size, cr)
         val fw = (w * f).coerceAtLeast(h)
         val x0 = if (rtl) w - fw else 0f
         val tip = if (rtl) x0 + h / 2 else fw - h / 2
@@ -146,9 +147,9 @@ fun NeonBar(fraction: Float, modifier: Modifier = Modifier, warn: Boolean = fals
     }
 }
 
-/** خط مویی خنثی بین سه خانه */
+/** خط مویی تم بین سه خانه */
 @Composable
-private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(Color.White.copy(alpha = .08f)))
+private fun StatDivider() = Box(Modifier.width(1.dp).height(28.dp).background(K.Gold.copy(alpha = .16f)))
 
 /**
  * سرعت لحظه‌ای با واحد مناسب، مثل شمارنده‌ی سرعت گوشی: زیر ۱ مگابایت بر ثانیه به کیلوبایت (۸۵۰ KB/s)، بالاتر به

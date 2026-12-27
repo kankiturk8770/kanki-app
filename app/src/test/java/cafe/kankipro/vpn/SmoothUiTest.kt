@@ -1,0 +1,295 @@
+package cafe.kankipro.vpn
+
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 1.58: no empty and no doubled frame between two states or two screens, the place of the chip and the notice, the login field and the server rows; measured on the real composables, frame by frame */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w600dp-h900dp-mdpi")
+class SmoothUiTest {
+    init { useSoftKeys() }
+
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private var rtl by mutableStateOf(true)
+
+    @Before fun up() { LangState.lang = "fa"; ThemeState.snap("kanki"); Guide.targets.clear(); rule.mainClock.autoAdvance = false }
+
+    @After fun down() { LangState.lang = "fa"; ThemeState.snap("kanki"); Guide.targets.clear() }
+
+    private fun show(content: @Composable () -> Unit) {
+        rule.setContent { CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr, content = content) }
+        settle()
+    }
+
+    private fun settle(ms: Long = 1_500) { rule.mainClock.advanceTimeBy(ms); rule.waitForIdle() }
+    private fun change(ms: Long = 1_500, block: () -> Unit) { rule.runOnUiThread(block); rule.waitForIdle(); settle(ms) }
+
+    /** changes the state, then calls [each] for every frame of [ms] that follows, with its number */
+    private fun frames(ms: Long, block: () -> Unit, each: (Int) -> Unit) {
+        rule.runOnUiThread(block)
+        rule.waitForIdle()
+        repeat((ms / 16).toInt()) { rule.mainClock.advanceTimeByFrame(); rule.waitForIdle(); each(it) }
+    }
+
+    private val content get() = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+    private fun picture(): Bitmap = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888).also { rule.runOnUiThread { content.draw(android.graphics.Canvas(it)) } }
+
+    /** how much light the words in [r] give: the sum of everything clearly brighter than a glass surface */
+    private fun ink(r: Rect, p: Bitmap = picture()): Float {
+        var sum = 0f
+        for (y in r.top.toInt() until r.bottom.toInt()) for (x in r.left.toInt() until r.right.toInt()) sum += ((Color(p.getPixel(x, y)).let { minOf(it.red, it.green, it.blue) }) - .28f).coerceAtLeast(0f)
+        return sum
+    }
+
+    private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private val iran = Geo(35.7, 51.4)
+    private fun home(state: VState, mode: KMode = KMode.FILTER) = HomeUi(
+        vstate = state, hasAccount = true, loading = false, mode = mode, live = LiveUi(ping = { 74 }, elapsedSec = { 12 }), alert = null, countries = emptyList(),
+        pins = listOf(MapPin(Geo(50.1, 8.7), "DE", true)), userGeo = iran, userIso = "IR", exitIso = "DE".takeIf { state == VState.ON }, sheetOpen = false,
+        server = ServerChipUi("🇩🇪", "آلمان 1", "فرانکفورت", "xray", false, "Reality").takeIf { state == VState.ON },
+        cardProto = "xray", cardName = "آلمان 1", cardCity = "فرانکفورت", cardRoute = "Reality", cardTunnel = false,
+    )
+
+    /** the chip on the map and the state on the server card have their words in every single frame of a connection and of its end */
+    @Test
+    fun the_chip_and_the_state_are_never_empty() {
+        var ui by mutableStateOf(home(VState.OFF))
+        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
+        val least = listOf("chip", "pill").associateWith { ink(bounds(it)) }.toMutableMap()
+        assertTrue("$least", least.values.all { it > 20f })
+        for (s in listOf(VState.CONNECTING, VState.ON, VState.DISCONNECTING, VState.OFF)) {
+            val seen = mutableListOf<Pair<Float, Float>>()
+            frames(700, { ui = home(s) }) { val p = picture(); seen += ink(bounds("chip"), p) to ink(bounds("pill"), p) }
+            for ((tag, all) in listOf("chip" to seen.map { it.first }, "pill" to seen.map { it.second })) {
+                val floor = minOf(least.getValue(tag), all.last()) * .30f
+                assertTrue("$s $tag: ${all.min()} of $floor at frame ${all.indexOf(all.min())}: $all", all.min() > floor)
+                least[tag] = all.last()
+            }
+        }
+    }
+
+    /** the chip sits in the corner under the logo, at the page's own margin, on the right in Persian and on the left in English; the middle of the map is free */
+    @Test
+    fun the_chip_is_in_the_corner_of_the_map() {
+        var state by mutableStateOf(VState.OFF)
+        var wide by mutableStateOf(320)
+        show { Box(Modifier.size(wide.dp, 700.dp)) { HomeContent(home(state), HomeActions()) } }
+        for (fa in listOf(true, false)) for (w in listOf(320, 360, 411)) for (s in listOf(VState.OFF, VState.ON)) {
+            change { rtl = fa; LangState.lang = if (fa) "fa" else "en"; wide = w; state = s }
+            val at = "$fa $w $s"
+            val home = rule.onNodeWithTag("chip", useUnmergedTree = true).fetchSemanticsNode().layoutInfo.coordinates
+            val chip = bounds("chip")
+            val map = Guide.targets.getValue("map")
+            assertTrue(at, home.isAttached)
+            assertEquals(at, 16f, if (fa) map.right - chip.right else chip.left - map.left, .6f)
+            assertTrue("$at: $chip in $map", chip.top - map.top in 0f..8f)
+            assertTrue("$at: the middle is free", if (fa) chip.left > map.center.x - w * .08f else chip.right < map.center.x + w * .08f)
+        }
+    }
+
+    /** in gaming the pad is above the running time from the very first live frame, however fast the tunnel is, and comes and goes softly; in the other mode it never shows */
+    @Test
+    fun the_gamepad_is_there_from_the_first_frame() {
+        var real by mutableStateOf(VState.OFF)
+        var mode by mutableStateOf(KMode.GAME)
+        lateinit var conn: UiConnState
+        var pad = 0f
+        show { conn = rememberUiConn(real); pad = padShare(mode, conn).value }
+        for (ms in listOf(0L, 16L, 40L, 200L, 900L)) {
+            var live = 0
+            val seen = mutableListOf<Float>()
+            fun watch() { seen += pad; if (conn.live) { live++; assertEquals("$ms ms, live frame $live", 1f, pad, 0f) } }
+            if (ms > 0) frames(ms, { real = VState.CONNECTING }) { watch() }
+            frames(500, { real = VState.ON }) { watch() }
+            assertTrue("$live live frames", live > 10)
+            if (ms > 0) assertTrue("it comes softly: $seen", seen.count { it > 0f && it < 1f } > 8)
+            frames(300, { real = VState.DISCONNECTING }) { assertEquals("still there while it ends", 1f, pad, 0f) }
+            change(700) { real = VState.OFF }
+            assertEquals(0f, pad, 0f)
+        }
+        change { mode = KMode.FILTER; real = VState.ON }
+        assertEquals(0f, pad, 0f)
+    }
+
+    /** the running time is gone before «disconnecting» appears: between the two there is a frame with nearly nothing, never one with both */
+    @Test
+    fun the_words_in_the_button_never_lie_on_each_other() {
+        var ui by mutableStateOf(home(VState.ON))
+        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
+        val orb = Guide.targets.getValue("connect")
+        val words = Rect(orb.left + orb.width * .27f, orb.top + orb.height * .48f, orb.right - orb.width * .27f, orb.top + orb.height * .72f)
+        val before = ink(words)
+        val seen = mutableListOf<Float>()
+        frames(450, { ui = home(VState.DISCONNECTING) }) { seen += ink(words) }
+        val low = seen.indexOf(seen.min())
+        assertTrue("$before → $seen", seen.min() < minOf(before, seen.last()) * .12f)
+        assertTrue("the old words are gone after 110 ms: frame $low", low in 5..8)
+        assertTrue("one goes down, the other comes up: $seen", (1..low).all { seen[it] <= seen[it - 1] + .5f } && (low + 1 until 17).all { seen[it] >= seen[it - 1] - .5f })
+    }
+
+    /** a short notice stands right above the bottom bar on every tab, never on the map or the button, and it never takes a touch */
+    @Test
+    fun a_notice_stands_above_the_bottom_bar() {
+        var tab by mutableStateOf(KTab.HOME)
+        var said by mutableStateOf<String?>(null)
+        var taps = 0
+        show {
+            Box(Modifier.size(360.dp, 740.dp)) {
+                MainFrame(tab, {}, onRobot = {}) { if (it == KTab.HOME) HomeContent(home(VState.OFF), HomeActions(openPicker = { taps++ })) }
+                GlassToast(said) { said = null }
+            }
+        }
+        for (t in KTab.entries) {
+            change { tab = t; said = "انتخاب شد؛ برای وصل شدن دکمه وسط را بزنید" }
+            val toast = bounds("toast")
+            val nav = Guide.targets.getValue(KTab.HOME.guide)
+            assertTrue("$t: $toast above $nav", toast.bottom <= nav.top && nav.top - toast.bottom < 24f)
+            assertTrue("$t", toast.top > Guide.targets.getValue("connect").bottom)
+            change(5_000) { said = null }
+        }
+        change(400) { tab = KTab.HOME; said = "انتخاب شد" }
+        rule.onNodeWithTag("server_card_touch", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("آلمان 1 · Xray", useUnmergedTree = true).performClick()
+        settle(300)
+        assertEquals("the card under it still works", 1, taps)
+    }
+
+    /** login, activation and home follow each other without one empty frame: what goes away is replaced by exactly as much of what comes, also when the way changes halfway */
+    @Test
+    fun no_frame_between_two_screens_is_empty() {
+        var stage by mutableStateOf("login")
+        val built = mutableListOf<String>()
+        show { Box(Modifier.fillMaxSize().background(Color.Black)) { StageFade(stage) { s -> androidx.compose.runtime.remember { built += s; s }; Box(Modifier.fillMaxSize().background(Color.White)) } } }
+        for ((next, ms) in listOf("unlock" to 480L, "home" to 160L, "login" to 480L, "leaving" to 32L, "home" to 480L)) frames(ms, { stage = next }) {
+            val light = Color(picture().getPixel(300, 450)).red
+            assertTrue("$next, frame $it: $light", light > .68f) // over black two halves are .75, and three thirds .70
+        }
+        assertEquals("each is built once, before it is seen", listOf("login", "unlock", "home", "leaving"), built.distinct())
+        assertEquals(1f, Color(picture().getPixel(300, 450)).red, 0f)
+    }
+
+    /** the real login and activation screens: there is something to see in every frame of the way */
+    @Test
+    fun the_way_from_login_to_the_lock_is_never_dark() {
+        var unlock by mutableStateOf(false)
+        show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { StageFade(unlock) { if (it) UnlockScreen { } else LoginContent(TextFieldState(""), null, false, LoginActions()) } } }
+        fun light(): Int { val p = picture(); var n = 0; for (y in 0 until 760 step 2) for (x in 0 until 393 step 2) if (Color(p.getPixel(x, y)).let { maxOf(it.red, it.green, it.blue) } > .22f) n++; return n }
+        val seen = mutableListOf<Int>()
+        frames(900, { unlock = true }) { seen += light() }
+        assertTrue("$seen", seen.min() > 150)
+    }
+
+    /** a code of 26 characters is seen whole in the login field on every phone and at every font size; the card mark is only in the empty field, and only × is beside a code */
+    @Test
+    fun a_long_code_is_seen_whole() {
+        var font by mutableStateOf(1f)
+        var wide by mutableStateOf(320)
+        val code = TextFieldState("")
+        var pasted = 0
+        show { CompositionLocalProvider(LocalDensity provides Density(1f, font)) { Box(Modifier.size(wide.dp, 800.dp)) { LoginContent(code, null, false, LoginActions(paste = { pasted++ })) } } }
+        val long = "kanki-1-102938475610293847"
+        for (f in listOf(1f, 1.15f, 1.3f)) for (w in listOf(320, 360, 393)) for (fa in listOf(true, false)) {
+            change(500) { rtl = fa; LangState.lang = if (fa) "fa" else "en"; font = f; wide = w; code.setTextAndPlaceCursorAtEnd("") }
+            rule.onNodeWithTag("card", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithContentDescription(tr("پاک کردن")).assertDoesNotExist()
+            rule.onNodeWithText(tr("جای‌گذاری")).performClick()
+            change(500) { code.setTextAndPlaceCursorAtEnd(long) }
+            val at = "$fa ×$f ${w}dp"
+            rule.onNodeWithTag("card", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithText(tr("جای‌گذاری")).assertDoesNotExist()
+            val got = mutableListOf<TextLayoutResult>()
+            val field = rule.onNodeWithTag("code", useUnmergedTree = true).fetchSemanticsNode()
+            field.config[SemanticsActions.GetTextLayoutResult].action!!(got)
+            assertEquals(long, got[0].layoutInput.text.text)
+            val line = got[0].getLineRight(0) - got[0].getLineLeft(0)
+            assertTrue("$at: a code of $line in ${field.boundsInRoot}", line <= field.boundsInRoot.width)
+            val clear = rule.onNodeWithContentDescription(tr("پاک کردن")).fetchSemanticsNode().boundsInRoot
+            assertFalse("$at: under the button", clear.overlaps(field.boundsInRoot))
+        }
+        assertEquals(18, pasted)
+        rule.onNodeWithContentDescription(tr("پاک کردن")).performClick()
+        settle(300)
+        assertEquals("", code.text.toString())
+    }
+
+    private fun layout(text: String): TextLayoutResult {
+        val got = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(got)
+        return got[0]
+    }
+
+    /** «being measured» is always whole, on the narrowest phone and with a large font: the kind beside it gives way */
+    @Test
+    fun the_state_of_a_server_is_never_cut() {
+        var font by mutableStateOf(1f)
+        val kinds = listOf("XHTTP · Reality", "Trojan HTTPUpgrade · CDN", "Hysteria2")
+        var kind by mutableStateOf(kinds[0])
+        var wide by mutableStateOf(272) // a card on a phone of 320 dp
+        show { CompositionLocalProvider(LocalDensity provides Density(1f, font)) { Box(Modifier.size(wide.dp, 80.dp)) { ServerCard(SheetServer("a", "xray", "🇩🇪", "آلمان", kind, null, "tunnel", city = "فرانکفورت", no = 2), false, true, false) {} } } }
+        for (f in listOf(1f, 1.3f)) for (k in kinds) {
+            change(100) { font = f; kind = k }
+            assertFalse("$k ×$f", layout("در حال سنجش…").run { hasVisualOverflow || isLineEllipsized(0) })
+            // what is left of the kind is whole as well, or not there at all
+            for (part in listOf(k, XrayCfg.routeLabel(k))) if (rule.onAllNodes(hasText(part), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+                assertFalse("$k ×$f: $part", layout(part).run { hasVisualOverflow || isLineEllipsized(0) })
+        }
+        change(100) { font = 1f; kind = kinds[0]; wide = 360 }
+        assertFalse("with room for both the kind is whole", layout(kinds[0]).isLineEllipsized(0))
+    }
+
+    /** the colour of a ping says how good the ping is and nothing else: the picked, the live and any other server with the same ping look the same, in every theme */
+    @Test
+    fun picking_a_server_does_not_change_the_colour_of_its_ping() {
+        var picked by mutableStateOf(false)
+        var sv by mutableStateOf(SheetServer("a", "xray", "🇩🇪", "آلمان", "XHTTP · Reality", 143))
+        show { ServerCard(sv, picked, true, false) {} }
+        for (theme in Themes) for (ping in listOf(48L, 143L, 390L)) for (sel in listOf(false, true)) for (link in listOf(null, ServerLink.CONNECTED)) {
+            change(400) { ThemeState.snap(theme.id); picked = sel; sv = sv.copy(ping = ping, link = link) }
+            assertEquals("${theme.id} $ping $sel $link", pingColor(ping), layout("$ping ms").layoutInput.style.color)
+        }
+        assertEquals("three qualities, three colours", 3, listOf(48L, 143L, 390L).map { pingColor(it) }.distinct().size)
+    }
+}

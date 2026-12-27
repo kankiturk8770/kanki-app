@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -33,16 +34,20 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -59,51 +64,86 @@ class LoginActions(
     val paste: () -> Unit = {},
     val trial: () -> Unit = {},
     val buy: () -> Unit = {},
+    val support: () -> Unit = {},
     val setLang: (String) -> Unit = {},
 )
 
 /**
- * صفحه‌ی ورود (۱.۳۲.۶): ظاهر شیشه‌ای ۱.۳۲ با همان متن‌ها و دکمه‌های ۱.۳۱. متن‌هایی مثل «کد را از ربات تلگرام بگیر و این‌جا بگذار» و آیکون کلید
- * احتمالاً Play Protect را به یاد صفحه‌های دزدیدن کد تلگرام می‌انداخت (۱.۳۲.۰ تا ۱.۳۲.۵ «مضر»)؛ برنگردند: نشان کادر یک کارت اشتراک است.
- * ۱.۴۱: همه‌چیز وسط صفحه؛ صفحه‌ی کوتاه یا کیبورد باز: اسکرول.
+ * صفحه‌ی ورود در سه بخش: سربرگ (لوگو، نام و یک خط) و کارت کد اشتراک با یک دکمه، با هم وسط فضای آزاد؛ و لینک‌های سبک پایین صفحه. صفحه‌ی کوتاه یا
+ * کیبورد باز: اسکرول.
+ *
+ * متن‌هایی مثل «کد را از ربات تلگرام بگیر و این‌جا بگذار» و آیکون کلید احتمالاً Play Protect را به یاد صفحه‌های دزدیدن کد تلگرام می‌انداخت (۱.۳۲.۰ تا ۱.۳۲.۵
+ * «مضر»)؛ برنگردند: نشان کادر یک کارت اشتراک است.
  */
 @Composable
 fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: LoginActions) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 52.dp, bottom = 20.dp), // بالا: هاله‌ی لوگو و دکمه‌ی زبان
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room).padding(horizontal = D.S5).padding(top = 56.dp, bottom = D.S5),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            KankiLogo(96.dp, halo = { 1f }, rings = { 1f }, spin = true)
-            Spacer(Modifier.height(18.dp))
-            BrandTitle(22.sp)
-            Spacer(Modifier.height(20.dp))
-
-            KCard(Modifier.fillMaxWidth(), padding = 18.dp, radius = D.RX) {
-                T("ورود به حساب", size = 21.sp, weight = FontWeight.Black, modifier = Modifier.align(Alignment.CenterHorizontally))
-                Spacer(Modifier.height(6.dp))
-                T("لذت اینترنتی ایمن، سریع و آزاد", size = 13.sp, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.align(Alignment.CenterHorizontally))
-                Spacer(Modifier.height(16.dp))
-                CodeField(code, act.read)
-                val why = rememberLast(error)
-                Unfold(error != null) { T(why.orEmpty(), size = 13.sp, color = K.Red, modifier = Modifier.padding(top = 10.dp)) }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GoldButton("ورود", Modifier.weight(1f), loading = loading, onClick = act.login)
-                    LineButton("جای‌گذاری", Modifier.weight(1f), onClick = act.paste)
-                }
+            Spacer(Modifier)
+            Column(Modifier.fillMaxWidth().padding(vertical = D.S4), horizontalAlignment = Alignment.CenterHorizontally) {
+                LoginHeader(if (room < 600.dp) 80.dp else 108.dp)
+                Spacer(Modifier.height(if (room < 600.dp) D.S6 else 40.dp))
+                CodeCard(code, error, loading, act)
             }
-
-            Spacer(Modifier.height(14.dp))
-            // تست رایگان و خرید فقط در ربات تلگرام؛ متن زیر دکمه‌ها عمداً فقط «کد فعال‌سازی» است (یادداشت Play Protect بالا)
-            LineButton("دریافت تست رایگان در ربات", Modifier.fillMaxWidth(), onClick = act.trial)
-            Spacer(Modifier.height(10.dp))
-            LineButton("خرید اشتراک", Modifier.fillMaxWidth(), strong = true, onClick = act.buy)
-            Spacer(Modifier.height(14.dp))
-            T("کد فعال‌سازی را از ربات بگیرید و در کادر بالا وارد کنید.", size = 12.sp, color = K.Sub, weight = FontWeight.Normal)
-            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FootLink("خرید اشتراک", Modifier.weight(1f), act.buy) { settingIcon("cart", it) }
+                    Box(Modifier.size(1.dp, 18.dp).background(K.Gold.copy(alpha = .22f)))
+                    FootLink("پشتیبانی", Modifier.weight(1f), act.support) { settingIcon("support", it) }
+                }
+                FootLink("دریافت تست رایگان در ربات", Modifier, act.trial) { miniIcon("spark", it) }
+            }
         }
         LangSwitch(Modifier.align(Alignment.TopEnd).padding(horizontal = D.PagePad, vertical = D.S3), act.setLang)
+    }
+}
+
+/** کارت وسط صفحه‌ی ورود: کادر کد، خطایش و دکمه‌ی «ورود» */
+@Composable
+private fun CodeCard(code: TextFieldState, error: String?, loading: Boolean, act: LoginActions) = KCard(Modifier.fillMaxWidth(), padding = 18.dp, radius = D.RX) {
+    T("کد اشتراک", size = 13.sp, color = K.Accent, weight = FontWeight.Bold, modifier = Modifier.padding(start = D.S1, bottom = D.S2))
+    CodeField(code, act.read, act.paste)
+    val why = rememberLast(error)
+    Unfold(error != null) { T(why.orEmpty(), size = 13.sp, color = K.Red, modifier = Modifier.padding(top = 10.dp)) }
+    Spacer(Modifier.height(14.dp))
+    GoldButton("ورود", Modifier.fillMaxWidth(), loading = loading, icon = { enterIcon(it) }, onClick = act.login)
+}
+
+/** سربرگ صفحه‌ی ورود: سپر کانکی با نور نرم تم پشتش، نام و یک خط کوتاه */
+@Composable
+private fun LoginHeader(logo: Dp) {
+    val light = K.Gold
+    Column(
+        Modifier.drawBehind {
+            val c = Offset(center.x, logo.toPx() / 2)
+            val r = logo.toPx() * 1.35f
+            drawCircle(Brush.radialGradient(listOf(light.copy(alpha = .20f), light.copy(alpha = .06f), Color.Transparent), c, r), r, c)
+        },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        KankiLogo(logo, halo = { 1f }, rings = { 1f }, spin = true)
+        Spacer(Modifier.height(D.S4))
+        BrandTitle(24.sp)
+        Spacer(Modifier.height(D.S2))
+        T("لذت اینترنتی ایمن، سریع و آزاد", size = 13.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+    }
+}
+
+/** یک کار کمکی پایین صفحه‌ی ورود: آیکون و نوشته، بی کارت و قاب */
+@Composable
+private fun FootLink(text: String, modifier: Modifier, onClick: () -> Unit, icon: DrawScope.(Color) -> Unit) {
+    val ink = K.GoldLight
+    Row(
+        modifier.height(D.BtnH).clip(RoundedCornerShape(D.RM)).semantics { role = Role.Button }.pressable(onClick = onClick).padding(horizontal = D.S3),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(17.dp)) { icon(ink) }
+        Spacer(Modifier.width(D.S2))
+        T(text, size = 13.sp, color = lerp(K.Sub, Color.White, .35f), weight = FontWeight.Bold, maxLines = 1, fit = true)
     }
 }
 
@@ -129,31 +169,42 @@ private fun LangSwitch(modifier: Modifier, onSet: (String) -> Unit) {
     }
 }
 
-/** جای نشان کارت و دکمه‌ی پاک کردن در دو طرف کادر، هم‌اندازه تا کد درست وسط بماند */
-private val FIELD_SIDE = 44.dp
+/** جای نشان کارت و دکمه‌ی پاک کردن */
+private val FIELD_SIDE = 42.dp
+
+/** اندازه‌ی نوشته‌ی کد؛ کد بلند در کادر باریک یا با قلم بزرگ گوشی یکی از این سهم‌ها را می‌گیرد تا همه‌ی رقم‌هایش دیده شوند */
+private val CODE_SIZE = 13.5.sp
+private val CODE_STEPS = listOf(1f, .96f, .92f, .88f, .84f, .80f, .76f, .72f, .68f, .64f)
 
 /**
- * کادر کد اشتراک: نشان کارت در شروع، «×» در پایان وقتی چیزی نوشته شده، و کد وسط آن‌ها. کد بلند زیر لبه‌ها نرم محو می‌شود، فقط از سمتی که
- * هنوز ادامه دارد.
+ * کادر کد اشتراک. خالی: نشان کارت در شروع، راهنما و دکمه‌ی «جای‌گذاری» در پایان؛ پر: فقط کد و «×»، تا همه‌ی پهنای کادر مال کد باشد. کدی که باز هم جا
+ * نشود زیر لبه‌ها نرم محو می‌شود، فقط از سمتی که هنوز ادامه دارد.
  */
 @Composable
-private fun CodeField(code: TextFieldState, read: (String) -> String) {
-    val shape = RoundedCornerShape(16.dp)
+private fun CodeField(code: TextFieldState, read: (String) -> String, paste: () -> Unit) {
+    val shape = RoundedCornerShape(D.RM)
     val touch = remember { MutableInteractionSource() }
     val focused by touch.collectIsFocusedAsState()
     val scroll = rememberScrollState()
-    val style = TextStyle(fontFamily = Poppins, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = K.Text, textAlign = TextAlign.Center)
     val empty = code.text.isEmpty()
     val reader by rememberUpdatedState(read)
+    val ruler = rememberTextMeasurer()
     Row(
-        Modifier.fillMaxWidth().height(56.dp).goldGlass(shape).background(Color(0x33000000))
-            .border(1.dp, if (focused) K.Gold.copy(alpha = .8f) else K.Rim.copy(alpha = .10f), shape),
+        Modifier.fillMaxWidth().height(56.dp).clip(shape).background(lerp(K.BgBottom, K.Gold, .05f))
+            .border(1.dp, K.Gold.copy(alpha = if (focused) .80f else .28f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(FIELD_SIDE), contentAlignment = Alignment.Center) { Canvas(Modifier.size(20.dp)) { passIcon(if (focused) K.Gold else K.Sub) } }
-        // کد بلند هیچ‌وقت زیر دو ستون کناری نمی‌رود: بین آن‌ها بریده می‌شود، با لبه‌ی محو و کمی فاصله
-        Box(Modifier.weight(1f).padding(horizontal = D.S2), contentAlignment = Alignment.Center) {
-            if (empty) T("کد اشتراک را وارد کنید", size = 14.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+        if (empty) Box(Modifier.width(FIELD_SIDE).testTag("card"), contentAlignment = Alignment.Center) { Canvas(Modifier.size(20.dp)) { passIcon(if (focused) K.Gold else K.GoldLight) } }
+        else Spacer(Modifier.width(D.S3))
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (empty) T("کد اشتراک را وارد کنید", modifier = Modifier.fillMaxWidth(), size = 13.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1, fit = true)
+            val style = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = CODE_SIZE, color = K.Text, textAlign = TextAlign.Center)
+            val room = constraints.maxWidth - with(LocalDensity.current) { D.S1.roundToPx() } // جای مکان‌نما
+            // یک پله یک پله: پهنای رقم‌ها با اندازه‌ی قلم خطی کم نمی‌شود (گرد شدن به پیکسل)
+            val fit = if (empty) 1f else remember(code.text.length, room, ruler) {
+                val line = "0".repeat(code.text.length)
+                CODE_STEPS.firstOrNull { ruler.measure(line, style.copy(fontSize = CODE_SIZE * it), softWrap = false, maxLines = 1).size.width <= room } ?: CODE_STEPS.last()
+            }
             // خود کد همیشه چپ‌به‌راست است
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 BasicTextField(
@@ -166,7 +217,7 @@ private fun CodeField(code: TextFieldState, read: (String) -> String) {
                             if (kept != raw) replace(0, length, kept)
                         }
                     },
-                    textStyle = style,
+                    textStyle = style.copy(fontSize = CODE_SIZE * fit),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     interactionSource = touch,
@@ -175,13 +226,14 @@ private fun CodeField(code: TextFieldState, read: (String) -> String) {
                 )
             }
         }
-        Box(Modifier.width(FIELD_SIDE), contentAlignment = Alignment.Center) {
-            if (!empty) Box(
+        if (empty) Box(Modifier.padding(horizontal = D.S2)) { SmallLine("جای‌گذاری", onClick = paste) }
+        else Box(Modifier.width(FIELD_SIDE), contentAlignment = Alignment.Center) {
+            Box(
                 Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = tr("پاک کردن"); role = Role.Button }
                     .pressable(scale = .9f) { reader(""); code.clearText() },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(20.dp).background(K.Rim.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) { Canvas(Modifier.size(8.dp)) { crossIcon(K.Text) } }
+                Box(Modifier.size(20.dp).background(K.Gold.copy(alpha = .20f), CircleShape), contentAlignment = Alignment.Center) { Canvas(Modifier.size(8.dp)) { crossIcon(K.Text) } }
             }
         }
     }
@@ -206,4 +258,12 @@ private fun Modifier.sideFade(scroll: ScrollState, w: Dp = 22.dp): Modifier = dr
 private fun DrawScope.passIcon(c: Color) {
     iconPath("M5.4 5.5h13.2a2.4 2.4 0 0 1 2.4 2.4v8.2a2.4 2.4 0 0 1-2.4 2.4H5.4A2.4 2.4 0 0 1 3 16.1V7.9a2.4 2.4 0 0 1 2.4-2.4z", c, 1.8f)
     iconPath("M3.2 9.8h17.6M6.8 14.6h4.4", c, 1.8f)
+}
+
+/** ورود: فلش به سمت خواندن، داخل یک در */
+private fun DrawScope.enterIcon(c: Color) {
+    scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+        iconPath("M14 4.4h3.6a2 2 0 0 1 2 2v11.2a2 2 0 0 1-2 2H14", c, 2.1f)
+        iconPath("M4.4 12h10M10.8 8.2l3.8 3.8l-3.8 3.8", c, 2.1f)
+    }
 }

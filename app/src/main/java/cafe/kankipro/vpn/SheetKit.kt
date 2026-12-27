@@ -182,7 +182,7 @@ fun GlassSheet(
                         .clip(shape)
                         .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
                         .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
-                        .border(1.dp, Brush.verticalGradient(listOf(K.Rim.copy(alpha = .20f), K.Rim.copy(alpha = .06f))), shape)
+                        .border(1.dp, Brush.verticalGradient(listOf(K.Frost.copy(alpha = .30f), K.Gold.copy(alpha = .12f))), shape)
                         // لمس جای خالی پنل به زیرش نمی‌رسد و کیبورد باز را می‌بندد (نه clickable: همه‌ی پنل را برای صفحه‌خوان یک تکه می‌کرد)
                         .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
                         .nestedScroll(nested)
@@ -193,7 +193,7 @@ fun GlassSheet(
                         onDragStopped = { drag.release(it) { close() } },
                     )
                     Box(grip.height(18.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)))
+                        Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(K.Frost.copy(alpha = .34f)))
                     }
                     AnimatedContent(page, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { pageTurn(rtl) }, label = "sheetPage") { p ->
                         Column(Modifier.fillMaxSize()) {

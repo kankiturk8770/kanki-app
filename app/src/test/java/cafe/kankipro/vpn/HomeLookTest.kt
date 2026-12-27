@@ -130,7 +130,10 @@ class HomeLookTest {
     fun no_cold_colour_reaches_the_warm_themes() {
         for (p in Themes) {
             for (c in listOf(p.ink, p.bgTop, p.bgMid, p.bgBottom)) assertTrue("${p.id} is nearly black: $c", maxOf(c.red, c.green, c.blue) <= .10f)
-            for (c in listOf(p.sub, p.text)) assertTrue("${p.id}: grey is grey: $c", maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) <= .02f)
+            assertTrue("${p.id}: white is white: ${p.text}", maxOf(p.text.red, p.text.green, p.text.blue) - minOf(p.text.red, p.text.green, p.text.blue) <= .02f)
+            // the small words are no dead grey: they carry a little of their own theme, and stay readable
+            val tint = maxOf(p.sub.red, p.sub.green, p.sub.blue) - minOf(p.sub.red, p.sub.green, p.sub.blue)
+            assertTrue("${p.id}: ${p.sub}", tint in .03f..(.14f) && (p.id !in listOf("vulcan", "malt") || p.sub.red > p.sub.blue + .03f))
         }
         var ui by mutableStateOf(home(VState.OFF, KMode.FILTER))
         show { KankiBackground { MainFrame(KTab.HOME, {}, {}) { if (it == KTab.HOME) HomeContent(ui, HomeActions()) } } }

@@ -21,7 +21,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,7 +89,7 @@ fun SideTag(tunnel: Boolean) {
 }
 
 /**
- * یک کانفیگ در پنل‌ها: پرچم، کشور ([name]) و شماره‌اش در همان کشور ([no]؛ ۰ یعنی بی شماره)، نوع («VLESS XHTTP»، «Amnezia»)، پینگ، راهش
+ * یک کانفیگ در پنل‌ها: پرچم، کشور ([name]) و شماره‌اش در همان کشور ([no]؛ ۰ یعنی بی شماره)، نوع («XHTTP · Reality»، «Amnezia»)، پینگ، راهش
  * (tunnel / direct)، شهر، و اگر تونل همین حالا با آن کار دارد [link].
  */
 data class SheetServer(
@@ -175,7 +177,7 @@ fun SignalBars(ping: Long?, modifier: Modifier = Modifier) {
         val w = size.width * .24f
         for (i in 0..2) {
             val h = size.height * (.42f + .29f * i)
-            drawRoundRect(if (i < on) c else Color.White.copy(alpha = .16f), Offset(i * (size.width - w) / 2, size.height - h), Size(w, h), CornerRadius(w * .4f))
+            drawRoundRect(if (i < on) c else K.Frost.copy(alpha = .22f), Offset(i * (size.width - w) / 2, size.height - h), Size(w, h), CornerRadius(w * .4f))
         }
     }
 }
@@ -212,7 +214,7 @@ fun ServerCard(sv: SheetServer, selected: Boolean, enabled: Boolean, gaming: Boo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            FlagBadge(sv.flag, 30.dp, Color.White.copy(alpha = .22f))
+            FlagBadge(sv.flag, 30.dp, K.Frost.copy(alpha = .30f))
             if (selected) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp)) { CheckMark(true, 14.dp, color) }
         }
         Spacer(Modifier.width(D.S3))
@@ -234,18 +236,32 @@ fun ServerCard(sv: SheetServer, selected: Boolean, enabled: Boolean, gaming: Boo
 /** بلندی کارت هر سرور و «بهترین سرور» */
 private val CARD_H = 56.dp
 
-/** خط دوم هر کارت: نوع، و اگر سرور وضعیت خاصی دارد ([serverStatus]) نقطه و اسم آن */
+/**
+ * خط دوم هر کارت: نوع، و اگر سرور وضعیت خاصی دارد ([serverStatus]) نقطه و اسم آن. وضعیت همیشه کامل است: اگر هر دو جا نشوند، از نوع فقط نشانه‌اش
+ * می‌ماند («XHTTP · Reality» ← «Reality»، [XrayCfg.routeLabel])، و در باریک‌ترین گوشی‌ها فقط خود وضعیت. هیچ نوشته‌ای نصفه نیست.
+ */
 @Composable
-private fun StatusLine(sv: SheetServer, gaming: Boolean) {
+private fun StatusLine(sv: SheetServer, gaming: Boolean) = BoxWithConstraints {
     val status = serverStatus(sv, gaming)
+    val tm = rememberTextMeasurer()
+    val dot = with(LocalDensity.current) { (STATUS_DOT + STATUS_GAP * 2).roundToPx() }
+    val kind: String? = if (status == null) sv.kind else remember(sv.kind, status.first, constraints.maxWidth, tm, dot) {
+        val style = TextStyle(fontFamily = Vazir, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp)
+        fun wide(s: String) = tm.measure(s, style, softWrap = false, maxLines = 1).size.width
+        listOf(sv.kind, XrayCfg.routeLabel(sv.kind)).firstOrNull { wide(it) + dot + wide(status.first) <= constraints.maxWidth }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        T(sv.kind, size = 10.5.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, ltr = true)
+        kind?.let { T(it, size = 10.5.sp, color = K.Sub, weight = FontWeight.SemiBold, maxLines = 1, ltr = true, modifier = Modifier.weight(1f, fill = false)) }
         status?.let { (txt, col) ->
-            Box(Modifier.padding(horizontal = 5.dp).size(5.dp).clip(CircleShape).background(col))
-            T(txt, size = 10.5.sp, color = col, weight = FontWeight.SemiBold, maxLines = 1, fit = true, modifier = Modifier.weight(1f, fill = false))
+            Box(Modifier.padding(start = if (kind == null) 0.dp else STATUS_GAP, end = STATUS_GAP).size(STATUS_DOT).clip(CircleShape).background(col))
+            T(txt, size = 10.5.sp, color = col, weight = FontWeight.SemiBold, maxLines = 1, fit = true)
         }
     }
 }
+
+/** نقطه‌ی بین نوع و وضعیت، و جای خالی دو طرفش */
+private val STATUS_DOT = 5.dp
+private val STATUS_GAP = 5.dp
 
 /**
  * وضعیت یک سرور، فقط وقتی از «سالم و آماده» فرق دارد (null: چیزی گفته نمی‌شود؛ پینگ و سیگنالش کنارش هست): وصل، در حال اتصال، آفلاین، در حال

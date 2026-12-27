@@ -121,6 +121,7 @@ private val EN = mapOf(
     // ---- نسخه‌ی ۱.۱۱ (طراحی طلایی)
     "مستقیم" to "Direct",
     "موقعیت شما" to "Your location",
+    "نامشخص" to "Unknown",
     "پایدار" to "Stable",
     "لذت اینترنتی ایمن، سریع و آزاد" to "Enjoy safe, fast and free internet",
     // ---- نسخه‌ی ۱.۱۱.۱
@@ -161,6 +162,7 @@ private val EN = mapOf(
     "در حال قطع" to "Disconnecting",
     "لحظه‌ای صبر کنید" to "One moment",
     "دریافت تست رایگان در ربات" to "Get a free trial in the bot",
+    "کد اشتراک" to "Subscription code",
     "کد اشتراک را وارد کنید" to "Enter your subscription code",
     "پاک کردن" to "Clear",
     "کد فعال‌سازی را از ربات بگیرید و در کادر بالا وارد کنید." to "Get the activation code from the bot and enter it in the box above.",

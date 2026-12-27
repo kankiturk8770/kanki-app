@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -290,16 +291,16 @@ fun Modifier.raisedCircle(tint: Color, lit: Float = 0f): Modifier = this
     .clip(CircleShape)
     .background(
         Brush.verticalGradient(
-            listOf(lerp(lerp(K.BgMid, Color.White, .085f), tint, .22f * lit), lerp(lerp(K.BgMid, Color.Black, .42f), tint, .08f * lit)),
+            listOf(lerp(lerp(K.BgMid, K.Frost, .13f), tint, .08f + .14f * lit), lerp(lerp(K.BgMid, Color.Black, .42f), tint, .06f + .04f * lit)),
         ),
     )
     .drawWithContent {
         val r = size.minDimension / 2
-        drawCircle(Brush.radialGradient(listOf(K.Rim.copy(alpha = .12f), Color.Transparent), Offset(size.width * .34f, size.height * .2f), r * .95f), r)
+        drawCircle(Brush.radialGradient(listOf(K.Frost.copy(alpha = .12f), Color.Transparent), Offset(size.width * .34f, size.height * .2f), r * .95f), r)
         // سایه‌ی داخلی پایین و برق نیم‌دایره‌ی بالا (کلاهک شیشه)
         drawCircle(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .35f)), startY = size.height * .55f, endY = size.height), r)
         drawOval(
-            Brush.verticalGradient(listOf(K.Rim.copy(alpha = .20f), Color.Transparent), startY = 0f, endY = size.height * .46f),
+            Brush.verticalGradient(listOf(K.Frost.copy(alpha = .20f), Color.Transparent), startY = 0f, endY = size.height * .46f),
             Offset(size.width * .16f, size.height * .04f), Size(size.width * .68f, size.height * .44f),
         )
         if (lit > .01f) drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = .22f * lit), Color.Transparent), center, r), r)
@@ -370,37 +371,26 @@ val SafeEdges: WindowInsets @Composable get() = WindowInsets.systemBars.union(Wi
 fun Modifier.safeEdges(): Modifier = windowInsetsPadding(SafeEdges)
 
 /**
- * پیام کوتاه شیشه‌ای شناور. در خانه ([top]) زیر سربرگ و کپسول بالا و روی نقشه، در جای هشدار ربات که تا رفتن پیام کنار می‌رود؛ در تب‌های دیگر پایین، درست بالای نوار تب‌ها. هیچ‌وقت روی دکمه‌ی
- * اتصال، ردیف پینگ و سرعت یا نوار تب‌ها نمی‌آید. لمس را نمی‌گیرد و بعد از [TOAST_MS] خودش محو می‌شود؛ پیام تازه زمان را از اول می‌گیرد. تا
- * پایان محو شدن متن و جایش همان می‌ماند، حتی اگر تب عوض شده باشد.
+ * پیام کوتاه شیشه‌ای شناور به رنگ تم، در هر سه تب درست بالای نوار تب‌ها: نه روی نقشه و دکمه‌ی اتصال می‌آید، نه روی خود نوار. لمس را نمی‌گیرد و بعد از
+ * [TOAST_MS] خودش محو می‌شود؛ پیام تازه زمان را از اول می‌گیرد و تا پایان محو شدن متنش همان می‌ماند.
  */
 @Composable
-fun GlassToast(text: String?, top: Boolean, onGone: () -> Unit) {
-    var said by remember { mutableStateOf<String?>(null) }
-    var shown by remember { mutableStateOf("" to top) }
-    if (text != said) {
-        said = text
-        if (text != null) shown = text to top
-    }
+fun GlassToast(text: String?, onGone: () -> Unit) {
+    val words = rememberLast(text).orEmpty()
     // پیامی که زیر صفحه‌ی شروع آمده تا دیده شدن خانه می‌ماند
     val seen = LocalShown.current
     LaunchedEffect(text, seen) {
         if (text != null && seen) { kotlinx.coroutines.delay(TOAST_MS); onGone() }
     }
-    val (words, above) = shown
-    val from = if (above) -1 else 1
-    Box(
-        Modifier.fillMaxSize().safeEdges().padding(start = 20.dp, end = 20.dp, top = HEADER_H + CHIP_H + D.S3, bottom = NAV_ROOM + D.S2),
-        contentAlignment = if (above) Alignment.TopCenter else Alignment.BottomCenter,
-    ) {
+    Box(Modifier.fillMaxSize().safeEdges().padding(start = D.S5, end = D.S5, bottom = NAV_ROOM + D.S1), contentAlignment = Alignment.BottomCenter) {
         androidx.compose.animation.AnimatedVisibility(
             visible = text != null,
-            enter = androidx.compose.animation.fadeIn(tween(200, 100)) + androidx.compose.animation.slideInVertically(tween(260, 60, LinearOutSlowInEasing)) { it / 2 * from },
-            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it / 2 * from },
+            enter = androidx.compose.animation.fadeIn(tween(200, 100)) + androidx.compose.animation.slideInVertically(tween(260, 60, LinearOutSlowInEasing)) { it / 2 },
+            exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it / 2 },
         ) {
             val shape = RoundedCornerShape(50)
             Row(
-                Modifier.goldGlass(shape, tint = K.Gold).padding(horizontal = D.S4, vertical = 10.dp),
+                Modifier.testTag("toast").goldGlass(shape).border(1.dp, K.Gold.copy(alpha = .45f), shape).padding(horizontal = D.S4, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Dot(K.Gold, 7.dp)

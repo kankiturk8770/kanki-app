@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,11 +32,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.first
 
-// گذرهای مشترک برنامه. یک قاعده برای همه: چیزی که می‌رود کامل محو می‌شود، بعد چیز تازه می‌آید؛ هیچ‌وقت دو صفحه روی هم دیده نمی‌شوند.
+// گذرهای مشترک برنامه. بین صفحه‌های اصلی گذر پیوسته است و هیچ فریمی خالی نیست؛ داخل یک قاب، قبلی زود می‌رود و بعد تازه می‌آید.
 
-/** گذر بین صفحه‌های اصلی: محو شدن کامل صفحه‌ی قبلی روی زمینه‌ی مات تم، و بعد پیدا شدن صفحه‌ی تازه */
-const val STAGE_OUT_MS = 180
-const val STAGE_IN_MS = 260
+/** گذر پیوسته بین صفحه‌های اصلی (ورود، فعال شدن، خانه) روی زمینه‌ی مشترک تم */
+const val STAGE_MS = 280
 
 /** صفحه‌ای که با محو شدن کمی کوچک می‌شود، تا این اندازه */
 private const val STAGE_SHRINK = .96f
@@ -65,33 +65,46 @@ fun Curtain(down: Boolean, cover: @Composable () -> Unit, content: @Composable (
     }
 }
 
+/** یک صفحه‌ی [StageFade]؛ [seen]: چقدرش الان دیده می‌شود، [from]: این مقدار در شروع گذر جاری */
+private class StageLayer<S>(val stage: S, at: Float) {
+    var seen by mutableFloatStateOf(at)
+    var from = at
+}
+
 /**
- * یک صفحه در هر لحظه. صفحه‌ی تازه فقط وقتی ساخته می‌شود که قبلی کامل رفته، پس نه دو صفحه روی هم می‌افتند و نه ساختن صفحه‌ی سنگین
- * خانه گذر را می‌لرزاند: پیدا شدن بعد از اولین فریم خود آن شروع می‌شود. [shrinks]: صفحه‌ای که با گذر کمی کوچک هم می‌شود.
+ * گذر پیوسته بین صفحه‌های اصلی: صفحه‌ی تازه اول نادیدنی ساخته می‌شود و صفحه‌ی قبلی تا آن موقع کامل سر جایش است (پس ساختن صفحه‌ی سنگین خانه گذر را
+ * نمی‌لرزاند)؛ بعد یکی به همان اندازه پیدا می‌شود که دیگری محو. هیچ فریمی خالی نیست. مقصد که وسط راه عوض شود، گذر از همان‌جا که هست ادامه می‌یابد.
+ * [shrinks]: صفحه‌ای که با گذر کمی کوچک هم می‌شود.
  */
 @Composable
 fun <S> StageFade(target: S, shrinks: (S) -> Boolean = { false }, content: @Composable (S) -> Unit) {
-    var shown by remember { mutableStateOf(target) }
-    val seen = remember { Animatable(1f) }
+    val layers = remember { mutableStateListOf(StageLayer(target, 1f)) }
+    if (layers.none { it.stage == target }) layers.add(StageLayer(target, 0f))
     LaunchedEffect(target) {
-        if (shown != target) {
-            seen.animateTo(0f, tween(STAGE_OUT_MS, easing = FastOutLinearInEasing))
-            shown = target
+        val top = layers.first { it.stage == target }
+        if (top.seen < 1f) {
             repeat(2) { withFrameNanos { } }
+            layers.forEach { it.from = it.seen }
+            animate(0f, 1f, animationSpec = tween(STAGE_MS, easing = FastOutSlowInEasing)) { k, _ ->
+                layers.forEach { it.seen = if (it === top) it.from + (1f - it.from) * k else it.from * (1f - k) }
+            }
         }
-        seen.animateTo(1f, tween(STAGE_IN_MS, easing = LinearOutSlowInEasing))
+        layers.removeAll { it !== top }
     }
     val outer = LocalSettled.current
-    val settled = remember(outer) { { outer() && seen.value >= 1f } }
-    Box(
-        Modifier.fillMaxSize().touchable(shown == target).graphicsLayer {
-            alpha = seen.value
-            if (shrinks(shown)) {
-                scaleX = STAGE_SHRINK + (1f - STAGE_SHRINK) * seen.value
-                scaleY = scaleX
-            }
-        },
-    ) { CompositionLocalProvider(LocalSettled provides settled) { key(shown) { content(shown) } } }
+    for (l in layers) key(l.stage) {
+        val here = l.stage == target
+        val settled = remember(outer, l) { { outer() && l.seen >= 1f } }
+        Box(
+            Modifier.fillMaxSize().touchable(here).then(if (here) Modifier else Modifier.clearAndSetSemantics { }).graphicsLayer {
+                alpha = l.seen
+                if (shrinks(l.stage)) {
+                    scaleX = STAGE_SHRINK + (1f - STAGE_SHRINK) * l.seen
+                    scaleY = scaleX
+                }
+            },
+        ) { CompositionLocalProvider(LocalSettled provides settled) { content(l.stage) } }
+    }
 }
 
 /** چیزی که دارد می‌رود ([on] = false) دیگر لمس نمی‌شود */

@@ -1,6 +1,14 @@
 package cafe.kankipro.vpn
 
 import kotlin.math.sin
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -72,7 +80,7 @@ data class HomeUi(
     val pins: List<MapPin>,
     val userGeo: Geo?,
     val userIso: String?,
-    /** کشور IP خروجی تونل (کپسول بالای نقشه)؛ null وقتی وصل نیست، و همان‌جا کشور خود کاربر ([userIso]) گفته می‌شود */
+    /** کشور IP خروجی تونل (چیپ گوشه‌ی نقشه)؛ null وقتی وصل نیست، و همان‌جا کشور خود کاربر ([userIso]) گفته می‌شود */
     val exitIso: String? = null,
     /** یک پنل (گیمینگ/برنامه‌ها) باز است؛ دکمه‌ی اصلی کاری نمی‌کند */
     val sheetOpen: Boolean,
@@ -91,8 +99,6 @@ data class HomeUi(
     val cardRoute: String? = null,
     /** راه سرور انتخابی: true تانل، false مستقیم (برچسب رنگی، مثل فهرست ضد فیلتر) */
     val cardTunnel: Boolean? = null,
-    /** پیام کوتاهی ([GlassToast]) همین حالا سر جای هشدار ربات است؛ هشدار تا رفتنش کنار می‌رود */
-    val noted: Boolean = false,
 ) {
     /** وسط وصل یا قطع: حالت و سرور عوض نمی‌شوند */
     val busy: Boolean get() = vstate == VState.CONNECTING || vstate == VState.DISCONNECTING
@@ -136,7 +142,7 @@ fun homeSizes(width: Dp, free: Dp): HomeSizes {
     return HomeSizes(map, orb, mode, ((free - map - orb) / 2).coerceAtLeast(0.dp))
 }
 
-private val MAP_MAX = 280.dp
+private val MAP_MAX = 312.dp
 
 /** فاصله‌ی خالی بین بیرونی‌ترین حلقه‌ی دکمه‌ی اتصال و دو حالت کنارش، در همه‌ی حالت‌ها و پهناها */
 internal val RING_GAP = 18.dp
@@ -149,7 +155,7 @@ private val ROW_PAD = D.S2
 
 /**
  * صفحه‌ی اتصال. هرگز اسکرول نمی‌خورد: کارت‌های پایین اندازه‌ی ثابت دارند و هرچه بماند بین نقشه و دکمه‌ی اتصال
- * تقسیم می‌شود ([homeSizes]). هشدار ربات جای جدا نمی‌گیرد و روی نقشه می‌آید.
+ * تقسیم می‌شود ([homeSizes]). چیپ موقعیت و هشدار ربات جای جدا نمی‌گیرند و روی نقشه‌اند.
  *
  * همه‌ی بخش‌ها وضعیت را فقط از یک جا می‌گیرند ([rememberUiConn])، با داده‌ی همان وضعیت ([rememberShown])؛ هیچ بخشی خودش [VState] را نمی‌خواند.
  */
@@ -162,13 +168,10 @@ fun HomeContent(real: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
         val gap = if (compact) D.S2 else D.S3
         CompositionLocalProvider(LocalCompact provides compact) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().padding(start = D.PagePad, end = D.PagePad, bottom = D.S1), contentAlignment = Alignment.Center) {
-                    LocationChip(ui.exitIso ?: ui.userIso, ui.exitIso != null, conn.live)
-                }
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                     val sz = homeSizes(maxWidth - ROW_PAD * 2, maxHeight)
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        HomeMap(ui, act, conn.route, sz.map)
+                        HomeMap(ui, act, conn, sz.map)
                         Spacer(Modifier.height(sz.space))
                         ConnectRow(ui, conn, act, sz)
                     }
@@ -195,30 +198,32 @@ fun HomeContent(real: HomeUi, act: HomeActions, modifier: Modifier = Modifier) {
     }
 }
 
-/** نقشه از لبه تا لبه‌ی صفحه، بی قاب: لبه‌های خشکی در زمینه محو می‌شوند؛ هشدار ربات روی آن */
+/** نقشه از لبه تا لبه‌ی صفحه، بی قاب: لبه‌های خشکی در زمینه محو می‌شوند. چیپ موقعیت در گوشه‌ی شروع آن است و وسطش آزاد؛ هشدار ربات زیر چیپ می‌آید */
 @Composable
-private fun HomeMap(ui: HomeUi, act: HomeActions, route: RouteMode, height: Dp) {
+private fun HomeMap(ui: HomeUi, act: HomeActions, conn: UiConnState, height: Dp) {
     // بلندی هشدار (بازشده، حتی وسط ظاهر شدنش): پرچم و برچسب‌ها زیر آن قاب می‌شوند، نه پشتش
     var banner by remember { mutableIntStateOf(0) }
-    val covered = if (ui.alert == null) 0.dp else with(androidx.compose.ui.platform.LocalDensity.current) { banner.toDp() } + D.S3
-    Box(Modifier.fillMaxWidth().height(height)) {
+    val chipZone = D.S1 + CHIP_H + D.S1
+    val covered = if (ui.alert == null) 0.dp else chipZone + with(LocalDensity.current) { banner.toDp() } + D.S2
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        val chip = minOf(CHIP_MAX, maxWidth * .56f)
         WorldMap(
-            ui.countries, ui.pins, ui.userGeo, ui.userIso, route, Modifier.fillMaxSize().guideTarget("map"),
-            topInset = covered,
+            ui.countries, ui.pins, ui.userGeo, ui.userIso, conn.route, Modifier.fillMaxSize().guideTarget("map"),
+            topInset = covered, corner = DpSize(D.PagePad + chip + D.S1, chipZone),
         )
-        // کارت کامل از بالا سر می‌خورد و با محو شدن می‌آید و می‌رود؛ هیچ‌وقت از وسط بریده نمی‌شود، پس خط اولش همیشه خواناست. پیام کوتاه و
-        // هشدار نوبتی همین جا را می‌گیرند
+        // کارت کامل از بالا سر می‌خورد و با محو شدن می‌آید و می‌رود؛ هیچ‌وقت از وسط بریده نمی‌شود، پس خط اولش همیشه خواناست
         AnimatedContent(
-            ui.alert.takeIf { !ui.noted }, Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = D.PagePad, vertical = D.S1),
+            ui.alert, Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = D.PagePad, end = D.PagePad, top = chipZone),
             transitionSpec = { bannerSwap() }, contentAlignment = Alignment.TopCenter, contentKey = { it?.id }, label = "banner",
         ) { al ->
             if (al != null) RobotBanner(al, Modifier.onSizeChanged { banner = it.height }, onAction = act.alertAction, onClose = act.dismissAlert)
             else Spacer(Modifier.fillMaxWidth())
         }
+        LocationChip(ui.exitIso ?: ui.userIso, ui.exitIso != null, conn.live, Modifier.align(Alignment.TopStart).padding(horizontal = D.PagePad, vertical = D.S1).widthIn(CHIP_MIN, chip))
     }
 }
 
-/** اول قبلی می‌رود، بعد تازه می‌آید. کارت وقتی پیداست که از روی چیپ‌های بالا رد شده، پس نوشته‌ها روی هم نمی‌افتند */
+/** اول قبلی می‌رود، بعد تازه می‌آید. کارت وقتی پیداست که از روی چیپ موقعیت رد شده، پس نوشته‌ها روی هم نمی‌افتند */
 private fun bannerSwap(): ContentTransform = ContentTransform(
     slideInVertically(tween(280, BANNER_OUT_MS, LinearOutSlowInEasing)) { -it } + fadeIn(tween(200, BANNER_OUT_MS + 80, LinearOutSlowInEasing)),
     slideOutVertically(tween(BANNER_OUT_MS + 80, easing = FastOutLinearInEasing)) { -it } + fadeOut(tween(BANNER_OUT_MS, easing = LinearEasing)),
@@ -258,35 +263,64 @@ private fun RowScope.ModeSide(ui: HomeUi, conn: UiConnState, act: HomeActions, m
     }
 }
 
-/** بلندی کپسول بالای صفحه */
-internal val CHIP_H = 28.dp
-
-/** شیشه‌ی خیلی شفاف کپسول بالا با لبه‌ی مویی به رنگ [tint] (بی‌اتصال: خنثی) */
-private fun Modifier.hudChip(tint: Color): Modifier {
-    val shape = RoundedCornerShape(50)
-    return height(CHIP_H).clip(shape).background(tint.copy(alpha = .07f)).border(1.dp, tint.copy(alpha = .22f), shape)
-}
+/** چیپ موقعیت: بلندی، کمترین پهنا (با عوض شدن نوشته‌اش کمتر تکان بخورد) و بیشترین پهنا؛ نقشه گوشه‌ی زیرش را خالی می‌گذارد */
+internal val CHIP_H = 30.dp
+private val CHIP_MIN = 112.dp
+private val CHIP_MAX = 200.dp
 
 /**
- * تنها کپسول بالای نقشه: «موقعیت شما ایران»، و وقتی وصل است «IP شما آلمان» (کشور IP خروجی، [exit]). تا تونل زنده است ([live]) به رنگ تم است و
- * نقطه‌اش آرام می‌تپد. پهنایش با نوشته‌ی تازه نرم باز و بسته می‌شود.
+ * چیپ شیشه‌ای گوشه‌ی بالای نقشه، زیر لوگو: «موقعیت شما ایران» با نشان سنجاق، و وقتی وصل است «IP شما آلمان» (کشور IP خروجی، [exit]) با سپری که آرام
+ * می‌تپد. همیشه به رنگ تم است و با زنده شدن تونل ([live]) روشن‌تر می‌شود. نوشته و نشان با محو شدن هم‌زمان عوض می‌شوند، پس هیچ لحظه‌ای خالی نیست؛
+ * پهنایش با نوشته‌ی تازه نرم باز و بسته می‌شود.
  */
 @Composable
-private fun LocationChip(iso: String?, exit: Boolean, live: Boolean) {
+private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: Modifier) {
     val clock = if (live) motionTime() else null
-    val tint by animateColorAsState(if (live) K.Gold else K.Rim, lights(live), label = "ipTint")
-    val dot by animateColorAsState(if (live) K.Gold else K.Sub, lights(live), label = "ipDot")
-    Row(Modifier.hudChip(tint).capsuleSize().padding(horizontal = D.S3), verticalAlignment = Alignment.CenterVertically) {
-        LiveDot(dot) { clock?.let { .72f + .28f * sin(it.value * 2.4f) } ?: 1f }
-        Spacer(Modifier.width(7.dp))
+    val lit = animateFloatAsState(if (live) 1f else 0f, lights(live), label = "ipLit")
+    val shape = RoundedCornerShape(50)
+    val glow = K.Gold
+    val face = lerp(lerp(K.BgMid, K.Frost, .13f), K.Gold, .10f * lit.value)
+    Row(
+        modifier.testTag("chip").height(CHIP_H)
+            .drawBehind {
+                val spread = 3.dp.toPx()
+                val round = CornerRadius(size.height / 2 + spread)
+                if (lit.value > 0f) drawRoundRect(glow.copy(alpha = .13f * lit.value), Offset(-spread, -spread), Size(size.width + spread * 2, size.height + spread * 2), round)
+            }
+            .clip(shape).background(face.copy(alpha = .90f)).border(1.dp, K.Gold.copy(alpha = .25f + .40f * lit.value), shape).capsuleSize()
+            .padding(start = 9.dp, end = D.S3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = K.GoldLight
+        Canvas(Modifier.size(15.dp)) {
+            val beat = clock?.let { .72f + .28f * sin(it.value * 2.4f) } ?: 1f
+            if (lit.value < 1f) placeIcon(ink.copy(alpha = 1f - lit.value))
+            if (lit.value > 0f) {
+                drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .40f * lit.value * beat), Color.Transparent), center, size.width), size.width)
+                shieldIcon(ink.copy(alpha = lit.value * (.55f + .45f * beat)))
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         AnimatedContent(exit to iso, transitionSpec = { stateSwap() }, contentAlignment = startEdge(), label = "ip") { (out, cc) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T(tr(if (out) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
                 Spacer(Modifier.width(5.dp))
-                T(countryName(cc) ?: cc ?: "—", size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
+                T(countryName(cc) ?: cc ?: tr("نامشخص"), size = 11.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 1, fit = true)
             }
         }
     }
+}
+
+/** سنجاق جای کاربر، خطی */
+private fun DrawScope.placeIcon(c: Color) {
+    iconPath("M12 21.4c4.6-4.5 7-8 7-11.4a7 7 0 1 0-14 0c0 3.4 2.4 6.9 7 11.4z", c, 2.1f)
+    iconPath("M12 7.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2z", c, 2.1f)
+}
+
+/** سپر با تیک، خطی */
+private fun DrawScope.shieldIcon(c: Color) {
+    iconPath("M12 2.6l7.6 2.8v5.7c0 4.7-3.1 8.2-7.6 10.3c-4.5-2.1-7.6-5.6-7.6-10.3V5.4z", c, 2.1f)
+    iconPath("M8.5 11.9l2.5 2.5l4.6-4.9", c, 2.1f)
 }
 
 /** نقطه‌ی وضعیت با هاله‌ی نرم؛ [beat] شدت نورش است و فقط هنگام کشیدن خوانده می‌شود */
@@ -340,12 +374,12 @@ private fun stripText(ui: HomeUi): StripText? {
 
 /**
  * کارت باریک: پرچم گرد، اسم کانفیگ، یک خط توضیح، برچسب وضعیت و فلش. جای فلش همیشه هست و وقتی لمس کاری نمی‌کند (وسط وصل یا قطع) فقط کم‌رنگ
- * می‌شود، پس هیچ نوشته‌ای جابه‌جا نمی‌شود. وصل: نقطه و لبه به رنگ تم.
+ * می‌شود، پس هیچ نوشته‌ای جابه‌جا نمی‌شود. وضعیت همیشه به رنگ خود تم است: خاموش ملایم، در حال گذر رنگ دوم، وصل روشن، و هیچ‌وقت خالی نیست.
  */
 @Composable
 private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?) {
     val shape = RoundedCornerShape(D.RL)
-    val state by animateColorAsState(if (conn.live) K.Gold else if (conn.busy) K.Warn else K.Sub, tween(STATE_MS), label = "linkDot")
+    val state by animateColorAsState(if (conn.live) K.Gold else if (conn.busy) K.GoldLight else lerp(K.Sub, K.Gold, .55f), tween(STATE_MS), label = "linkDot")
     val lit by animateFloatAsState(if (conn.live) 1f else 0f, conn.lights(), label = "linkLit")
     val arrow by animateFloatAsState(if (onClick != null) 1f else .25f, tween(STATE_MS), label = "arrow")
     Row(
@@ -354,7 +388,7 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
             .padding(horizontal = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Swap(text.flag, label = "stripFlag") { FlagBadge(it, 30.dp, Color.White.copy(alpha = .22f)) }
+        Swap(text.flag, label = "stripFlag") { FlagBadge(it, 30.dp, K.Frost.copy(alpha = .30f)) }
         Spacer(Modifier.width(D.S2 + 2.dp))
         Column(Modifier.weight(1f)) {
             Swap(text.title, Modifier.fillMaxWidth(), "stripTitle") { T(it, size = 13.5.sp, color = K.Text, weight = FontWeight.Black, maxLines = 1, fit = true) }
@@ -368,13 +402,13 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
         }
         Spacer(Modifier.width(D.S3))
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(state.copy(alpha = .10f)).capsuleSize().padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.testTag("pill").clip(RoundedCornerShape(50)).background(state.copy(alpha = .12f)).border(1.dp, state.copy(alpha = .26f), RoundedCornerShape(50)).capsuleSize().padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LiveDot(state)
             Spacer(Modifier.width(6.dp))
             AnimatedContent(conn, transitionSpec = { stateSwap() }, contentAlignment = startEdge(), label = "linkPill") { l ->
-                T(l.pill, size = 11.sp, color = if (l == UiConnState.Disconnected) K.Sub else K.Text, weight = FontWeight.Bold, maxLines = 1)
+                T(l.pill, size = 11.sp, color = if (l == UiConnState.Disconnected) lerp(K.Sub, K.Frost, .5f) else K.Text, weight = FontWeight.Bold, maxLines = 1)
             }
         }
         Spacer(Modifier.width(D.S2))
@@ -383,11 +417,13 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
 }
 
 /**
- * نوشته‌ی یک وضعیت جایش را به نوشته‌ی بعدی می‌دهد: قبلی زود می‌رود، بعد تازه می‌آید، و پیش از ۳۵۰ میلی‌ثانیه نهایی است؛ دو نوشته هیچ‌وقت با هم
- * خوانده نمی‌شوند. اندازه‌ی کپسول دورش را [capsuleSize] نرم عوض می‌کند.
+ * نوشته‌ی یک وضعیت جایش را به نوشته‌ی بعدی می‌دهد: یکی به همان اندازه پیدا می‌شود که دیگری محو، پس کپسول در هیچ فریمی خالی نیست. اندازه‌ی کپسول دورش
+ * را [capsuleSize] نرم عوض می‌کند.
  */
 internal fun stateSwap(): ContentTransform =
-    ContentTransform(fadeIn(tween(230, delayMillis = 120, easing = LinearOutSlowInEasing)), fadeOut(tween(90)), sizeTransform = null)
+    ContentTransform(fadeIn(tween(SWAP_MS, easing = LinearEasing)), fadeOut(tween(SWAP_MS, easing = LinearEasing)), sizeTransform = null)
+
+private const val SWAP_MS = 180
 
 /**
  * لبه‌ی شروع نوشته، برای [AnimatedContent]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی

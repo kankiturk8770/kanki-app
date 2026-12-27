@@ -16,6 +16,11 @@ object MapData {
     var countries: List<Country>? = null
         private set
 
+    /** عکس کل جهان زیر حرکت دوربین ([worldSheet])؛ همراه [countries] آماده می‌شود */
+    @Volatile
+    internal var world: LandSheet? = null
+        private set
+
     /** نقطه‌ی برچسب هر کشور (LABEL_Y / LABEL_X در Natural Earth؛ داخل خاک اصلی کشور، نه وسط جعبه‌اش) */
     private val labels = java.util.concurrent.ConcurrentHashMap<String, Geo>()
 
@@ -42,6 +47,7 @@ object MapData {
                 val g = f.optJSONObject("geometry") ?: continue
                 val coords = g.optJSONArray("coordinates") ?: continue
                 val path = Path()
+                val border = Path()
                 var mnX = 999f; var mxX = -999f; var mnY = 999f; var mxY = -999f
                 // نقشه‌ی دقیق (50m) است؛ نقطه‌هایی که کمتر از ۰٫۰۶ درجه با قبلی فاصله دارند حذف می‌شوند تا رسم سبک بماند
                 fun addRing(r: JSONArray) {
@@ -49,9 +55,14 @@ object MapData {
                     for (k in 0 until r.length()) {
                         val pt = r.optJSONArray(k) ?: continue
                         val x = pt.optDouble(0).toFloat(); val y = pt.optDouble(1).toFloat()
-                        if (k == 0) path.moveTo(x, -y)
-                        else if (k == r.length() - 1 || kotlin.math.abs(x - px) + kotlin.math.abs(y - py) > .06f) path.lineTo(x, -y)
-                        else continue
+                        when {
+                            k == 0 -> { path.moveTo(x, -y); border.moveTo(x, -y) }
+                            k == r.length() - 1 || kotlin.math.abs(x - px) + kotlin.math.abs(y - py) > .06f -> {
+                                path.lineTo(x, -y)
+                                if (seam(px, py, x, y)) border.moveTo(x, -y) else border.lineTo(x, -y)
+                            }
+                            else -> continue
+                        }
                         px = x; py = y
                         mnX = minOf(mnX, x); mxX = maxOf(mxX, x); mnY = minOf(mnY, y); mxY = maxOf(mxY, y)
                     }
@@ -64,16 +75,21 @@ object MapData {
                         for (r in 0 until poly.length()) poly.optJSONArray(r)?.let { addRing(it) }
                     }
                 }
-                out.add(Country(iso.uppercase(), path, mnX, mxX, mnY, mxY))
+                out.add(Country(iso.uppercase(), path, border, mnX, mxX, mnY, mxY))
             }
         } catch (e: java.io.IOException) {
             android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
         } catch (e: org.json.JSONException) {
             android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
         }
+        world = worldSheet(out)
         countries = out
         return out
     }
+
+    /** پاره‌خطی که مرز واقعی نیست، فقط جای بریدن داده روی خط ۱۸۰ درجه یا خود قطب است */
+    private fun seam(x0: Float, y0: Float, x1: Float, y1: Float): Boolean =
+        (kotlin.math.abs(x0) > 179.99f && kotlin.math.abs(x1) > 179.99f) || (y0 < -89.9f && y1 < -89.9f)
 }
 
 /** موقعیت یک IP: مختصات، کد کشور و شهر */

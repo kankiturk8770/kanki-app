@@ -1,6 +1,7 @@
 package cafe.kankipro.vpn
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import kotlin.math.PI
@@ -8,13 +9,13 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-// نقشه‌ی جهان: داده‌های جغرافیایی، قاب نقشه و هندسه‌ی کمان (رسم: WorldMapUi.kt؛ خواندن فایل نقشه: MapView.kt)
+// نقشه‌ی جهان: داده‌های جغرافیایی، پنجره‌ی نقشه و هندسه‌ی کمان (دوربین: MapCamera.kt؛ رسم: WorldMapUi.kt و MapLand.kt؛ خواندن فایل نقشه: MapView.kt)
 
 /** یک نقطه‌ی جغرافیایی */
 data class Geo(val lat: Double, val lon: Double)
 
-/** یک کشور: کد ISO و مسیر مرزهایش (در فضای طول/عرض جغرافیایی: x = lon , y = -lat) */
-class Country(val iso: String, val path: Path, val minLon: Float, val maxLon: Float, val minLat: Float, val maxLat: Float)
+/** یک کشور: کد ISO، شکل خاکش و خط مرزش (در فضای طول/عرض جغرافیایی: x = lon , y = -lat)؛ خط مرز آن‌جا که داده روی ۱۸۰ درجه بریده شده باز است */
+class Country(val iso: String, val path: Path, val border: Path, val minLon: Float, val maxLon: Float, val minLat: Float, val maxLat: Float)
 
 /** پرچم ایموجی از روی کد ISO (DE → 🇩🇪) */
 fun flagEmoji(iso: String?): String? {
@@ -78,44 +79,29 @@ private fun knownGeo(iso: String?): Geo? = when (iso?.uppercase()) {
 
 data class MapPin(val geo: Geo, val iso: String?, val selected: Boolean)
 
-/** پنجره‌ی نقشه در فضای طول/عرض جغرافیایی: لبه‌ی چپ و راست (lon0, lon1)، بالا و پایین (lat0 > lat1) */
+/** همان طول جغرافیایی، با چند دور کامل زمین کمتر یا بیشتر، تا نزدیک‌ترین به [to] باشد (ژاپن از دید آمریکا آن طرف اقیانوس آرام است، نه آن سر نقشه) */
+internal fun nearLon(lon: Double, to: Double): Double = lon + 360.0 * Math.rint((to - lon) / 360.0)
+
+/**
+ * پنجره‌ی نقشه در فضای طول/عرض جغرافیایی: لبه‌ی چپ و راست (lon0, lon1)، بالا و پایین (lat0 > lat1). نقشه دور زمین بسته است: طول‌ها می‌توانند از ۱۸۰
+ * درجه بگذرند و هر نقطه همیشه در نزدیک‌ترین تکرارش به وسط پنجره دیده می‌شود.
+ */
 data class MapView(val lon0: Double, val lon1: Double, val lat0: Double, val lat1: Double) {
+    val lon: Double get() = (lon0 + lon1) / 2
+
     /** جای یک نقطه روی قابی به اندازه‌ی w × h (پیکسل) */
     fun project(g: Geo, w: Float, h: Float): Offset =
-        Offset(((g.lon - lon0) / (lon1 - lon0) * w).toFloat(), ((lat0 - g.lat) / (lat0 - lat1) * h).toFloat())
+        Offset(((nearLon(g.lon, lon) - lon0) / (lon1 - lon0) * w).toFloat(), ((lat0 - g.lat) / (lat0 - lat1) * h).toFloat())
 
-    fun lerp(o: MapView, t: Float) = MapView(lon0 + (o.lon0 - lon0) * t, lon1 + (o.lon1 - lon1) * t, lat0 + (o.lat0 - lat0) * t, lat1 + (o.lat1 - lat1) * t)
-}
+    /** همین پنجره، در نزدیک‌ترین تکرارش به [o] */
+    fun near(o: MapView): MapView = (nearLon(lon, o.lon) - lon).let { if (it == 0.0) this else copy(lon0 = lon0 + it, lon1 = lon1 + it) }
 
-/**
- * حاشیه‌ی امن قاب نقشه (سهم از ارتفاع/پهنا): بالا ۲۸٪ برای میله، پرچم و برچسب سرور، کناره‌ها و پایین ۱۸٪، تا هیچ پرچم، میله یا
- * برچسبی به لبه‌ی کارت نرسد.
- */
-const val SAFE_TOP = .28
-const val SAFE_SIDE = .18
-const val SAFE_BOTTOM = .18
-
-/**
- * نمایی که همه‌ی `pts` را داخل ناحیه‌ی امن نشان می‌دهد، کاملاً از روی خود نقاط (مکان واقعی شما و سرور؛ هیچ کشور یا منطقه‌ی
- * ثابتی): مرکز = وسط جعبه‌ی نقاط، بزرگ‌نمایی = تا جایی که جعبه با حاشیه‌ها جا شود و هیچ‌وقت تنگ‌تر از `minSpan` درجه (زوم
- * متعادل، بی بزرگ‌نمایی بیش از حد). نسبت پهنا به ارتفاع همان قاب است، پس درجه‌ها در هر دو جهت هم‌اندازه می‌مانند.
- */
-fun frameView(pts: List<Geo>, aspect: Double, minSpan: Double, top: Double = SAFE_TOP, side: Double = SAFE_SIDE, bottom: Double = SAFE_BOTTOM): MapView {
-    val list = pts.ifEmpty { listOf(Geo(30.0, 40.0)) }
-    val lonMin = list.minOf { it.lon }; val lonMax = list.maxOf { it.lon }
-    val latMin = list.minOf { it.lat }; val latMax = list.maxOf { it.lat }
-    val fx = 1.0 - 2 * side
-    val fy = 1.0 - top - bottom
-    var w = maxOf(lonMax - lonMin, minSpan) / fx
-    var h = maxOf(latMax - latMin, minSpan / aspect) / fy
-    if (w / h < aspect) w = h * aspect else h = w / aspect
-    // جهان بیشتر از ۳۶۰ در ۱۸۰ درجه نیست
-    if (w > 360.0) { w = 360.0; h = w / aspect }
-    val cx = (lonMin + lonMax) / 2
-    // جعبه‌ی نقاط درست وسط نوار امن (بین ۲۸٪ بالا و ۱۸٪ پایین) می‌نشیند
-    val cy = (latMin + latMax) / 2
-    val lat0 = cy + h * (top + fy / 2)
-    return MapView(cx - w / 2, cx + w / 2, lat0, lat0 - h)
+    /** بین دو پنجره؛ نقطه‌ای که در هر دو پیداست، در تمام راه هم پیداست */
+    fun lerp(o: MapView, t: Float) = when {
+        t <= 0f -> this
+        t >= 1f -> o
+        else -> MapView(lon0 + (o.lon0 - lon0) * t, lon1 + (o.lon1 - lon1) * t, lat0 + (o.lat0 - lat0) * t, lat1 + (o.lat1 - lat1) * t)
+    }
 }
 
 /** بلندی کمان نسبت به فاصله‌ی دو سر */
@@ -149,9 +135,10 @@ internal const val YOU_WAVE = 11f
 
 /**
  * گوشه‌ی بالا-چپ نوشته‌ی «شما» به اندازه‌ی [label] کنار نقطه‌ی [you]: درست در جهت مخالف [leave] (راهی که کمان از شما بیرون می‌رود؛ بی کمان: زیر
- * نقطه)، با فاصله‌ی [gap] از آن. اگر آن طرف در قاب جا نشد، نزدیک‌ترین جهتی که جا می‌شود و هنوز روی کمان نیست.
+ * نقطه)، با فاصله‌ی [gap] از آن. اگر آن طرف در قاب جا نشد یا روی یکی از [busy] (سنجاق سرور، چیپ گوشه) افتاد، نزدیک‌ترین جهتی که جا می‌شود و هنوز
+ * روی کمان نیست.
  */
-internal fun youLabel(you: Offset, leave: Offset, label: Size, gap: Float, frame: Size, inset: Float): Offset {
+internal fun youLabel(you: Offset, leave: Offset, label: Size, gap: Float, frame: Size, inset: Float, busy: List<Rect> = emptyList()): Offset {
     val far = leave.getDistance()
     val away = if (far < .001f) Offset(0f, 1f) else -leave / far
     fun at(u: Offset): Offset {
@@ -159,7 +146,7 @@ internal fun youLabel(you: Offset, leave: Offset, label: Size, gap: Float, frame
         val c = you + u * (gap + abs(u.x) * label.width / 2 + abs(u.y) * label.height / 2)
         return Offset(c.x - label.width / 2, c.y - label.height / 2)
     }
-    fun fits(o: Offset) = o.x >= inset && o.y >= inset && o.x + label.width <= frame.width - inset && o.y + label.height <= frame.height - inset
+    fun fits(o: Offset) = o.x >= inset && o.y >= inset && o.x + label.width <= frame.width - inset && o.y + label.height <= frame.height - inset && busy.none { it.overlaps(Rect(o, label)) }
     for (turn in listOf(0f, 25f, -25f, 50f, -50f, 75f, -75f, 90f, -90f)) {
         val r = turn * PI.toFloat() / 180f
         val o = at(Offset(away.x * cos(r) - away.y * sin(r), away.x * sin(r) + away.y * cos(r)))
@@ -170,15 +157,6 @@ internal fun youLabel(you: Offset, leave: Offset, label: Size, gap: Float, frame
         o.x.coerceIn(inset, (frame.width - label.width - inset).coerceAtLeast(inset)),
         o.y.coerceIn(inset, (frame.height - label.height - inset).coerceAtLeast(inset)),
     )
-}
-
-/** دو گوشه‌ی امن ایران (شمال غرب و جنوب شرق): برای کاربر داخل ایران همیشه در قاب‌اند، تا «شما» هیچ‌جای کشور لب نقشه نیفتد */
-private val IRAN = listOf(Geo(39.0, 45.0), Geo(25.8, 61.2))
-
-/** نقطه‌هایی که با «شما» ([you]) باید در قاب باشند */
-internal fun safePoints(you: Geo?, userIso: String?): List<Geo> {
-    val inside = if (userIso != null) userIso.equals("IR", ignoreCase = true) else you != null && you.lat in 25.0..39.8 && you.lon in 44.0..63.4
-    return if (you != null && inside) IRAN else emptyList()
 }
 
 /** بسته‌های نور روی کمان: چند تا، فاصله‌ی راه افتادنشان و زمان یک سفر (ثانیه) */

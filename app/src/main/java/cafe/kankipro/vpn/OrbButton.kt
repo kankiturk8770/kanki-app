@@ -12,7 +12,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -52,6 +51,21 @@ internal fun orbReach(orb: Dp): Dp = orb / 2 * (RING_REACH - 1f)
 /** لمس: دکمه نرم به داخل می‌رود و برمی‌گردد. هیچ‌وقت از اندازه‌ی خودش بزرگ‌تر نمی‌شود، پس حلقه‌ها به دو حالت کناری نزدیک نمی‌شوند */
 private const val PRESSED = .965f
 private val pressSpring = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow, visibilityThreshold = .0005f)
+
+/** نشان وسط از پاور به دسته‌ی بازی؛ کمتر از کوتاه‌ترین «در حال اتصال» ([UiConnState.leastMs]) */
+private const val PAD_MS = 220
+
+/**
+ * سهم دسته‌ی بازی در نشان وسط (۰: پاور). در گیمینگ با شروع اتصال نرم جای پاور را می‌گیرد و پیش از پایان کوتاه‌ترین «در حال اتصال» کامل است؛ اگر تونل بی
+ * این گذر زنده شود همان فریم. پس بالای زمان اتصال هیچ‌وقت پاور دیده نمی‌شود.
+ */
+@Composable
+internal fun padShare(mode: KMode, conn: UiConnState): State<Float> {
+    val game = mode == KMode.GAME
+    val soft = animateFloatAsState(if (game && conn != UiConnState.Disconnected) 1f else 0f, tween(PAD_MS, easing = FastOutSlowInEasing), label = "pad")
+    val whole = rememberUpdatedState(game && conn.live)
+    return remember(soft) { derivedStateOf { if (whole.value) 1f else soft.value } }
+}
 
 /** خط‌های ریز شیار خاموش؛ هر چهارمی بلندتر */
 private const val TICKS = 48
@@ -107,6 +121,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
     }
     // ۱.۳۴: گذار نرم بین حالت عادی و گیمینگ (نور، ضربان و نشان وسط تدریجی عوض می‌شوند) و موج شیشه‌ای لمس
     val gameA by animateFloatAsState(if (ui.mode == KMode.GAME) 1f else 0f, tween(700, easing = FastOutSlowInEasing), label = "gameMorph")
+    val pad = padShare(ui.mode, conn)
     // چرخش فقط تا وقتی نوری روشن است پیش می‌رود؛ خاموش هیچ فریمی خواسته نمی‌شود
     val spin = remember { OrbSpin() }
     val lit by remember { derivedStateOf { onA > 0f || conA > 0f } }
@@ -159,7 +174,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
             val sc = c + Offset(0f, r * .06f)
             drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent), sc, r * 1.04f), r * 1.04f, sc)
             // ---- صفحه‌ی شیشه‌ای تیره و حلقه‌های نازک هم‌مرکز
-            drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .10f), lerp(K.BgMid, Color.Black, .42f)), startY = c.y - r, endY = c.y + r), r, c)
+            drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, K.Frost, .15f), lerp(K.BgMid, Color.Black, .42f)), startY = c.y - r, endY = c.y + r), r, c)
             drawCircle(Brush.verticalGradient(listOf(K.Rim.copy(alpha = .30f), K.Rim.copy(alpha = .05f)), startY = c.y - r, endY = c.y + r), r - .5f * u, c, style = Stroke(u))
             // خاموش: لبه‌ی دکمه یک حلقه‌ی نئونی آرام از دو رنگ تم است
             if (idle > .01f) {
@@ -235,9 +250,10 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
                 // حلقه‌ی نازک داخلی با همان ضربان هاله
                 drawCircle(ac2.copy(alpha = (.10f + .22f * breathe) * cometA), inner, c, style = Stroke(1.2f * u))
             }
-            // ---- گنبد گود وسط: بالا تیره (سایه‌ی لبه رویش)، پایین کمی روشن
+            // ---- گنبد گود وسط: وسطش عمق دارد و به رنگ خود تم زنده است، نه خاکستری؛ بالا تیره (سایه‌ی لبه رویش)، پایین کمی روشن
             val dr = r * DOME
-            drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .62f), lerp(K.BgMid, Color.White, .055f)), startY = c.y - dr, endY = c.y + dr), dr, c)
+            drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .55f), lerp(K.BgMid, K.Frost, .09f)), startY = c.y - dr, endY = c.y + dr), dr, c)
+            drawCircle(Brush.radialGradient(0f to ac.copy(alpha = .17f), .55f to ac.copy(alpha = .07f), 1f to Color.Transparent, center = c - Offset(0f, dr * .18f), radius = dr), dr, c)
             drawCircle(Brush.radialGradient(.62f to Color.Transparent, 1f to Color.Black.copy(alpha = .42f), center = c + Offset(0f, dr * .10f), radius = dr * 1.08f), dr, c)
             drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .10f * idle + .10f * onA + .11f * conA), Color.Transparent), Offset(c.x, c.y + dr * .9f), dr * 1.2f), dr, c)
             drawCircle(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .5f), K.Rim.copy(alpha = .22f)), startY = c.y - dr, endY = c.y + dr), dr, c, style = Stroke(1.1f * u))
@@ -267,7 +283,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
         val k = s.coerceAtMost(1.1f)
         // کمی بالاتر از مرکز: گنبد پایین نوشته‌ها باریک می‌شود و دو سر «لمس برای قطع» به لبه‌اش نزدیک می‌شد
         Column(Modifier.offset(y = -(2.dp * s)).width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
-            PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { gameA })
+            PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { pad.value })
             Spacer(Modifier.height(3.dp * s))
             AnimatedContent(OrbWords.of(conn, ui.mode), transitionSpec = { orbSwap() }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -307,17 +323,17 @@ private fun DrawScope.tails(n: Int, r: Float, w: Float, span: Float, from: Color
 }
 
 /**
- * عوض شدن نوشته‌ی وسط، سر جای خودش: قبلی زود محو می‌شود و بعدی، کمی کوچک‌تر، همان‌جا نرم پیدا می‌شود و به اندازه‌ی خودش می‌رسد. هیچ نوشته‌ای بالا یا
- * پایین نمی‌رود و از گنبد بیرون نمی‌زند.
+ * عوض شدن نوشته‌ی وسط، سر جای خودش: اول قبلی کامل محو می‌شود و تازه بعد نوشته‌ی بعدی، کمی کوچک‌تر، همان‌جا نرم پیدا می‌شود؛ پس زمان اتصال هیچ‌وقت روی
+ * «در حال قطع» نمی‌افتد. هیچ نوشته‌ای بالا یا پایین نمی‌رود و از گنبد بیرون نمی‌زند.
  */
 private fun orbSwap(): ContentTransform = ContentTransform(
-    fadeIn(tween(220, delayMillis = 80)) + scaleIn(tween(WORDS_MS, WORDS_AT_MS, FastOutSlowInEasing), initialScale = .92f),
-    fadeOut(tween(90)) + scaleOut(tween(90), targetScale = .96f),
-    sizeTransform = SizeTransform(clip = false) { _, _ -> tween(WORDS_MS, WORDS_AT_MS, FastOutSlowInEasing) },
+    fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS, LinearOutSlowInEasing)) + scaleIn(tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing), initialScale = .95f),
+    fadeOut(tween(WORDS_OUT_MS)),
+    sizeTransform = SizeTransform(clip = false) { _, _ -> tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing) },
 )
 
-private const val WORDS_MS = 240
-private const val WORDS_AT_MS = 70
+private const val WORDS_OUT_MS = 110
+private const val WORDS_IN_MS = 180
 
 /** نوشته‌های وسط دکمه: اسم وضعیت (null: وصل است و زمان اتصال جایش می‌آید) و خط کوچک زیرش */
 private data class OrbWords(val title: String?, val hint: String, val busy: Boolean, val lit: Boolean) {
@@ -349,11 +365,11 @@ internal const val DOME = .66f
 private const val TEXT_W = .50f
 
 /**
- * نشان پاور وسط دکمه‌ی اتصال (۱.۳۲، به‌جای کلید): عدسی شیشه‌ای کوچک با لبه‌ی براق. خاموش خاکستری؛ در حال اتصال و وصل آیکون به رنگ اتصال
- * در می‌آید و نور نرمی داخل عدسی بالا می‌آید.
+ * نشان وسط دکمه‌ی اتصال (۱.۳۲، به‌جای کلید): عدسی شیشه‌ای کوچک با لبه‌ی براق. خاموش: پاور روشن و زنده با ته‌رنگ تم؛ در حال اتصال و وصل به رنگ اصلی
+ * تم در می‌آید و نور نرمی داخل عدسی بالا می‌آید. [pad]: سهم دسته‌ی بازی به‌جای پاور (گیمینگ).
  */
 @Composable
-private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Float, game: () -> Float) {
+private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Float, pad: () -> Float) {
     Canvas(Modifier.size(d)) {
         val onA = on()
         val conA = connecting()
@@ -365,8 +381,8 @@ private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Flo
         val lit = (.55f * conA + onA).coerceAtMost(1f)
         if (lit > .01f) drawCircle(ac.copy(alpha = .22f * lit), r + 1.5f * u, c, style = Stroke(3f * u))
         // عدسی همیشه شیشه‌ی تیره می‌ماند (وصل: بی رنگ پر و بی سایه روی نشان)؛ فقط خود نشان روشن و نئونی می‌شود
-        drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.White, .16f), lerp(K.BgMid, Color.Black, .5f))), r, c)
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .22f), Color.Transparent), Offset(c.x - r * .3f, c.y - r * .5f), r * .9f), r, c)
+        drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, K.Frost, .24f), lerp(K.BgMid, Color.Black, .5f))), r, c)
+        drawCircle(Brush.radialGradient(listOf(K.Frost.copy(alpha = .26f), Color.Transparent), Offset(c.x - r * .3f, c.y - r * .5f), r * .9f), r, c)
         if (lit > .01f) drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .20f * lit), ac.copy(alpha = .07f * lit), Color.Transparent), c, r), r, c)
         drawCircle(Brush.verticalGradient(listOf(lerp(K.Rim.copy(alpha = .35f), ac, .6f * lit), K.Rim.copy(alpha = .05f))), r - .5f * u, c, style = Stroke(u))
         // برق لبه‌ی شیشه: یک کمان روشن بالا و بازتاب کم‌رنگش پایین
@@ -374,17 +390,17 @@ private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Flo
         val box = Size((r - 1.4f * u) * 2, (r - 1.4f * u) * 2)
         drawArc(lerp(K.Rim, Color.White, .6f).copy(alpha = .38f + .22f * lit), 212f, 74f, false, rim, box, style = Stroke(1.1f * u, cap = StrokeCap.Round))
         drawArc(lerp(K.Rim, ac, .5f).copy(alpha = .14f + .22f * lit), 40f, 60f, false, rim, box, style = Stroke(u, cap = StrokeCap.Round))
-        val ic = lerp(lerp(K.Sub, ac, conA), lerp(ac, Color.White, .18f), onA)
+        val ic = lerp(lerp(lerp(K.Frost, Color.White, .30f), ac, conA), lerp(ac, Color.White, .18f), onA)
         val glowC = ac.copy(alpha = .20f * onA)
-        // پاور و دسته‌ی بازی با گذار نرم (گیمینگ: دسته‌ی بازی؛ بقیه: پاور)؛ وصل: نشان نئونی روشن با هاله‌ی نرم
-        val pad = onA * game()
-        if (pad < .99f) inset(size.width * .19f) {
-            if (onA > .01f) iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", glowC.copy(alpha = glowC.alpha * (1f - pad)), 4.4f)
-            iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", ic.copy(alpha = ic.alpha * (1f - pad)), 2.2f)
+        // پاور و دسته‌ی بازی با گذار نرم؛ وصل: نشان نئونی روشن با هاله‌ی نرم
+        val game = pad()
+        if (game < .99f) inset(size.width * .19f) {
+            if (onA > .01f) iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", glowC.copy(alpha = glowC.alpha * (1f - game)), 4.4f)
+            iconPath("M12 3v9M17.7 6.3a8 8 0 1 1-11.4 0", ic.copy(alpha = ic.alpha * (1f - game)), 2.2f)
         }
-        if (pad > .01f) inset(size.width * .17f) {
-            modeLogo(KMode.GAME, glowC.copy(alpha = glowC.alpha * pad))
-            modeLogo(KMode.GAME, ic.copy(alpha = ic.alpha * pad))
+        if (game > .01f) inset(size.width * .17f) {
+            modeLogo(KMode.GAME, glowC.copy(alpha = glowC.alpha * game))
+            modeLogo(KMode.GAME, ic.copy(alpha = ic.alpha * game))
         }
     }
 }

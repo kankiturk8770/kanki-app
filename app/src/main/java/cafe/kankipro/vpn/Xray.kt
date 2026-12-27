@@ -50,7 +50,8 @@ object XrayCfg {
     }
 
     /**
-     * نوع کوتاه یک لینک برای کارت‌ها: پروتکل، ترنسپورت (TCP ساده گفته نمی‌شود) و حداکثر یک نشانه («VLESS XHTTP · CDN»، «VLESS · Reality»).
+     * نوع کوتاه یک لینک برای کارت‌ها: پروتکل، ترنسپورت (TCP ساده گفته نمی‌شود) و حداکثر یک نشانه («VLESS WS · CDN»، «VLESS · Reality»). XHTTP راه خود
+     * VLESS است و تنها گفته می‌شود («XHTTP · Reality»)، تا جای وضعیت سرور کنارش بماند.
      * [via]: راهی که پنل برای این لینک گفته. لینک خراب فقط اسم پروتکلش را دارد؛ خطایش هنگام وصل شدن گفته می‌شود.
      */
     fun kindLabel(link: String, via: String = ""): String {
@@ -65,12 +66,18 @@ object XrayCfg {
             else -> null
         }
         val mark = if (via == "cdn") "CDN" else "Reality".takeIf { security.equals("reality", ignoreCase = true) }
-        val base = protoName(l).let { if (it == "Shadowsocks" && transport != null && mark != null) "SS" else it }
+        val base = protoName(l).let {
+            when {
+                it == "Shadowsocks" && transport != null && mark != null -> "SS"
+                it == "VLESS" && transport == "XHTTP" -> null
+                else -> it
+            }
+        }
         return listOfNotNull(listOfNotNull(base, transport).joinToString(" "), mark).joinToString(" · ")
     }
 
     /**
-     * کوتاه‌ترین اسم گویای یک نوع ([kindLabel]) برای کارت خانه: نشانه‌اش («VLESS XHTTP · Reality» ← «Reality»، «Trojan · CDN» ← «CDN»)، وگرنه
+     * کوتاه‌ترین اسم گویای یک نوع ([kindLabel]) برای کارت خانه: نشانه‌اش («XHTTP · Reality» ← «Reality»، «Trojan · CDN» ← «CDN»)، وگرنه
      * ترنسپورتش («VLESS gRPC» ← «gRPC»)، وگرنه خود پروتکل («VLESS»).
      */
     fun routeLabel(kind: String): String = kind.substringAfterLast('·').trim().substringAfterLast(' ')

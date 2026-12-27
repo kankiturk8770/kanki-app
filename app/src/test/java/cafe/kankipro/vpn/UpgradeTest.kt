@@ -4,11 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,38 +18,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 1.46: the map frames the real origin and the server inside the safe area for any pair of countries; rapid taps pass the
- * gate once; automatic anti-filter races each stage and cancels the losers; the two modes and the picker.
+ * 1.46: every country has a place on the map (how it is framed: [WorldMapTest]); rapid taps pass the gate once; automatic anti-filter races each
+ * stage and cancels the losers; the two modes and the picker.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class UpgradeTest {
     @After fun lang() { LangState.lang = "fa" }
-
-    private val tehran = Geo(35.7, 51.4)
-    private val istanbul = Geo(41.0, 29.0)
-    private val stockholm = Geo(59.3, 18.1)
-    private val frankfurt = Geo(50.1, 8.7)
-    private val washington = Geo(39.0, -77.0)
-
-    @Test
-    fun any_origin_and_server_sit_inside_the_safe_area() {
-        val pairs = listOf(tehran to stockholm, tehran to istanbul, istanbul to tehran, frankfurt to washington, tehran to tehran, Geo(-33.9, 151.2) to Geo(1.35, 103.8))
-        for ((w, h) in listOf(320f to 140f, 360f to 210f, 400f to 120f)) for ((you, srv) in pairs) {
-            val v = frameView(listOf(you, srv), (w / h).toDouble(), 16.0)
-            for (g in listOf(you, srv)) {
-                val o = v.project(g, w, h)
-                assertTrue("$you→$srv x=${o.x} in $w", o.x >= w * SAFE_SIDE.toFloat() - .5f && o.x <= w * (1 - SAFE_SIDE).toFloat() + .5f)
-                assertTrue("$you→$srv y=${o.y} in $h", o.y >= h * SAFE_TOP.toFloat() - .5f && o.y <= h * (1 - SAFE_BOTTOM).toFloat() + .5f)
-            }
-            // moderate zoom: never tighter than the minimum span, and the view follows the points (no fixed region)
-            assertTrue(v.lon1 - v.lon0 >= 16.0 / (1 - 2 * SAFE_SIDE) - 1e-6)
-            val cx = (v.lon0 + v.lon1) / 2
-            assertEquals((you.lon + srv.lon) / 2, cx, 1e-6)
-        }
-        // an origin in Iran is not framed like one in Germany
-        assertNotEquals(frameView(listOf(tehran, stockholm), 2.0, 16.0), frameView(listOf(frankfurt, stockholm), 2.0, 16.0))
-    }
 
     @Test
     fun every_country_has_a_place_and_iran_is_tehran() {

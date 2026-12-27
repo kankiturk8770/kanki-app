@@ -166,7 +166,7 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                         val g = m.dp.toPx()
                         drawRoundRect(K.Gold.copy(alpha = a), Offset(-g, -g), Size(size.width + g * 2, size.height + g * 2), CornerRadius(size.height / 2 + g))
                     }
-                }, onClick = act.renew)
+                }, icon = { crownGlyph(it) }, onClick = act.renew)
                 Spacer(Modifier.height(gap + D.S2))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
                     CopyTile(act.copyCode)
@@ -268,7 +268,7 @@ private fun StatusPill(on: Boolean, text: String) {
     }
 }
 
-/** یک کار فرعی: کاشی شیشه‌ای کم‌رنگ، آیکون بالا و اسم زیرش؛ هر سه هم‌اندازه. busy: در حال انجام، تا تمام شدنش دوباره زده نمی‌شود */
+/** یک کار فرعی: کاشی شیشه‌ای هم‌ته‌رنگ تم، آیکون بالا و اسم زیرش؛ هر سه هم‌اندازه. busy: در حال انجام، تا تمام شدنش دوباره زده نمی‌شود */
 @Composable
 private fun RowScope.ActionTile(label: String, onClick: () -> Unit, busy: Boolean = false, icon: @Composable () -> Unit) {
     val ink by animateColorAsState(if (busy) K.Sub else K.Text, stateTween(), label = "tile")
@@ -384,7 +384,7 @@ fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifie
         KCard(
             Modifier.safeEdges().padding(D.PagePad).then(modifier).widthIn(max = 420.dp).fillMaxWidth()
                 .tapOutside { }, // لمس خود کارت آن را نمی‌بندد
-            padding = D.S5, radius = D.RX, border = K.Red.copy(alpha = .45f),
+            padding = D.S5, radius = D.RX, border = K.Gold.copy(alpha = .45f),
         ) {
             T("از حساب خارج می‌شوید؟", size = 17.sp, color = K.Text, weight = FontWeight.Black)
             Spacer(Modifier.height(D.S2))

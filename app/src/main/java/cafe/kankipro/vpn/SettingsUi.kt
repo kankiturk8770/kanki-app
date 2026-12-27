@@ -283,7 +283,7 @@ private fun ThemeCard(p: KankiThemePalette, sel: Boolean, modifier: Modifier, on
         Canvas(
             Modifier.fillMaxWidth().height(88.dp).clip(shape)
                 .background(Brush.verticalGradient(listOf(p.bgTop, p.bgMid, p.bgBottom)))
-                .border((1f + .6f * on).dp, lerp(Color.White.copy(alpha = .14f), p.gold, on), shape),
+                .border((1f + .6f * on).dp, lerp(p.gold.copy(alpha = .28f), p.gold, on), shape),
         ) {
             val u = 1.dp.toPx()
             val top = Offset(center.x, 0f)

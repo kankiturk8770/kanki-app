@@ -324,7 +324,7 @@ private fun GuideBubble(
     KCard(modifier.widthIn(max = BUBBLE_MAX).fillMaxWidth(), padding = if (tight) D.S4 else D.S5, border = K.Gold.copy(alpha = .7f)) {
         Row(Modifier.fillMaxWidth().height(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             guideSteps.indices.forEach { i ->
-                Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (i <= idx) K.Gold else Color.White.copy(alpha = .12f)))
+                Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (i <= idx) K.Gold else K.Frost.copy(alpha = .20f)))
             }
         }
         Spacer(Modifier.height(gap))

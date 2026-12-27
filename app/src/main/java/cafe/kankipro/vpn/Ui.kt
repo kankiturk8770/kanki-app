@@ -69,7 +69,8 @@ class KankiThemePalette(
 
 /**
  * هر تم فقط یک زمینه و یک خانواده‌ی رنگ دارد و بقیه از همین‌ها ساخته می‌شوند، تا کل برنامه یکدست بماند. زمینه‌ها همه اوبسیدین تیره‌اند
- * (حدود ‎#0A0A0A‎) با ته‌رنگ خیلی کم همان تم، و متن‌ها و لبه‌ها خاکستری خنثی: هیچ آبی یا سبزی از یک تم به تم دیگر نمی‌رسد.
+ * (حدود ‎#0A0A0A‎) با ته‌رنگ خیلی کم همان تم، و نوشته‌های فرعی و تب‌های خاموش هم خاکستری مرده نیستند و کمی از رنگ اصلی همان تم دارند: هیچ آبی یا سبزی
+ * از یک تم به تم دیگر نمی‌رسد.
  */
 private fun glassTheme(
     id: String, bg: Long, primary: Long, second: Long, fill: Long, fillEnd: Long, onPrimary: Long, direct: Long, tunnel: Long,
@@ -78,7 +79,7 @@ private fun glassTheme(
     val a = Color(primary)
     return KankiThemePalette(
         id, a, lerp(a, Color.White, .40f), lerp(a, Color.Black, .45f),
-        lerp(b, Color.Black, .55f), Color(0xFFF4F4F5), Color(0xFFAFAFB2),
+        lerp(b, Color.Black, .55f), Color(0xFFF4F4F5), lerp(Color(0xFFB4B4B6), a, .16f),
         lerp(b, Color.White, .035f), b, lerp(b, Color.Black, .45f),
         lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.Black, .30f).copy(alpha = .96f),
         gold2 = Color(second),
@@ -89,14 +90,14 @@ private fun glassTheme(
 
 /** چهار تم برنامه؛ اولی پیش‌فرض است و هر تم ذخیره‌شده‌ی نسخه‌های قبل که دیگر نیست هم به همان می‌رسد ([AppState]) */
 val Themes: List<KankiThemePalette> = listOf(
-    // زمرد؛ رنگ دوم سبزآبی، تانل آبی آسمانی
-    glassTheme("kanki", 0xFF0A0B0A, 0xFF22E584, 0xFF14C9B0, 0xFF22E584, 0xFF13B673, 0xFF06140D, 0xFF22E584, 0xFF58B4FF),
+    // زمرد؛ رنگ دوم سبزآبی، تانل فیروزه‌ای روشن از همان خانواده
+    glassTheme("kanki", 0xFF0A0B0A, 0xFF22E584, 0xFF14C9B0, 0xFF22E584, 0xFF13B673, 0xFF06140D, 0xFF22E584, 0xFF52D6EC),
     // سرخ گدازه؛ رنگ دوم اخگری، تانل کهربایی. رویه‌ی دکمه کمی تیره‌تر از خود سرخ است تا نوشته‌ی سفید رویش خوانا بماند (۴.۵ به ۱)
     glassTheme("vulcan", 0xFF0E090A, 0xFFF03E47, 0xFFFF7A4A, 0xFFD92F3A, 0xFFAE1D33, 0xFFFFFFFF, 0xFFFF6A70, 0xFFFFB648),
-    // طلای مات روی زمینه‌ی تقریباً سیاه؛ رنگ دوم برنز، تانل پلاتینی
-    glassTheme("malt", 0xFF0D0B08, 0xFFD8B25C, 0xFFB98A3E, 0xFFD8B25C, 0xFFBD9342, 0xFF0B0D10, 0xFFE3C274, 0xFF9FB6D6),
-    // فیروزه‌ای تیفانی؛ رنگ دوم آبی یخی، تانل یاسی
-    glassTheme("tiffany", 0xFF080B0C, 0xFF2ED3C6, 0xFF4FACFE, 0xFF2ED3C6, 0xFF1FAEBB, 0xFF071314, 0xFF2ED3C6, 0xFFA597FF),
+    // طلای مات روی زمینه‌ی تقریباً سیاه؛ رنگ دوم برنز، تانل مسی
+    glassTheme("malt", 0xFF0D0B08, 0xFFD8B25C, 0xFFB98A3E, 0xFFD8B25C, 0xFFBD9342, 0xFF0B0D10, 0xFFE3C274, 0xFFE88E70),
+    // فیروزه‌ای تیفانی؛ رنگ دوم آبی یخی، تانل همان آبی، روشن‌تر
+    glassTheme("tiffany", 0xFF080B0C, 0xFF2ED3C6, 0xFF4FACFE, 0xFF2ED3C6, 0xFF1FAEBB, 0xFF071314, 0xFF2ED3C6, 0xFF6CB8FF),
 )
 
 /** نام هر تم در تنظیمات */
@@ -169,7 +170,9 @@ object K {
     val BgBottom: Color get() = ThemeState.current.bgBottom
     val Line: Color get() = ThemeState.current.gold.copy(alpha = .25f)
     /** نور لبه و برق شیشه: سفید با ته‌رنگ همان تم، نه سفید سرد یکسان */
-    val Rim: Color get() = lerp(ThemeState.current.gold, Color.White, .82f)
+    val Rim: Color get() = lerp(ThemeState.current.gold, Color.White, .64f)
+    /** نوری که رویه‌های تیره‌ی شیشه‌ای را روشن می‌کند: رنگ روشن خود تم، پس هیچ دکمه و کارتی خاکستری مرده نیست */
+    val Frost: Color get() = lerp(ThemeState.current.gold, Color.White, .42f)
     val Surface: Color get() = ThemeState.current.surface
     val Panel: Color get() = ThemeState.current.panel
     val Fill: Color get() = ThemeState.current.fill
@@ -316,7 +319,7 @@ fun T(
  */
 @Composable
 fun KankiBackground(calm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
-    val k by animateFloatAsState(if (calm) .7f else 1f, tween(STAGE_IN_MS), label = "calm")
+    val k by animateFloatAsState(if (calm) .7f else 1f, tween(STAGE_MS), label = "calm")
     Box(Modifier.fillMaxSize().background(K.Ink)) {
         Spacer(
             Modifier.fillMaxSize().drawBehind {
@@ -394,7 +397,7 @@ fun Modifier.goldGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
         drawRect(
             Brush.linearGradient(
                 if (selected) listOf(lerp(K.BgMid, tint, .24f), lerp(K.BgMid, tint, .09f), lerp(K.BgMid, Color.Black, .4f))
-                else listOf(lerp(K.BgMid, Color.White, if (small) .065f else .05f), lerp(K.BgMid, Color.White, .018f), lerp(K.BgMid, Color.Black, .36f)),
+                else listOf(lerp(K.BgMid, K.Frost, if (small) .10f else .075f), lerp(K.BgMid, K.Frost, .03f), lerp(K.BgMid, Color.Black, .36f)),
                 Offset(0f, 0f), Offset(w * .45f, h * 1.1f),
             ),
         )
@@ -427,13 +430,15 @@ fun Modifier.goldGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
         shape,
     )
 
-/** ته‌رنگ و لبه‌ی چیزهای انتخاب‌شده و برچسب‌ها: شیشه‌ی کم‌رنگ، نه رنگ پر */
-private const val SOFT_FILL = .13f
-private const val SOFT_EDGE = .30f
+/** ته‌رنگ (بالا به پایین) و لبه‌ی شیشه‌ی مات: معمولی، و انتخاب‌شده یا برچسب. هر دو رنگ خود تم‌اند، نه خاکستری و نه رنگ پر */
+private const val GLASS_FILL = .085f
+private const val GLASS_EDGE = .20f
+private const val SOFT_FILL = .17f
+private const val SOFT_EDGE = .46f
 
 /**
- * شیشه‌ی مات کم‌رنگ: برای ردیف‌ها، قرص‌ها، برچسب‌ها و دکمه‌های فرعی. selected: همان شیشه با ته‌رنگ [tint] و لبه‌ی نازک همان رنگ، بی
- * هاله و بی خط پررنگ.
+ * شیشه‌ی مات هم‌ته‌رنگ تم: برای ردیف‌ها، قرص‌ها، برچسب‌ها و دکمه‌های فرعی. selected: همان شیشه با ته‌رنگ و لبه‌ی روشن‌تر [tint]، بی هاله و بی خط
+ * پررنگ.
  */
 fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, selected: Boolean = false, tint: Color = K.Gold): Modifier =
     softGlass(shape, if (selected) 1f else 0f, tint)
@@ -441,8 +446,8 @@ fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
 /** همان شیشه وسط راه انتخاب شدن: [lit] از ۰ (خاموش) تا ۱ (انتخاب‌شده) */
 fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, lit: Float, tint: Color = K.Gold): Modifier = this
     .clip(shape)
-    .background(lerp(K.Rim.copy(alpha = .05f), tint.copy(alpha = SOFT_FILL), lit))
-    .border(1.dp, lerp(K.Rim.copy(alpha = .10f), tint.copy(alpha = SOFT_EDGE), lit), shape)
+    .background(Brush.verticalGradient(listOf(lerp(K.Frost.copy(alpha = GLASS_FILL), tint.copy(alpha = SOFT_FILL), lit), lerp(K.Gold.copy(alpha = GLASS_FILL * .5f), tint.copy(alpha = SOFT_FILL * .7f), lit))))
+    .border(1.dp, lerp(K.Gold.copy(alpha = GLASS_EDGE), tint.copy(alpha = SOFT_EDGE), lit), shape)
 
 /**
  * دکمه‌ی پر: رویه‌ی [K.Fill] تا [K.FillEnd] با لبه‌ی باریک نئونی، برق کوتاه فقط روی لبه‌ی بالا (نه پشت نوشته، تا کنتراست [K.OnPrimary]
@@ -455,19 +460,21 @@ fun Modifier.goldFill(shape: androidx.compose.ui.graphics.Shape, enabled: Boolea
     }
     .clip(shape)
     .drawBehind {
-        if (!enabled) { drawRect(Color.White.copy(alpha = .06f)); return@drawBehind }
+        if (!enabled) { drawRect(K.Frost.copy(alpha = .08f)); return@drawBehind }
         drawRect(Brush.linearGradient(listOf(K.Fill, K.FillEnd), Offset.Zero, Offset(size.width, size.height)))
         drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .20f), Color.Transparent), endY = size.height * .26f))
     }
     .border(
         1.dp,
         if (enabled) Brush.verticalGradient(listOf(lerp(K.Gold, Color.White, .5f).copy(alpha = .85f), K.Gold.copy(alpha = .60f)))
-        else Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.White.copy(alpha = .10f))),
+        else SolidColor(K.Gold.copy(alpha = GLASS_EDGE)),
         shape,
     )
 
 @Composable
-fun GoldButton(text: String, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun GoldButton(
+    text: String, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true, icon: (DrawScope.(Color) -> Unit)? = null, onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(D.RL)
     Box(
         modifier.height(D.BtnH)
@@ -478,20 +485,20 @@ fun GoldButton(text: String, modifier: Modifier = Modifier, loading: Boolean = f
     ) {
         val ink = if (enabled) K.OnPrimary else K.Sub
         Row(horizontalArrangement = Arrangement.spacedBy(D.S2), verticalAlignment = Alignment.CenterVertically) {
-            if (loading) Spinner(18.dp, ink)
+            if (loading) Spinner(18.dp, ink) else icon?.let { draw -> Canvas(Modifier.size(20.dp)) { draw(ink) } }
             T(if (loading) "لطفاً صبر کنید…" else text, size = 15.sp, color = ink, weight = FontWeight.Black, maxLines = 1)
         }
     }
 }
 
-/** دکمه‌ی شیشه‌ای دوم (۱.۳۲): همان شیشه‌ی کریستالی دکمه‌ها با نوشته‌ی رنگ تم */
+/** دکمه‌ی توخالی، برای کاری که نباید به جای دکمه‌ی اصلی زده شود: فقط لبه، ته‌رنگ کم و نوشته به رنگ [color] */
 @Composable
-fun LineButton(text: String, modifier: Modifier = Modifier, color: Color = K.Gold, strong: Boolean = false, onClick: () -> Unit) {
+fun LineButton(text: String, modifier: Modifier = Modifier, color: Color, onClick: () -> Unit) {
     val shape = RoundedCornerShape(D.RL)
     Box(
-        modifier.height(D.BtnH).goldGlass(shape, selected = strong).pressable(onClick = onClick),
+        modifier.height(D.BtnH).clip(shape).background(color.copy(alpha = .07f)).border(1.2.dp, color.copy(alpha = .65f), shape).pressable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { T(text, size = 15.sp, color = if (strong) K.Text else color, weight = FontWeight.Black) }
+    ) { T(text, size = 15.sp, color = color, weight = FontWeight.Black) }
 }
 
 @Composable

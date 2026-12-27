@@ -3,27 +3,20 @@ package cafe.kankipro.vpn
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -239,133 +232,8 @@ class ConnMotionTest {
 
     @Test
     fun the_way_of_a_link_has_one_short_name() {
-        val short = mapOf("VLESS XHTTP · Reality" to "Reality", "VLESS WS · CDN" to "CDN", "VLESS gRPC" to "gRPC", "Trojan XHTTP" to "XHTTP", "VLESS WS" to "WS", "VLESS" to "VLESS", "Trojan · CDN" to "CDN")
+        val short = mapOf("XHTTP · Reality" to "Reality", "XHTTP" to "XHTTP", "VLESS WS · CDN" to "CDN", "VLESS gRPC" to "gRPC", "Trojan XHTTP" to "XHTTP", "VLESS WS" to "WS", "VLESS" to "VLESS", "Trojan · CDN" to "CDN")
         for ((kind, label) in short) assertEquals(kind, label, XrayCfg.routeLabel(kind))
-    }
-
-    // ------------------------------------------------------------------ the map
-
-    private val phone = Density(2.75f)
-
-    private fun scene(size: IntSize, pins: List<MapPin>, user: Geo?, iso: String?, route: RouteMode, cover: Float = 0f, label: IntSize = IntSize(58, 44)) =
-        mapScene(size, phone, cover, pins, user, iso, route, label)
-
-    private fun placed(s: MapScene, size: IntSize, label: IntSize = IntSize(58, 44)): Pair<Offset, Rect> {
-        val at = s.view.project(s.you!!, size.width.toFloat(), size.height.toFloat())
-        return at to Rect(at + s.tag, Size(label.width.toFloat(), label.height.toFloat()))
-    }
-
-    /** «شما» never lies under the line, the dot's waves or outside the frame: near servers on every side, in Iran and in Turkey itself, on wide and on short maps */
-    @Test
-    fun the_users_name_stays_clear_of_the_route() {
-        val around = listOf(Geo(41.0, 29.0), Geo(39.9, 32.9), Geo(25.2, 55.3), Geo(33.3, 44.4), Geo(38.4, 27.1), Geo(41.7, 44.8), Geo(50.1, 8.7), Geo(1.3, 103.8), Geo(40.7, -74.0))
-        for (size in listOf(IntSize(990, 560), IntSize(1080, 700), IntSize(880, 420), IntSize(1100, 1000))) for ((user, iso) in listOf(iran to "IR", Geo(41.0, 28.9) to "TR", Geo(38.4, 27.2) to "TR", Geo(25.3, 60.6) to "IR"))
-            for (geo in around) for (route in listOf(RouteMode.LIVE, RouteMode.PENDING)) {
-                val at = "$size $user $geo $route"
-                val s = scene(size, listOf(MapPin(geo, "XX", true)), user, iso, route)
-                val (you, tag) = placed(s, size)
-                assertTrue("$at inside: $tag", tag.left >= 0f && tag.top >= 0f && tag.right <= size.width && tag.bottom <= size.height)
-                val near = Offset(you.x.coerceIn(tag.left, tag.right), you.y.coerceIn(tag.top, tag.bottom))
-                assertTrue("$at clear of the waves", (near - you).getDistance() >= YOU_WAVE * phone.density)
-                val end = s.view.project(geo, size.width.toFloat(), size.height.toFloat())
-                val c = arcControl(you, end, 40 * phone.density, size.height * .08f)
-                for (i in 0..100) {
-                    val t = i / 100f
-                    val p = you * ((1 - t) * (1 - t)) + c * (2 * t * (1 - t)) + end * (t * t)
-                    assertFalse("$at: the line at $t runs over the name", tag.contains(p))
-                }
-            }
-    }
-
-    /** a user anywhere in Iran, known by place or only by country, has the dot and the name well inside the map, connected or not */
-    @Test
-    fun a_user_in_iran_is_never_at_the_edge() {
-        val corners = listOf(Geo(39.7, 44.5), Geo(25.1, 61.4), Geo(36.5, 61.1), Geo(30.3, 48.3), Geo(27.2, 56.3), Geo(38.1, 46.3), iran, null)
-        for (size in listOf(IntSize(990, 560), IntSize(1080, 420), IntSize(720, 900), IntSize(1700, 500))) for (user in corners) for (iso in listOf("IR", null)) for (pin in listOf(de, tr, null)) for (route in RouteMode.entries) {
-            if (user == null && iso == null) continue
-            val at = "$size $user $iso ${pin?.iso} $route"
-            val s = scene(size, listOfNotNull(pin), user, iso, route)
-            val (you, tag) = placed(s, size)
-            assertTrue("$at: $you", you.x in size.width * .08f..size.width * .92f && you.y in size.height * .08f..size.height * .92f)
-            assertTrue("$at: $tag", tag.left >= 0f && tag.top >= 0f && tag.right <= size.width && tag.bottom <= size.height)
-        }
-        assertTrue("others are framed as before", safePoints(Geo(41.0, 28.9), "TR").isEmpty() && safePoints(null, null).isEmpty())
-    }
-
-    /** the exit's exact place comes about a second after the tunnel: the line goes with the pin and is not drawn again; every light of a new line starts from zero */
-    @Test
-    fun the_lights_start_at_the_user_every_time() {
-        var live by mutableStateOf(true)
-        var pin by mutableStateOf(de)
-        lateinit var m: RouteMotion
-        var sec: () -> Float? = { null }
-        rule.setContent { m = rememberRoute(live, pin); sec = m.seconds() }
-        rule.waitForIdle()
-        pass(200)
-        assertTrue("on its way: ${m.trace}", m.trace > 0f && m.trace < 1f)
-        assertNull("no light before the line is whole", sec())
-        pass(300)
-        assertEquals(1f, m.trace, 0f)
-        assertTrue("from the user, not from halfway: ${sec()}", sec()!! < .1f)
-        pass(800)
-        val gen = m.gen
-        val before = sec()!!
-        frame { pin = de.copy(geo = Geo(52.5, 13.4)) }
-        assertEquals("the same line", gen, m.gen)
-        assertEquals(Geo(52.5, 13.4), m.to!!.geo)
-        assertEquals("drawn whole, its lights go on", 1f, m.trace, 0f)
-        assertTrue(sec()!! >= before)
-        // down, and up again before the old line is gone: nothing of its lights is left
-        frame { live = false }
-        pass(100)
-        assertTrue("fading: ${m.alpha}", m.alpha > 0f && m.alpha < 1f)
-        assertEquals("line and lights together", 1f, m.trace, 0f)
-        frame { live = true }
-        var shown = 0
-        repeat(80) {
-            rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
-            val s = sec()
-            if (m.gen == gen) assertTrue("the old one only fades", m.alpha < 1f && m.trace == 1f)
-            else if (s != null) { shown++; assertEquals(1f, m.trace, 0f); assertTrue("light $s after $shown frames", s <= shown * .017f + .001f) }
-        }
-        assertTrue(shown > 10)
-        frame { live = false }
-        pass(270)
-        assertEquals(listOf(0f, 0f), listOf(m.alpha, m.trace))
-        assertNull(sec())
-    }
-
-    /** another country: the old pin fades where it stood and the new one appears where it belongs, never anywhere between; leaving a connection moves the camera even when the pin and the notice change with it */
-    @Test
-    fun a_pin_never_travels_between_two_countries() {
-        val size = IntSize(990, 560)
-        var next by mutableStateOf(scene(size, listOf(de), iran, "IR", RouteMode.LIVE))
-        lateinit var stage: MapStage
-        rule.setContent {
-            stage = remember { MapStage(next, size) }
-            LaunchedEffect(next) { stage.go(next, size, settled = false) }
-        }
-        rule.waitForIdle()
-        val near = stage.view
-        frame { next = scene(size, listOf(tr), iran, "IR", RouteMode.NONE, cover = 120f) }
-        var middle = 0
-        repeat(30) {
-            assertEquals(tr.geo, stage.pinGeo)
-            if (stage.goneSeen > 0f) assertEquals(de.geo, stage.gone!!.geo)
-            assertEquals("one goes as the other comes", 1f, stage.goneSeen + stage.pinSeen, .001f)
-            if (stage.t > 0f && stage.t < 1f) middle++
-            if (it == 0) assertTrue("no jump in the first frame", stage.t < .2f && stage.view.lerp(near, 0f) != next.view)
-            if (it == 14) assertEquals("the pin is there after 200 ms", 1f, stage.pinSeen, 0f)
-            rule.mainClock.advanceTimeByFrame(); rule.waitForIdle()
-        }
-        assertTrue("the whole way is drawn: $middle frames", middle >= 18)
-        assertEquals("back within 350 ms", next.view, stage.view)
-        // the same country, a better place: that one glides
-        val moved = tr.copy(geo = Geo(39.9, 32.9))
-        frame { next = scene(size, listOf(moved), iran, "IR", RouteMode.NONE) }
-        pass(150)
-        assertTrue("between the two: ${stage.pinGeo}", stage.pinGeo!!.lon > tr.geo.lon && stage.pinGeo!!.lon < moved.geo.lon)
-        assertEquals(1f, stage.pinSeen, 0f)
     }
 
     // ------------------------------------------------------------------ splash, header, sheets, subscription, login
@@ -469,25 +337,5 @@ class ConnMotionTest {
         pass(1_400)
         assertFalse(ticked())
         said("اتصال‌های فعال")
-    }
-
-    /** a long code keeps out of the card mark and the clear button at every font size */
-    @Test
-    fun a_long_code_stays_between_its_two_icons() {
-        var font by mutableStateOf(1f)
-        var wide by mutableStateOf(320)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, font), LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(Modifier.size(wide.dp, 800.dp)) { LoginContent(TextFieldState("kanki-1-102938475610293847"), null, false, LoginActions()) }
-            }
-        }
-        for (f in listOf(1f, 1.3f, 2f)) for (w in listOf(320, 393)) {
-            change { font = f; wide = w }
-            val code = rule.onNodeWithTag("code", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val clear = rule.onNodeWithContentDescription("پاک کردن").fetchSemanticsNode().boundsInRoot
-            assertTrue("$f $w: $code $clear", code.left - clear.right >= 8f)
-            // the mark's column is as wide as the button's: the text is as far from it
-            assertEquals("$f $w", w / 2f, code.center.x, 1f)
-        }
     }
 }

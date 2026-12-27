@@ -107,7 +107,7 @@ class PickFlowTest {
         )
         s.account = a
         assertEquals(
-            listOf("VLESS · Reality", "VLESS WS · CDN", "VLESS XHTTP · Reality", "VLESS gRPC", "VLESS WS · CDN", "VLESS Vision", "VLESS XHTTP", "VLESS XHTTP"),
+            listOf("VLESS · Reality", "VLESS WS · CDN", "XHTTP · Reality", "VLESS gRPC", "VLESS WS · CDN", "VLESS Vision", "XHTTP", "XHTTP"),
             listOf("s1", "s2", "s3", "s4", "o1", "o2", "o3", "o4").map { s.xrayKind(id(a, "$it.example.com"), "xray") },
         )
         assertNull("other protocols have one name", s.xrayKind("de", "wireguard"))

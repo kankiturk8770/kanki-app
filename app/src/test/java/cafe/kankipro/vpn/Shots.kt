@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -146,6 +147,9 @@ abstract class ShotsBase {
     )
 
     // ------------------------------------------------------------------ تعریف همه‌ی صفحه‌ها (یک بار، برای همه‌ی تم‌ها)
+
+    /** the login page with an invented code of 26 characters */
+    protected fun pgLoginCode(): @Composable () -> Unit = { KankiBackground(calm = true) { LoginContent(TextFieldState("kanki-1-102938475610293847"), null, false, LoginActions()) } }
 
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
     protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(true), HomeActions()) } }
@@ -352,6 +356,7 @@ abstract class ShotsBase {
 @Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi")
 class ShotsSmall : ShotsBase() {
     @Test fun w01() = shot("s640-kanki-01-home-off", "kanki", pgHomeOff())
+    @Test fun w01b() = shot("s640-kanki-00b-login-code", "kanki", pgLoginCode())
     @Test fun w02() = shot("s640-kanki-02-home-on", "kanki", pgHomeOn())
     @Test fun w03() = shotEn("s640-kanki-en-02-home-on", "kanki", pgHomeOn())
     @Test fun w04() = shot("s640-kanki-11-home-connecting", "kanki", pgHomeConnecting())
@@ -398,6 +403,8 @@ class ShotsTall : ShotsBase() {
 class Shots : ShotsBase() {
     @Test fun l01() = shot("kanki-00-login", "kanki") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
     @Test fun l02() = shot("malt-00-login", "malt") { KankiBackground(calm = true) { LoginScreen(AppState.from(ctx)) } }
+    @Test fun l03() = shot("vulcan-00b-login-code", "vulcan", pgLoginCode())
+    @Test fun l04() = shotEn("tiffany-en-00b-login-code", "tiffany", pgLoginCode())
 
     // ------------------------------------------------------------------ Kanki Default
     @Test fun m01() = shot("kanki-01-home-off", "kanki", pgHomeOff())

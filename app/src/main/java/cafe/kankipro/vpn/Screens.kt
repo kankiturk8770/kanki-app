@@ -134,6 +134,7 @@ fun LoginScreen(state: AppState) {
             paste = { clip.getText()?.text?.let { code.setTextAndPlaceCursorAtEnd(read(it)) } },
             trial = { state.trialInBot() },
             buy = { state.buyInBot() },
+            support = { state.openSupport() },
             setLang = { state.setLang(it) },
         ),
     )
@@ -242,7 +243,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     val anySheet = state.gameSheet || state.filterSheet || state.pickerOpen || state.gameAppsOpen || showSplit
     LaunchedEffect(anySheet) { if (anySheet) state.toast = null }
     LaunchedEffect(Unit) { snapshotFlow { state.tab }.drop(1).collect { state.toast = null } }
-    GlassToast(state.toast, top = tab == KTab.HOME) { state.toast = null }
+    GlassToast(state.toast) { state.toast = null }
     // اول پرسش کامل می‌رود، بعد خروج؛ در محدوده‌ی خود برنامه، تا با بسته شدن صفحه نیمه‌کاره نماند
     Overlay(askLogout, onGone = { if (signOut) { signOut = false; state.bg.launch { state.logout() } } }) {
         LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false }, modifier = Modifier.cardPop(this))
@@ -333,7 +334,6 @@ private fun HomeTab(state: AppState, countries: List<Country>?, onToggle: () -> 
         modesOff = KMode.entries.filterNot { state.modeAvailable(it) }.toSet(),
         live = live,
         alert = alert,
-        noted = state.toast != null,
         countries = countries,
         // یک سنجاق برای هر کشور خروجی (هر کشور جهان، ایران هم: سروری که واقعاً از ایران خارج می‌شود سنجاق خودش را دارد)؛
         // کشور نامعلوم سنجاق ندارد. مختصات: خروجی واقعی، وگرنه شهر مرکز داده یا نقطه‌ی برچسب همان کشور

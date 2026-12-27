@@ -48,7 +48,7 @@ fun AppState.cfgTag(id: String, p: String): String? = when {
 }
 
 /**
- * نوع یک لینک Xray («VLESS XHTTP · Reality»، «Trojan · CDN»)؛ null برای پروتکل‌های دیگر. از خود لینک و راهش می‌آید ([XrayCfg.kindLabel])؛ اسم
+ * نوع یک لینک Xray («XHTTP · Reality»، «Trojan · CDN»)؛ null برای پروتکل‌های دیگر. از خود لینک و راهش می‌آید ([XrayCfg.kindLabel])؛ اسم
  * پنل پیش از ۴.۵ فقط وقتی به کار می‌آید که همان را کامل‌تر بگوید.
  */
 fun AppState.xrayKind(id: String, p: String): String? {

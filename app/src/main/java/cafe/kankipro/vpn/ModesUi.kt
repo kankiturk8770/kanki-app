@@ -130,7 +130,7 @@ fun ModeSlot(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(ARROW + ARROW_GAP).padding(start = 1.dp), contentAlignment = Alignment.CenterStart) {
-                // خاموش: نقطه‌ی خاکستری ثابت، مثل نقطه‌ی کپسول‌های وضعیت؛ زنده: به رنگ تم درمی‌آید و می‌تپد
+                // خاموش: نقطه‌ی کم‌رنگ ثابت، مثل نقطه‌ی کپسول‌های وضعیت؛ زنده: به رنگ تم درمی‌آید و می‌تپد
                 LiveDot(K.Sub, 4.dp) { open * .6f * (1f - alive.value) }
                 if (clock != null) LiveDot(K.Gold, 4.dp) { alive.value * (.74f + .26f * sin(clock.value * 2.4f)) }
             }
@@ -197,7 +197,7 @@ private fun Modifier.liveRing(d: Dp, lit: () -> Float, clock: State<Float>): Mod
 }
 
 /**
- * دکمه‌ی گرد یک حالت: فعال: آیکون روشن، لبه‌ی تمیز رنگ تم و درخشش کم ([raisedCircle])؛ غیرفعال: شیشه‌ی تیره‌ی خاموش و آیکون خاکستری.
+ * دکمه‌ی گرد یک حالت: فعال: آیکون روشن، لبه‌ی تمیز رنگ تم و درخشش کم ([raisedCircle])؛ غیرفعال: همان شیشه‌ی هم‌ته‌رنگ تم، بی نور.
  * [ring]: حلقه‌ی نور تونل زنده ([liveRing]). زدن: انتخاب، و وقتی انتخاب شده پنلش؛ نگه‌داشتن همیشه پنلش.
  */
 @Composable
@@ -217,7 +217,7 @@ private fun ModeOrb(m: KMode, sel: Boolean, enabled: Boolean, d: Dp, ring: Modif
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(d).raisedCircle(ac, selA), contentAlignment = Alignment.Center) {
-            ModeIcon(m, lerp(K.Sub, lerp(ac, Color.White, .15f), selA), d * .46f)
+            ModeIcon(m, lerp(lerp(K.Sub, K.Frost, .45f), lerp(ac, Color.White, .15f), selA), d * .46f)
         }
         Box(Modifier.matchParentSize().then(ring))
     }
