@@ -237,6 +237,8 @@ class ReadingsTest {
         fun at(t: String) = rule.onAllNodes(hasText(t), useUnmergedTree = true).fetchSemanticsNodes().minOf { it.positionInRoot.y }
         // both pages begin where the title of the settings does
         val line = at("تنظیمات") - 8f
+        // the settings before any scroll: nothing but the background in the first 4 dp under the header
+        val blank = picture()
         for ((t, title) in listOf(KTab.SETTINGS to "تنظیمات", KTab.SUB to "KANKI VIP")) {
             change { tab = t }
             val still = picture()
@@ -247,6 +249,11 @@ class ReadingsTest {
                 val now = picture()
                 val gone = (0 until line.toInt() - 1).sumOf { y -> (0 until (393 * 2)).count { x -> still.getPixel(x, y) != now.getPixel(x, y) } }
                 assertEquals("$title, swipe $it: the header is as it was", 0, gone)
+                // a title or a card on its way out has faded in the first 2 dp of the page, it is not cut in half at the logo. The fade itself grows with the
+                // first 14 dp of the way
+                if (was - at(title) < 28f) return@repeat
+                val bright = (line.toInt() until line.toInt() + 4).maxOf { y -> (0 until (393 * 2)).maxOf { x -> kotlin.math.abs(Color(blank.getPixel(x, y)).green - Color(now.getPixel(x, y)).green) } }
+                assertTrue("$title, swipe $it: light at the header's line: $bright", bright < .2f)
             }
             assertTrue("$title was scrolled", at(title) < was - 40f)
         }
