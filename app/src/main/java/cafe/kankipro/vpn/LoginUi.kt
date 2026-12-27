@@ -190,7 +190,7 @@ private fun CodeField(code: TextFieldState, read: (String) -> String, paste: () 
     val reader by rememberUpdatedState(read)
     val ruler = rememberTextMeasurer()
     Row(
-        Modifier.fillMaxWidth().height(56.dp).clip(shape).background(lerp(K.BgBottom, K.Gold, .05f))
+        Modifier.fillMaxWidth().height(56.dp).clip(shape).background(lerp(lerp(K.BgMid, Color.Black, .45f), K.Gold, .05f))
             .border(1.dp, K.Gold.copy(alpha = if (focused) .80f else .28f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {

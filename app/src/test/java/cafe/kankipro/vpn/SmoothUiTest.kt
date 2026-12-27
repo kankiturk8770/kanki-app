@@ -44,7 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 1.57.3: no empty and no doubled frame between two states or two screens, the place of the chip and the notice, the login field and the server rows; measured on the real composables, frame by frame */
+/** 1.57.3, 1.57.4: no empty and no doubled frame between two states or two screens, the place of the chip and the notice, the login field and the server rows; measured on the real composables, frame by frame */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w600dp-h900dp-mdpi")
@@ -94,20 +94,27 @@ class SmoothUiTest {
         cardProto = "xray", cardName = "آلمان 1", cardCity = "فرانکفورت", cardRoute = "Reality", cardTunnel = false,
     )
 
-    /** the chip on the map and the state on the server card have their words in every single frame of a connection and of its end */
+    /**
+     * the words of the chip on the map and of the state on the server card change one after the other: the old ones are gone before the new ones begin (no two
+     * texts on each other), the pause between them is too short to see an empty capsule, and the capsule itself stays
+     */
     @Test
-    fun the_chip_and_the_state_are_never_empty() {
+    fun the_words_of_the_chip_and_the_state_never_lie_on_each_other() {
         var ui by mutableStateOf(home(VState.OFF))
         show { Box(Modifier.size(393.dp, 760.dp).background(Color.Black)) { HomeContent(ui, HomeActions()) } }
-        val least = listOf("chip", "pill").associateWith { ink(bounds(it)) }.toMutableMap()
-        assertTrue("$least", least.values.all { it > 20f })
-        for (s in listOf(VState.CONNECTING, VState.ON, VState.DISCONNECTING, VState.OFF)) {
-            val seen = mutableListOf<Pair<Float, Float>>()
-            frames(700, { ui = home(s) }) { val p = picture(); seen += ink(bounds("chip"), p) to ink(bounds("pill"), p) }
-            for ((tag, all) in listOf("chip" to seen.map { it.first }, "pill" to seen.map { it.second })) {
-                val floor = minOf(least.getValue(tag), all.last()) * .30f
-                assertTrue("$s $tag: ${all.min()} of $floor at frame ${all.indexOf(all.min())}: $all", all.min() > floor)
-                least[tag] = all.last()
+        // the words alone: without the sign of the chip and the light of the state, which stand on the right in Persian
+        fun words(tag: String) = bounds(tag).let { it.copy(right = it.right - if (tag == "chip") 30f else 22f) }
+        val was = listOf("chip", "pill").associateWith { ink(words(it)) }.toMutableMap()
+        assertTrue("$was", was.values.all { it > 15f })
+        for ((s, changes) in listOf(VState.CONNECTING to listOf("pill"), VState.ON to listOf("chip", "pill"), VState.DISCONNECTING to listOf("pill"), VState.OFF to listOf("chip", "pill"))) {
+            val seen = mapOf("chip" to mutableListOf<Float>(), "pill" to mutableListOf())
+            frames(900, { ui = home(s) }) { val p = picture(); for ((tag, all) in seen) { all += ink(words(tag), p); assertTrue("$s $tag", bounds(tag).width > 40f) } }
+            for ((tag, all) in seen) {
+                val least = minOf(was.getValue(tag), all.last())
+                val quiet = all.count { it < least * .10f }
+                if (tag in changes) assertTrue("$s $tag: one text leaves, then the other comes: $quiet quiet frames in $all", quiet in 1..7)
+                else assertEquals("$s $tag: nothing to change: $all", 0, quiet)
+                was[tag] = all.last()
             }
         }
     }
@@ -291,7 +298,7 @@ class SmoothUiTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
                 when (page) {
                     0 -> Box(Modifier.size(320.dp, 640.dp)) { HomeContent(home(state), HomeActions()) }
-                    1 -> Box(Modifier.size(320.dp, 2_000.dp)) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.57.3"), null, SettingsActions(), {}) }
+                    1 -> Box(Modifier.size(320.dp, 2_000.dp)) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.57.4"), null, SettingsActions(), {}) }
                     else -> Box(Modifier.size(272.dp, 80.dp)) { ServerCard(row, false, true, false) {} }
                 }
             }

@@ -417,13 +417,13 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
 }
 
 /**
- * نوشته‌ی یک وضعیت جایش را به نوشته‌ی بعدی می‌دهد: یکی به همان اندازه پیدا می‌شود که دیگری محو، پس کپسول در هیچ فریمی خالی نیست. اندازه‌ی کپسول دورش
- * را [capsuleSize] نرم عوض می‌کند.
+ * نوشته‌ی یک وضعیت جایش را به نوشته‌ی بعدی می‌دهد: اول قبلی کامل محو می‌شود، بعد تازه می‌آید، پس دو نوشته هیچ‌وقت روی هم نیستند. اندازه‌ی کپسول
+ * دورش را [capsuleSize] نرم عوض می‌کند.
  */
-internal fun stateSwap(): ContentTransform =
-    ContentTransform(fadeIn(tween(SWAP_MS, easing = LinearEasing)), fadeOut(tween(SWAP_MS, easing = LinearEasing)), sizeTransform = null)
+internal fun stateSwap(): ContentTransform = ContentTransform(fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS)), fadeOut(tween(WORDS_OUT_MS)), sizeTransform = null)
 
-private const val SWAP_MS = 180
+private const val WORDS_OUT_MS = 80
+private const val WORDS_IN_MS = 140
 
 /**
  * لبه‌ی شروع نوشته، برای [AnimatedContent]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی

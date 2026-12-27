@@ -70,7 +70,8 @@ class KankiThemePalette(
 /**
  * هر تم فقط یک زمینه و یک خانواده‌ی رنگ دارد و بقیه از همین‌ها ساخته می‌شوند، تا کل برنامه یکدست بماند. زمینه‌ها همه اوبسیدین تیره‌اند
  * (حدود ‎#0A0A0A‎) با ته‌رنگ خیلی کم همان تم، و نوشته‌های فرعی و تب‌های خاموش هم خاکستری مرده نیستند و کمی از رنگ اصلی همان تم دارند: هیچ آبی یا سبزی
- * از یک تم به تم دیگر نمی‌رسد.
+ * از یک تم به تم دیگر نمی‌رسد. بالا و پایین زمینه سیاه خالص نمی‌شوند و کمی از رنگ تم دارند ([EDGE_TINT]): پشت ساعت و دکمه‌های گوشی همان زمینه‌ی برنامه
+ * دیده می‌شود، نه یک نوار سیاه.
  */
 private fun glassTheme(
     id: String, bg: Long, primary: Long, second: Long, fill: Long, fillEnd: Long, onPrimary: Long, direct: Long, tunnel: Long,
@@ -80,13 +81,16 @@ private fun glassTheme(
     return KankiThemePalette(
         id, a, lerp(a, Color.White, .40f), lerp(a, Color.Black, .45f),
         lerp(b, Color.Black, .55f), Color(0xFFF4F4F5), lerp(Color(0xFFB4B4B6), a, .16f),
-        lerp(b, Color.White, .035f), b, lerp(b, Color.Black, .45f),
+        lerp(b, a, EDGE_TINT), b, lerp(b, a, EDGE_TINT),
         lerp(b, Color.White, .07f).copy(alpha = .90f), lerp(b, Color.Black, .30f).copy(alpha = .96f),
         gold2 = Color(second),
         fill = Color(fill), fillEnd = Color(fillEnd), onPrimary = Color(onPrimary),
         routeDirect = Color(direct), routeTunnel = Color(tunnel),
     )
 }
+
+/** سهم رنگ تم در لبه‌ی بالا و پایین زمینه */
+private const val EDGE_TINT = .06f
 
 /** چهار تم برنامه؛ اولی پیش‌فرض است و هر تم ذخیره‌شده‌ی نسخه‌های قبل که دیگر نیست هم به همان می‌رسد ([AppState]) */
 val Themes: List<KankiThemePalette> = listOf(
@@ -326,8 +330,9 @@ fun KankiBackground(calm: Boolean = false, content: @Composable BoxScope.() -> U
                 drawRect(Brush.verticalGradient(listOf(K.BgTop, K.BgMid, K.BgBottom)))
                 val glow = Offset(w * .5f, h * .56f)
                 drawCircle(Brush.radialGradient(listOf(K.Gold.copy(alpha = .05f * k), Color.Transparent), glow, w * .7f), w * .7f, glow)
-                // وینیت ملایم: لبه‌ها کمی تیره‌تر
-                drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .35f)), Offset(w / 2, h * .5f), size.maxDimension * .75f))
+                // دو پهلو کمی تیره‌تر؛ بالا و پایین نه، چون پشت نوارهای گوشی‌اند و سیاه دیده می‌شدند
+                val side = Color.Black.copy(alpha = .12f)
+                drawRect(Brush.horizontalGradient(0f to side, .3f to Color.Transparent, .7f to Color.Transparent, 1f to side))
             },
         )
         content()

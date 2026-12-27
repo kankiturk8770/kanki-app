@@ -32,8 +32,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
-        // نوار ناوبری سه‌دکمه‌ای هم شیشه‌ای بماند: بعضی گوشی‌ها رویش نوار تیره می‌کشند (بریدگی دوربین در values-v28)
-        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        // نوار بالا و نوار سه‌دکمه‌ای پایین هم شفاف بمانند: بعضی گوشی‌ها (MIUI/HyperOS) رویشان نوار تیره می‌کشند (همین در تم: values-v29)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         LiveTest.take(this, intent)
         // زبان ذخیره‌شده پیش از اولین فریم خوانده می‌شود (AppState آن را بار می‌کند)، تا جهت صفحه از همان اول درست باشد

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind a cutout on any edge of the screen -->
+    <style name="Theme.Kanki.Base" parent="Theme.Kanki.Clear">
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>
