@@ -122,10 +122,7 @@ fun DrawScope.hudRings(c: Offset, r: Float, color: Color, show: Float, turn: Flo
     drawCircle(color.copy(alpha = .16f * k), r * .86f, c, style = Stroke(thin))
 }
 
-/** نقره‌ای روشن کلمه‌ی KANKI؛ در همه‌ی تم‌ها یکی، تا نام برنامه همه‌جا خوانا بماند */
-val Silver = Color(0xFFF3F6F8)
-
-/** نام برنامه: KANKI نقره‌ای و فقط VPN به رنگ تم */
+/** نام برنامه: KANKI به رنگ نوشته‌های تم و فقط VPN به رنگ تم */
 @Composable
 fun BrandTitle(size: TextUnit = 26.sp) {
     Text(
@@ -136,6 +133,6 @@ fun BrandTitle(size: TextUnit = 26.sp) {
             pop()
         },
         maxLines = 1,
-        style = TextStyle(fontFamily = Orbitron, fontWeight = FontWeight.Black, fontSize = size, color = Silver, textDirection = TextDirection.Ltr),
+        style = TextStyle(fontFamily = Orbitron, fontWeight = FontWeight.Black, fontSize = size, color = K.Text, textDirection = TextDirection.Ltr),
     )
 }

@@ -301,7 +301,7 @@ private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: M
             }
         }
         Spacer(Modifier.width(6.dp))
-        AnimatedContent(exit to iso, transitionSpec = { stateSwap() }, contentAlignment = startEdge(), label = "ip") { (out, cc) ->
+        Swap(exit to iso, label = "ip", align = startEdge()) { (out, cc) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T(tr(if (out) "IP شما" else "موقعیت شما"), size = 11.sp, color = K.Sub, weight = FontWeight.Medium, maxLines = 1)
                 Spacer(Modifier.width(5.dp))
@@ -407,7 +407,7 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
         ) {
             LiveDot(state)
             Spacer(Modifier.width(6.dp))
-            AnimatedContent(conn, transitionSpec = { stateSwap() }, contentAlignment = startEdge(), label = "linkPill") { l ->
+            Swap(conn, label = "linkPill", align = startEdge()) { l ->
                 T(l.pill, size = 11.sp, color = if (l == UiConnState.Disconnected) lerp(K.Sub, K.Frost, .5f) else K.Text, weight = FontWeight.Bold, maxLines = 1)
             }
         }
@@ -417,21 +417,13 @@ private fun StripCard(text: StripText, conn: UiConnState, onClick: (() -> Unit)?
 }
 
 /**
- * نوشته‌ی یک وضعیت جایش را به نوشته‌ی بعدی می‌دهد: اول قبلی کامل محو می‌شود، بعد تازه می‌آید، پس دو نوشته هیچ‌وقت روی هم نیستند. اندازه‌ی کپسول
- * دورش را [capsuleSize] نرم عوض می‌کند.
- */
-internal fun stateSwap(): ContentTransform = ContentTransform(fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS)), fadeOut(tween(WORDS_OUT_MS)), sizeTransform = null)
-
-private const val WORDS_OUT_MS = 80
-private const val WORDS_IN_MS = 140
-
-/**
- * لبه‌ی شروع نوشته، برای [AnimatedContent]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی
+ * لبه‌ی شروع نوشته‌ی یک کپسول، برای [Swap]: آن جای محتوا را همیشه چپ‌به‌راست حساب می‌کند و با CenterStart نوشته‌ی قبلی، وقتی پهنای بعدی فرق دارد، در فارسی
  * یک‌باره به چپ می‌پرد.
  */
 @Composable
 private fun startEdge(): Alignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
 
+/** کپسول با نوشته‌اش ([Swap]) نرم پهن و باریک می‌شود */
 private fun Modifier.capsuleSize(): Modifier = animateContentSize(tween(260, easing = FastOutSlowInEasing))
 
 /** تیک انتخاب (دایره به رنگ تم) */

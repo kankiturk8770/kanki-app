@@ -195,10 +195,10 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
                 // پرده با سوراخ واقعی (بی لایه‌ی جدا): خود بخش زیرش دیده می‌شود؛ سوراخ نیمه‌پیدا به همان اندازه تیره است
                 var veil = Path().apply { addRect(Rect(Offset.Zero, size)) }
                 lit.forEach { s -> veil = Path.combine(PathOperation.Difference, veil, Path().apply { addRoundRect(RoundRect(s, spotCorner(s))) }) }
-                drawPath(veil, VEIL)
+                drawPath(veil, K.Veil, alpha = VEIL)
                 for (s in lit) {
                     val cr = spotCorner(s)
-                    if (seen < 1f) drawRoundRect(VEIL.copy(alpha = VEIL.alpha * (1f - seen)), s.topLeft, s.size, cr)
+                    if (seen < 1f) drawRoundRect(K.Veil.copy(alpha = VEIL * (1f - seen)), s.topLeft, s.size, cr)
                     // قاب نئونی تپنده دور بخش روشن، با درخشش نرم
                     // موج و درخشش دکمه‌های کوچک سربرگ کوتاه‌تر است: نه به دکمه‌ی کناری می‌رسد، نه از لبه‌ی صفحه بیرون می‌زند
                     val small = s.minDimension < SMALL_SPOT.toPx()
@@ -239,7 +239,7 @@ fun GuideOverlay(onAnswer: (Boolean) -> Unit = {}, onFinish: () -> Unit) {
     }
 }
 
-private val VEIL = Color(0xD9000000)
+private const val VEIL = .85f
 
 /** زمان رفتن از یک قدم به قدم بعدی */
 private const val STEP_MS = 360

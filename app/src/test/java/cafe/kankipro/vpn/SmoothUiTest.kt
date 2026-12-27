@@ -174,7 +174,7 @@ class SmoothUiTest {
         frames(450, { ui = home(VState.DISCONNECTING) }) { seen += ink(words) }
         val low = seen.indexOf(seen.min())
         assertTrue("$before → $seen", seen.min() < minOf(before, seen.last()) * .12f)
-        assertTrue("the old words are gone after 110 ms: frame $low", low in 5..8)
+        assertTrue("the old words are gone after 80 ms: frame $low", low in 4..6)
         assertTrue("one goes down, the other comes up: $seen", (1..low).all { seen[it] <= seen[it - 1] + .5f } && (low + 1 until 17).all { seen[it] >= seen[it - 1] - .5f })
     }
 

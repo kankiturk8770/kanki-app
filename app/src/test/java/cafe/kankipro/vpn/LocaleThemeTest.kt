@@ -107,6 +107,16 @@ class LocaleThemeTest {
         assertEquals("\u200Fپروتکل \u2066WireGuard\u2069 بسته است", alertWords("پروتکل WireGuard بسته است"))
     }
 
+    /** a colour is written in one place, the themes (Ui.kt); everything drawn takes it from there, so no screen keeps the green or the grey of another theme */
+    @Test
+    fun no_colour_is_fixed_outside_the_themes() {
+        val fixed = Regex("Color\\((0x|\\d|red)|Color\\.(Gray|LightGray|DarkGray|Red|Green|Blue|Cyan|Magenta|Yellow)\\b|parseColor|Color\\.rgb")
+        val files = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.name.endsWith(".kt") && f.name != "Ui.kt" }!!
+        assertEquals(emptyList<String>(), files.flatMap { f -> f.readLines().filter(fixed::containsMatchIn).map { "${f.name}: ${it.trim()}" } })
+        // the shade behind a sheet, a dialog or the guide is the page's own edge: opening one changes nothing behind the phone's bars
+        for (t in Themes) { ThemeState.snap(t.id); assertEquals(t.id, t.bgBottom, K.Veil) }
+    }
+
     @Test
     fun there_are_four_themes_and_a_retired_one_becomes_the_default() {
         assertEquals(listOf("kanki", "vulcan", "malt", "tiffany"), Themes.map { it.id })

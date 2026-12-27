@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,7 +50,7 @@ class EdgeToEdgeTest {
 
     @Before fun up() { LangState.lang = "fa"; ThemeState.snap("kanki"); Guide.targets.clear(); rule.mainClock.autoAdvance = false }
 
-    @After fun down() { LangState.lang = "fa"; ThemeState.snap("kanki"); Guide.targets.clear() }
+    @After fun down() { LangState.lang = "fa"; ThemeState.snap("kanki"); Guide.targets.clear(); Guide.asking = false }
 
     /** both the theme (the system draws from it before the app does) and the real window leave the bars to the app */
     @Test
@@ -75,7 +77,10 @@ class EdgeToEdgeTest {
         assertEquals(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS, w.attributes.layoutInDisplayCutoutMode)
     }
 
-    private enum class Page { SPLASH, LOGIN, UNLOCK, HOME, SETTINGS, SUB, GAMES }
+    /** the last four are drawn over the home page in the same window: a sheet or a dialog brings no bar of its own */
+    private enum class Page { SPLASH, LOGIN, UNLOCK, HOME, SETTINGS, SUB, GAMES, SHEET, LOGOUT, RENEWED, GUIDE }
+
+    private val families = listOf(GameFamilyUi("amnezia", "Amnezia", emptyList()))
 
     private fun home() = HomeUi(
         vstate = VState.OFF, hasAccount = true, loading = false, mode = KMode.FILTER, live = LiveUi(), alert = null, countries = emptyList(), pins = emptyList(),
@@ -84,13 +89,17 @@ class EdgeToEdgeTest {
     )
 
     @Composable
-    private fun Show(page: Page) = when (page) {
+    private fun Show(page: Page): Unit = when (page) {
         Page.SPLASH -> SplashVisual { 1f }
         Page.LOGIN -> KankiBackground(calm = true) { Box(Modifier.safeDrawingPadding()) { LoginContent(TextFieldState(""), null, false, LoginActions()) } }
         Page.UNLOCK -> UnlockVisual { 1f }
         Page.HOME -> KankiBackground { MainFrame(KTab.HOME, {}, {}) { if (it == KTab.HOME) HomeContent(home(), HomeActions()) } }
         Page.SETTINGS -> KankiBackground { MainFrame(KTab.SETTINGS, {}, {}) { } }
         Page.SUB -> KankiBackground { MainFrame(KTab.SUB, {}, {}) { } }
+        Page.SHEET -> { Show(Page.HOME); FilterSheet(remember { MutableTransitionState(true) }, families, "amnezia", true, true, true, null, false, { _, _ -> }, {}, {}, { _, _ -> }, {}) }
+        Page.LOGOUT -> { Show(Page.SETTINGS); LogoutDialog({}, {}) }
+        Page.RENEWED -> { Show(Page.SUB); PurchaseDoneCard(PurchaseDone(PurchaseChange.RENEWED, "142", "1405/11/04")) {} }
+        Page.GUIDE -> { Show(Page.HOME); GuideOverlay {} }
         Page.GAMES -> AppPicker("بازی‌ها", "", emptyList(), emptySet(), emptyList(), {}, {}, gamesOnly = true)
     }
 
@@ -105,7 +114,8 @@ class EdgeToEdgeTest {
         }
         val top = 40
         val bottom = 48
-        rule.runOnUiThread {
+        // a page that begins to read the bars asks the window for them again, and this window has none: they are given to every page
+        fun bars() = rule.runOnUiThread {
             ViewCompat.dispatchApplyWindowInsets(
                 view,
                 WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
@@ -114,12 +124,16 @@ class EdgeToEdgeTest {
         }
         val content = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         for (theme in Themes) for (p in Page.entries) {
-            rule.runOnUiThread { ThemeState.snap(theme.id); page = p }
+            rule.runOnUiThread { ThemeState.snap(theme.id); page = p; Guide.asking = p == Page.GUIDE }
             rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            bars()
             rule.mainClock.advanceTimeBy(1_200)
             rule.waitForIdle()
             val b = Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888).also { rule.runOnUiThread { content.draw(android.graphics.Canvas(it)) } }
             val h = b.height
+            if (p in listOf(Page.HOME, Page.SETTINGS, Page.SUB)) Guide.targets.getValue(KTab.HOME.guide).let { assertTrue("$p: the tabs stand above the phone's buttons: $it", it.bottom <= h - bottom) }
             // a column no content reaches: the page's own margin
             fun at(y: Int) = b.getPixel(3, y).let { listOf(Color.red(it), Color.green(it), Color.blue(it)) }
             val hue = listOf(theme.gold.red, theme.gold.green, theme.gold.blue)
@@ -128,6 +142,9 @@ class EdgeToEdgeTest {
                 assertTrue("${theme.id} $p: black at $y of $h: $c", c.max() >= 14)
                 assertTrue("${theme.id} $p: the theme's hue at $y: $c", c[hue.indexOf(hue.max())] >= c[hue.indexOf(hue.min())] + 4)
                 assertTrue("${theme.id} $p: still a dark page at $y: $c", c.max() <= 32)
+                // the soft shadow of the bar or the sheet above falls on it, and is a shadow, no black
+                val row = (0 until b.width step 3).minOf { x -> b.getPixel(x, y).let { maxOf(Color.red(it), Color.green(it), Color.blue(it)) } }
+                assertTrue("${theme.id} $p: black in row $y of $h: $row", row >= 8)
             }
             for (edge in listOf(top, h - bottom)) for (i in 0..2) assertTrue("${theme.id} $p: a line at $edge", abs(at(edge - 2)[i] - at(edge + 2)[i]) <= 2)
         }

@@ -171,15 +171,19 @@ fun <T : Any> rememberLast(now: T?): T? {
 fun Appear(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     AnimatedVisibility(visible, modifier, enter = fadeIn(stateTween()), exit = fadeOut(stateTween())) { content() }
 
-/** جای یک محتوا در قاب ثابت خودش را به محتوای دیگری می‌دهد (پروتکل یا فیلتر دیگر): قبلی زود محو می‌شود، بعد تازه می‌آید */
-@Composable
-fun <S> Swap(target: S, modifier: Modifier = Modifier, label: String, content: @Composable (S) -> Unit) = AnimatedContent(
-    target, modifier, label = label,
-    transitionSpec = { ContentTransform(fadeIn(tween(SWAP_IN_MS, SWAP_OUT_MS, LinearOutSlowInEasing)), fadeOut(tween(SWAP_OUT_MS)), sizeTransform = null) },
-) { content(it) }
+/**
+ * تنها راه عوض شدن یک نوشته یا محتوا سر جای خودش، در همه‌ی برنامه (کپسول IP، وضعیت و اسم سرور، دکمه‌ی وسط، فهرست‌ها): قبلی کامل محو می‌شود و تازه بعد
+ * بعدی می‌آید، پس دو نوشته در هیچ فریمی روی هم نیستند. اندازه را خود قاب عوض می‌کند.
+ */
+internal fun wordSwap(): ContentTransform = ContentTransform(fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS)), fadeOut(tween(WORDS_OUT_MS)), sizeTransform = null)
 
-private const val SWAP_OUT_MS = 70
-private const val SWAP_IN_MS = 150
+internal const val WORDS_OUT_MS = 80
+internal const val WORDS_IN_MS = 140
+
+/** جای یک محتوا در قاب ثابت خودش را به محتوای دیگری می‌دهد ([wordSwap])؛ [align]: لبه‌ای که هر دو به آن چسبیده‌اند */
+@Composable
+fun <S> Swap(target: S, modifier: Modifier = Modifier, label: String, align: Alignment = Alignment.TopStart, content: @Composable (S) -> Unit) =
+    AnimatedContent(target, modifier, transitionSpec = { wordSwap() }, contentAlignment = align, label = label) { content(it) }
 
 /**
  * ورق خوردن بین صفحه‌های یک پنل (شماره‌ی کوچک‌تر، صفحه‌ی اول‌تر): قبلی با لغزش کوتاه می‌رود و محو می‌شود، بعد بعدی از طرف مقابل می‌آید؛ در

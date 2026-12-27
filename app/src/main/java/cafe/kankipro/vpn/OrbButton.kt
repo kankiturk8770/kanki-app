@@ -6,12 +6,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -285,7 +281,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
         Column(Modifier.offset(y = -(2.dp * s)).width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
             PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { pad.value })
             Spacer(Modifier.height(3.dp * s))
-            AnimatedContent(OrbWords.of(conn, ui.mode), transitionSpec = { orbSwap() }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
+            AnimatedContent(OrbWords.of(conn, ui.mode), transitionSpec = { wordSwap() using WORDS_SIZE }, contentAlignment = Alignment.TopCenter, label = "orbWords") { w ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (w.title == null) OrbClock(ui.live, (19f * k).coerceAtLeast(13f).sp)
                     else T(
@@ -323,18 +319,8 @@ private fun DrawScope.tails(n: Int, r: Float, w: Float, span: Float, from: Color
     }
 }
 
-/**
- * عوض شدن نوشته‌ی وسط، سر جای خودش: اول قبلی کامل محو می‌شود و تازه بعد نوشته‌ی بعدی، کمی کوچک‌تر، همان‌جا نرم پیدا می‌شود؛ پس زمان اتصال هیچ‌وقت روی
- * «در حال قطع» نمی‌افتد. هیچ نوشته‌ای بالا یا پایین نمی‌رود و از گنبد بیرون نمی‌زند.
- */
-private fun orbSwap(): ContentTransform = ContentTransform(
-    fadeIn(tween(WORDS_IN_MS, WORDS_OUT_MS, LinearOutSlowInEasing)) + scaleIn(tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing), initialScale = .95f),
-    fadeOut(tween(WORDS_OUT_MS)),
-    sizeTransform = SizeTransform(clip = false) { _, _ -> tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing) },
-)
-
-private const val WORDS_OUT_MS = 110
-private const val WORDS_IN_MS = 180
+/** بلندی نوشته‌های وسط همراه آمدن نوشته‌ی تازه عوض می‌شود، نه یک‌باره: نشان بالایشان نمی‌پرد و درخشش نوشته بریده نمی‌شود */
+private val WORDS_SIZE = SizeTransform(clip = false) { _, _ -> tween(WORDS_IN_MS, WORDS_OUT_MS, FastOutSlowInEasing) }
 
 /** نوشته‌های وسط دکمه: اسم وضعیت (null: وصل است و زمان اتصال جایش می‌آید) و خط کوچک زیرش */
 private data class OrbWords(val title: String?, val hint: String, val busy: Boolean, val lit: Boolean) {

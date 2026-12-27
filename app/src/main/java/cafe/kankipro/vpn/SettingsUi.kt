@@ -139,8 +139,8 @@ private fun LogoutCard(onClick: () -> Unit) {
     ) {
         Box(Modifier.size(D.IconBox).background(K.Red, CircleShape), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(20.dp)) {
-                iconPath("M13.5 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h6.5", LOGOUT_INK, 2.2f)
-                iconPath("M10.5 12h9.2M16.4 8.4 20 12l-3.6 3.6", LOGOUT_INK, 2.2f)
+                iconPath("M13.5 4.5H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h6.5", K.Ink, 2.2f)
+                iconPath("M10.5 12h9.2M16.4 8.4 20 12l-3.6 3.6", K.Ink, 2.2f)
             }
         }
         Spacer(Modifier.width(D.S3))
@@ -150,9 +150,6 @@ private fun LogoutCard(onClick: () -> Unit) {
         }
     }
 }
-
-/** نشان تیره روی دایره‌ی قرمز هشدار، در هر چهار تم */
-private val LOGOUT_INK = Color(0xFF0B0B0C)
 
 @Composable
 private fun Group(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {

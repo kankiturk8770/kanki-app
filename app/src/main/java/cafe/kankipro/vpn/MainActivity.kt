@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         // نوار بالا و نوار سه‌دکمه‌ای پایین هم شفاف بمانند: بعضی گوشی‌ها (MIUI/HyperOS) رویشان نوار تیره می‌کشند (همین در تم: values-v29)
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             window.isStatusBarContrastEnforced = false

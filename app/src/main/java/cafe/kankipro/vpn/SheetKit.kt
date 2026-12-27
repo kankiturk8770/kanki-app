@@ -161,7 +161,7 @@ fun GlassSheet(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = 1f - .75f * (drag.y / drag.height.coerceAtLeast(1f)).coerceIn(0f, 1f) }
-                    .background(Color.Black.copy(alpha = .60f))
+                    .background(K.Veil.copy(alpha = .60f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (typing) focus.clearFocus() else onClose() },
             )
         }
@@ -180,7 +180,7 @@ fun GlassSheet(
                         .graphicsLayer { translationY = drag.y }
                         .drawBehind { liftShadow(shape.createOutline(size, layoutDirection, this), SHEET_LIFT.toPx(), .7f) }
                         .clip(shape)
-                        .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.BgMid, Color.Black, .55f).copy(alpha = .98f))))
+                        .background(Brush.verticalGradient(listOf(lerp(K.BgMid, Color.Black, .22f).copy(alpha = .97f), lerp(K.Veil, Color.Black, .45f).copy(alpha = .98f))))
                         .background(Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent)))
                         .border(1.dp, Brush.verticalGradient(listOf(K.Frost.copy(alpha = .30f), K.Gold.copy(alpha = .12f))), shape)
                         // لمس جای خالی پنل به زیرش نمی‌رسد و کیبورد باز را می‌بندد (نه clickable: همه‌ی پنل را برای صفحه‌خوان یک تکه می‌کرد)

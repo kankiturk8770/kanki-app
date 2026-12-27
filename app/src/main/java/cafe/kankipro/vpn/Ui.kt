@@ -172,6 +172,8 @@ object K {
     val BgTop: Color get() = ThemeState.current.bgTop
     val BgMid: Color get() = ThemeState.current.bgMid
     val BgBottom: Color get() = ThemeState.current.bgBottom
+    /** پرده‌ی پشت شیت، دیالوگ و راهنما: همان رنگ لبه‌ی زمینه، پس با باز شدنشان نوار بالا و پایین گوشی سیاه نمی‌شود و رنگش هم عوض نمی‌شود */
+    val Veil: Color get() = ThemeState.current.bgBottom
     val Line: Color get() = ThemeState.current.gold.copy(alpha = .25f)
     /** نور لبه و برق شیشه: سفید با ته‌رنگ همان تم، نه سفید سرد یکسان */
     val Rim: Color get() = lerp(ThemeState.current.gold, Color.White, .64f)

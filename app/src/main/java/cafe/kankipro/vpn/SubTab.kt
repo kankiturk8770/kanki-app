@@ -334,7 +334,7 @@ private fun Modifier.tapOutside(onTap: () -> Unit): Modifier {
 fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).tapOutside(onClose),
+        Modifier.fillMaxSize().background(K.Veil.copy(alpha = .76f)).tapOutside(onClose),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
@@ -378,7 +378,7 @@ fun PurchaseDoneCard(d: PurchaseDone, onClose: () -> Unit) {
 fun LogoutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f)).tapOutside(onDismiss),
+        Modifier.fillMaxSize().background(K.Veil.copy(alpha = .76f)).tapOutside(onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         KCard(
