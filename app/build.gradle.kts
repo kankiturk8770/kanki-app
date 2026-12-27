@@ -117,6 +117,8 @@ android {
             all { t ->
                 t.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 t.maxHeapSize = "3g"
+                // the log of a failed run on GitHub says what failed, not only on which line
+                t.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             }
         }
     }

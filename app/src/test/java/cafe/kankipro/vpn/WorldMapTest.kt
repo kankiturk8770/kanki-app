@@ -107,15 +107,14 @@ class WorldMapTest {
     /** connected: any two places on earth are both in view with everything that belongs to them, and the line between them is a real curve; or they are near and there is no line at all */
     @Test
     fun any_two_places_on_earth_fit_the_map() {
-        val servers = world.filterIndexed { i, _ -> i % 3 == 0 } + listOf("DE", "TR", "NL", "US", "JP", "SG", "GB", "AU", "BR").map { it to geoOfIso(it)!! }
         var far = 0
         var near = 0
-        for (f in phones) for ((iso, geo) in world) for ((to, end) in servers) for (route in listOf(RouteMode.PENDING, RouteMode.LIVE)) {
+        for (f in phones) for ((iso, geo) in world) for ((to, end) in world) for (route in listOf(RouteMode.PENDING, RouteMode.LIVE)) {
             val s = scene(f, MapPin(end, to, true), geo, iso, route)
             val at = "$iso→$to ${f.size} cover ${f.cover}"
             val b = f.at(s, end)
             assertTrue("$at: the server is shown", s.marks.shown)
-            assertTrue("$at: one earth", s.shot.view.lon1 - s.shot.view.lon0 <= if (f.h - f.cover < px(200f)) 480.001 else 360.001)
+            assertTrue("$at: one earth", s.shot.view.lon1 - s.shot.view.lon0 <= if (f.h - f.cover < px(200f)) 520.001 else 360.001)
             if (s.shot.focus == MapFocus.LOCAL) {
                 near++
                 assertNull("$at: no second mark on the radar", s.shot.you)

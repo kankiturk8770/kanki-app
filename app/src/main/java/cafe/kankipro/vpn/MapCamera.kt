@@ -108,7 +108,7 @@ internal fun fitView(spots: List<MapSpot>, w: Float, h: Float, span: Double, wid
 
 /** یک دور کامل زمین؛ و پهن‌ترین نما، برای دو سر شمال و جنوب زمین در نقشه‌ی کوتاه: لبه‌های محوش کمی از دور بعدی زمین را دارند */
 private const val EARTH = 360.0
-private const val EARTH_MORE = 480.0
+private const val EARTH_MORE = 520.0
 
 /** بلندی نما هیچ‌وقت کمتر از این سهم پهنای خواسته‌شده نیست (صفحه‌ی خیلی پهن) */
 private const val MIN_TALL = .5
@@ -182,15 +182,20 @@ private class Plan(val f: MapFrame, val home: Geo?, val sel: MapPin?, val label:
             val view = fitView(listOf(spot(sel.geo, Rect(-r, -r, r, r))), f.w, f.h, LOCAL_SPAN)
             return MapShot(MapFocus.LOCAL, view, null, Offset.Zero)
         }
-        // برچسب سروری که شمالی‌تر از کاربر است بالاترین چیز نقشه است و زیر نشان‌های سربرگ می‌افتد: کمی بیشتر جا
-        val flag = if (sel.geo.lat > home.lat) Rect(pin.left, pin.top - air, pin.right, pin.bottom) else pin
-        var view = fitView(listOf(spot(home, dot), spot(sel.geo, flag)), f.w, f.h, ROUTE_SPAN)
-        fun tall() = maxOf(cover - pin.translate(view.project(sel.geo, f.w, f.h)).top, cover - dot.translate(view.project(home, f.w, f.h)).top) > 0f ||
-            maxOf(pin.translate(view.project(sel.geo, f.w, f.h)).bottom, dot.translate(view.project(home, f.w, f.h)).bottom) > f.h
-        if (tall()) view = fitView(listOf(spot(home, dotTight, 0f), spot(sel.geo, pinTight, 0f)), f.w, f.h, ROUTE_SPAN, EARTH_MORE)
-        val a = view.project(home, f.w, f.h)
-        val b = view.project(sel.geo, f.w, f.h)
-        if ((b - a).getDistance() < with(f.density) { ARC_MIN.dp.toPx() } || pin.translate(b).overlaps(Rect(a, wave))) return null
+        fun tall(v: MapView) = maxOf(cover - pin.translate(v.project(sel.geo, f.w, f.h)).top, cover - dot.translate(v.project(home, f.w, f.h)).top) > 0f ||
+            maxOf(pin.translate(v.project(sel.geo, f.w, f.h)).bottom, dot.translate(v.project(home, f.w, f.h)).bottom) > f.h
+        fun close(v: MapView): Boolean {
+            val a = v.project(home, f.w, f.h)
+            val b = v.project(sel.geo, f.w, f.h)
+            return (b - a).getDistance() < with(f.density) { ARC_MIN.dp.toPx() } || pin.translate(b).overlaps(Rect(a, wave))
+        }
+        // برچسب سروری که شمالی‌تر از کاربر است بالاترین چیز نقشه است و زیر نشان‌های سربرگ می‌افتد: کمی بیشتر جا، مگر نقشه آن‌قدر کوتاه باشد که
+        // خود مسیر جایش را ببازد
+        val airy = if (sel.geo.lat <= home.lat) null
+            else fitView(listOf(spot(home, dot), spot(sel.geo, Rect(pin.left, pin.top - air, pin.right, pin.bottom))), f.w, f.h, ROUTE_SPAN).takeUnless { tall(it) || close(it) }
+        val view = airy ?: fitView(listOf(spot(home, dot), spot(sel.geo, pin)), f.w, f.h, ROUTE_SPAN)
+            .let { if (tall(it)) fitView(listOf(spot(home, dotTight, 0f), spot(sel.geo, pinTight, 0f)), f.w, f.h, ROUTE_SPAN, EARTH_MORE) else it }
+        if (close(view)) return null
         return MapShot(MapFocus.ROUTE, view, home, place(view, home, sel.geo, cover))
     }
 
