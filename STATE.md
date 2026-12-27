@@ -6,6 +6,7 @@
 - `softly` is the clock of the big moves (camera, pins, line, `StageFade`): a frame that is late moves it on by 34 ms at most. The jump to and from NL/SE was a 15–40 ms picture of the land on the main thread; `LandSheets` draws it on `mapPainter`, off the main thread. Camera 380 ms, line out 220 ms, pins 200 ms.
 - Map while off: only «شما» (`MapMarks` empty). `shownAs`: the chip leaves «IP شما» in the first frame of Disconnecting; while the server is being chosen no flag is shown.
 - Readings: `StatCell` = sign + name / value / wave in a fixed 52×11 dp; `Waves` starts with flat samples, so all three waves come with Connected. Card: `HomeUi.auto` says «اتصال خودکار · بهترین مسیر» until a server is chosen.
+- `Globe.kt`: `NO_FLAG` (no country: automatic choice, unknown server) is drawn by `FlagBadge` as a globe in the theme's colours over the whole disc, its land traced from the app's own map; the emoji itself is only for the text of the system notification.
 - Sheets: `sideFor` (a side without servers is «all»), chips with 0 are off at .38, `bestLine` always «بهترین مسیر کل: name · protocol», `xrayKindOf` reads « - » as «·». `edgeFade` + a clipped page: nothing scrolls under the logo. `window_bg` = `bgMid` of the first theme.
 
 ## 1.57.4 (versionCode 142) — one colour scale for pings, the theme's background behind the system bars

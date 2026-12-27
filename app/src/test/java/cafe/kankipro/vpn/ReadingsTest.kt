@@ -259,6 +259,30 @@ class ReadingsTest {
         }
     }
 
+    /** the sign of the automatic choice: a globe in the colours of the theme, up to the ring of its disc. The emoji of the phone was blue in every theme and filled half of it */
+    @Test
+    fun the_automatic_sign_is_a_globe_of_the_theme() {
+        var flag by mutableStateOf(NO_FLAG)
+        show { Box(Modifier.testTag("sign")) { FlagBadge(flag, 30.dp, K.Frost.copy(alpha = .30f)) } }
+        val at = bounds("sign")
+        // inside the ring of the disc
+        val r = at.width / 2 * .88f
+        val dots = (at.top.toInt() until at.bottom.toInt()).flatMap { y -> (at.left.toInt() until at.right.toInt()).map { x -> x to y } }
+            .filter { (x, y) -> kotlin.math.hypot(x + .5f - at.center.x, y + .5f - at.center.y) < r }
+        fun hsv(c: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(c, it) }
+        for (theme in Themes) {
+            change { ThemeState.snap(theme.id); flag = "" }
+            val empty = picture()
+            change { flag = NO_FLAG }
+            val now = picture()
+            val full = dots.count { (x, y) -> val a = Color(empty.getPixel(x, y)); val b = Color(now.getPixel(x, y)); kotlin.math.abs(a.red - b.red) + kotlin.math.abs(a.green - b.green) + kotlin.math.abs(a.blue - b.blue) > .05f }
+            assertTrue("${theme.id}: $full of ${dots.size} points of the disc", full > dots.size * .9f)
+            val own = hsv(theme.gold.toArgb())[0]
+            val other = dots.map { (x, y) -> hsv(now.getPixel(x, y)) }.filter { it[1] > .3f && it[2] > .3f }.map { val d = kotlin.math.abs(it[0] - own) % 360f; minOf(d, 360f - d) }.max()
+            assertTrue("${theme.id}: a colour $other° from the theme's", other < 35f)
+        }
+    }
+
     /** the login button that waits: the turning ring and its words are one group, 8 dp apart, in the very middle of the button both ways */
     @Test
     fun the_waiting_button_is_centred() {

@@ -341,11 +341,11 @@ private fun stripText(ui: HomeUi): StripText? {
     fun line(vararg parts: String?) = (listOf(tr("گیمینگ").takeIf { ui.mode == KMode.GAME }) + parts).filterNotNull().joinToString(" · ").ifEmpty { tr(ui.mode.title) }
     ui.server?.let { return StripText(it.flag, it.country + " · " + protoLabel(it.proto), line(it.city, it.route), it.tunnel) }
     if (!ui.hasAccount) return null
-    if (ui.searching) return StripText("🌐", tr("یافتن سریع‌ترین سرور…"), tr(ui.mode.title), null)
+    if (ui.searching) return StripText(NO_FLAG, tr("یافتن سریع‌ترین سرور…"), tr(ui.mode.title), null)
     val name = ui.cardName ?: return null
-    if (ui.auto && ui.vstate == VState.OFF) return StripText("🌐", tr("اتصال خودکار · بهترین مسیر"), tr(ui.mode.title), null)
+    if (ui.auto && ui.vstate == VState.OFF) return StripText(NO_FLAG, tr("اتصال خودکار · بهترین مسیر"), tr(ui.mode.title), null)
     return StripText(
-        flagEmoji(ui.cardIso) ?: "🌐", listOfNotNull(name, ui.cardProto?.let { protoLabel(it) }).joinToString(" · "),
+        flagEmoji(ui.cardIso) ?: NO_FLAG, listOfNotNull(name, ui.cardProto?.let { protoLabel(it) }).joinToString(" · "),
         line(ui.cardCity, ui.cardRoute), ui.cardTunnel,
     )
 }

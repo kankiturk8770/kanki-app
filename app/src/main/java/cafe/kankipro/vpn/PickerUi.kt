@@ -17,7 +17,7 @@ private fun AppState.serverRows(configs: List<Pair<String, String>>): List<Sheet
         else -> null
     }
     return configs.map { (n, p) ->
-        SheetServer(n, p, flagEmoji(isoOfNode(n)) ?: "🌐", placeName(n), xrayKind(n, p) ?: protoLabel(p), protoPing(n, p), cfgSide(n, p), gameQ["$n/$p"], placeCity(n), numbers[n to p] ?: 0, link.takeIf { n == node && p == proto })
+        SheetServer(n, p, flagEmoji(isoOfNode(n)) ?: NO_FLAG, placeName(n), xrayKind(n, p) ?: protoLabel(p), protoPing(n, p), cfgSide(n, p), gameQ["$n/$p"], placeCity(n), numbers[n to p] ?: 0, link.takeIf { n == node && p == proto })
     }
 }
 

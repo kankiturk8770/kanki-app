@@ -345,7 +345,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, notice: String?,
         // تا تونل کامل بسته نشده، کارت همان سرور را با «در حال قطع» نشان می‌دهد
         server = if (state.vstate == VState.ON || state.vstate == VState.DISCONNECTING) state.node?.let { n ->
             val iso = state.isoOfNode(n)
-            ServerChipUi(flagEmoji(iso) ?: "🌐", state.configName(n, state.proto), state.placeCity(n), state.proto,
+            ServerChipUi(flagEmoji(iso) ?: NO_FLAG, state.configName(n, state.proto), state.placeCity(n), state.proto,
                 tunnel = state.cfgSide(n, state.proto) == "tunnel", route = state.xrayRoute(n, state.proto))
         } else null,
         auto = if (state.mode == KMode.GAME) state.gameAuto else state.filterAuto,

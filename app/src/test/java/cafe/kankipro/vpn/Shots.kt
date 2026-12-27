@@ -152,6 +152,8 @@ abstract class ShotsBase {
     protected fun pgLoginCode(): @Composable () -> Unit = { KankiBackground(calm = true) { LoginContent(TextFieldState("kanki-1-102938475610293847"), null, false, LoginActions()) } }
 
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
+    /** انتخاب خودکار: کره‌ی زمین به رنگ تم به‌جای پرچم */
+    protected fun pgHomeAuto(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME).copy(auto = true), HomeActions()) } }
     protected fun pgHomeOn(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(true), HomeActions()) } }
     /** پیام کوتاه خانه، در جای نوار پینگ و سرعت */
     protected fun pgHomeNotice(): @Composable () -> Unit = {
@@ -449,6 +451,10 @@ class Shots : ShotsBase() {
 
     // ------------------------------------------------------------------ Vulcanico
     @Test fun v01() = shot("vulcan-01-home-off", "vulcan", pgHomeOff())
+    @Test fun v01a() = shot("vulcan-01a-home-auto", "vulcan", pgHomeAuto())
+    @Test fun m01a() = shot("kanki-01a-home-auto", "kanki", pgHomeAuto())
+    @Test fun g01a() = shot("malt-01a-home-auto", "malt", pgHomeAuto())
+    @Test fun t01a() = shot("tiffany-01a-home-auto", "tiffany", pgHomeAuto())
     @Test fun v02() = shot("vulcan-02-home-on", "vulcan", pgHomeOn())
     @Test fun v03() = shot("vulcan-03-home-notice", "vulcan", pgHomeNotice())
     @Test fun v04() = shot("vulcan-10-filter", "vulcan", pgFilter())

@@ -106,7 +106,7 @@ val flagTable = listOf(
 /** پرچم را از اسم سرور تشخیص می‌دهد (فقط کلمه‌های کامل) */
 fun flagOf(name: String): String {
     val tokens = name.uppercase().split(Regex("[^A-Z\\u0600-\\u06FF]+")).filter { it.isNotBlank() }.toSet()
-    return flagTable.firstOrNull { (keys, _) -> keys.any { it in tokens || (it.length > 3 && name.contains(it, ignoreCase = true)) } }?.second ?: "🌐"
+    return flagTable.firstOrNull { (keys, _) -> keys.any { it in tokens || (it.length > 3 && name.contains(it, ignoreCase = true)) } }?.second ?: NO_FLAG
 }
 
 fun protoTitle(p: String) = when (p) {

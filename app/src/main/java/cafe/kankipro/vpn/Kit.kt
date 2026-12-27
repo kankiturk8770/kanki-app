@@ -243,7 +243,7 @@ fun Segmented(items: List<SegItem>, selected: String, modifier: Modifier = Modif
     }
 }
 
-/** پرچم کشور داخل یک دایره‌ی تیره با حلقه‌ی طلایی */
+/** پرچم کشور داخل یک دایره‌ی تیره با حلقه‌ی تم؛ وقتی کشوری در کار نیست ([NO_FLAG]) کره‌ی زمین همه‌ی دایره را می‌گیرد */
 @Composable
 fun FlagBadge(flag: String, size: Dp = D.Flag, ring: Color = K.Gold.copy(alpha = .55f)) {
     Box(
@@ -251,7 +251,7 @@ fun FlagBadge(flag: String, size: Dp = D.Flag, ring: Color = K.Gold.copy(alpha =
             .background(Brush.radialGradient(listOf(K.Surface, K.Panel)))
             .border(1.5.dp, ring, CircleShape),
         contentAlignment = Alignment.Center,
-    ) { T(flag, size = (size.value * .46f).sp, weight = FontWeight.Normal) }
+    ) { if (flag == NO_FLAG) Globe(Modifier.fillMaxSize()) else T(flag, size = (size.value * .46f).sp, weight = FontWeight.Normal) }
 }
 
 /** فلش «ادامه» که با جهت صفحه (فارسی/انگلیسی) برمی‌گردد */
