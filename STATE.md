@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.57.7 (versionCode 145) — a smaller APK, nothing removed
+- `libxray.so` = the official Xray-core at one commit with only the app's parts: `xray-trim/build.sh` (the one place of version, commit and Go; used by build.yml, strict-gate.yml and `android-x86.sh`), `main.go` (what is in: SOCKS in; VLESS, VMess, Trojan, SS, SS2022, Hysteria2, blackhole out; every transport and finalmask except noise scripts), `router.go` (inbound tag → outbound only), `upstream.patch` (only takes out). A new protocol or transport in `Xray.kt` goes into `main.go` too; `XrayCoreTest` and `XrayConfigTest` give every config to that binary (`KANKI_XRAY`, set in strict-gate.yml; without it `XrayCoreTest` is skipped).
+- Built without cgo it cannot ask Android for a name: `Cores.command` passes the phone's DNS servers as `KANKI_DNS` (only for a name inside a link's settings, as an ECH server).
+- Map: `tools/packmap.py` packs Natural Earth 5.1.2 into `assets/countries.bin` (KMAP2, format in its header), read whole or not at all by `MapData.read`. Windows keeps its own KMAP1 and script.
+- Fonts: one variable `vazirmatn.ttf` (committed) for the six weights; Poppins cut to Latin. `fetchAssets` (`app/build.gradle.kts`) is the only place that downloads fonts and map: pinned, hashed, an error on CI and a warning at home.
+
 ## 1.57.6 (versionCode 144) — support codes, R8 over the app's own code, two servers in one XHTTP link
 - Error codes: `errorCode(why)`/`ConnCode` (`K-101`..`K-109`, `ConnFlow.kt`) and `PanelError.Kind.code` (`K-201`..`K-212`), table for the support in `docs/ERROR-CODES.md` (read by `ErrorCodeTest`). A text and its code are one `Told`: set them with `AppState.fail/say(text, code)`; a plain `error = …` or `toast = …` has no code. `CodeMark` draws it (alert, login, toast).
 - R8: `proguard-rules.pro` keeps only what is found by name: `TProxyService` + natives, `R$font`, the five manifest classes. `tools/check_dex.py` proves it on every APK (build.yml, live.yml). A new class found by reflection or JNI goes in both. A crash report of a user needs `mapping.txt` of that very build (not published: build the same commit again).
