@@ -76,6 +76,7 @@ class XrayProbeTest {
         assertEquals(1, c.configs.size)
         assertEquals("the config is never an argument", listOf("run -c stdin:"), c.starts.map { it.substringAfter(" ") })
         val j = c.configs.single()
+        assertEquals("the core refuses a config with any other part", setOf("log", "inbounds", "outbounds", "routing"), j.keys().asSequence().toSet())
         assertEquals("none", j.getJSONObject("log").getString("access"))
         assertEquals("error", j.getJSONObject("log").getString("loglevel"))
         val ins = j.getJSONArray("inbounds").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }

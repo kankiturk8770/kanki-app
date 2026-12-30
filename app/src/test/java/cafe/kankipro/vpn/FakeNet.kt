@@ -20,6 +20,8 @@ internal class FakeSocks(val auth: SocksAuth, port: Int = 0, private val page: P
     val socks = LocalSocks(auth, srv.localPort)
     /** the names asked for, one for each connection that signed in */
     val names = CopyOnWriteArrayList<String>()
+    /** «Connection» of every request that came, in their order */
+    val connection = CopyOnWriteArrayList<String>()
     private val open = CopyOnWriteArrayList<Socket>()
 
     init {
@@ -47,7 +49,10 @@ internal class FakeSocks(val auth: SocksAuth, port: Int = 0, private val page: P
         val lines = i.bufferedReader()
         while (true) {
             var line = lines.readLine() ?: return
-            while (line.isNotEmpty()) line = lines.readLine() ?: return
+            while (line.isNotEmpty()) {
+                if (line.startsWith("Connection: ")) connection.add(line.substringAfter(": "))
+                line = lines.readLine() ?: return
+            }
             if (page == Page.SILENT) { lines.readLine(); return }
             Thread.sleep(delayMs)
             o.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n".toByteArray()); o.flush()

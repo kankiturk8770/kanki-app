@@ -111,6 +111,7 @@ class XrayCoreTest {
         fun with(change: JSONObject.() -> Unit) = RealCore.refusal(JSONObject(XrayCfg.config("trojan://p@$at", server, 10808, auth)).apply(change).toString())
         assertNull(with { })
         assertTrue("an unknown part", with { put("dns", JSONObject()) }.orEmpty().contains("dns"))
+        assertTrue("idle limits", with { put("policy", JSONObject("""{"levels":{"0":{"connIdle":2}}}""")) }.orEmpty().contains("policy"))
         assertTrue("a direct way out", with { getJSONArray("outbounds").put(JSONObject().put("protocol", "freedom")) }.orEmpty().contains("freedom"))
         assertTrue("an open inbound", with { getJSONArray("inbounds").getJSONObject(0).put("protocol", "http") }.orEmpty().contains("http"))
     }

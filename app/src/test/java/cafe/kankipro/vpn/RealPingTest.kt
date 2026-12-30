@@ -1,6 +1,7 @@
 package cafe.kankipro.vpn
 
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -28,6 +29,19 @@ class RealPingTest {
         }
         // no answer at all is still no ping
         FakeSocks(auth, page = Page.SILENT).use { p -> assertNull(RealPing.proxied("http://a.example/generate_204", 300, p.socks)) }
+    }
+
+    /** the last request of a ping closes the connection behind it: nothing stays open to the server that looks like a phone in use */
+    @Test
+    fun the_last_request_of_a_ping_says_that_it_is_the_last() {
+        FakeSocks(auth).use { p ->
+            assertNotNull(RealPing.proxied("http://a.example/generate_204", 3_000, p.socks))
+            assertEquals("the ping: open for the second one, then closed", listOf("keep-alive", "close"), p.connection)
+        }
+        FakeSocks(auth).use { p ->
+            assertNotNull(RealPing.proxied("http://a.example/generate_204", 3_000, p.socks, single = true))
+            assertEquals("only «is it alive»: one request", listOf("close"), p.connection)
+        }
     }
 
     /** WireGuard and AmneziaWG: a port that opens (a captive portal, a relay) is not the internet; only the page's own answer is */

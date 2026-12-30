@@ -170,17 +170,18 @@ object RealPing {
             s.connect(InetSocketAddress(via.auth.host, via.port), end.left())
             socksConnect(s, via.auth, u.host, port(u), end)
             val out = s.getOutputStream()
-            val req = head(u, keep = !single)
             var ms = 0L
-            fun ask(): Reply {
+            // درخواست آخر می‌گوید «تمام شد»: آن طرف همان لحظه می‌بندد و راه تا سرور هم با آن، نه وقتی کسی از بی‌کاری خسته شد
+            fun ask(last: Boolean): Reply {
+                val req = head(u, keep = !last)
                 val t0 = System.nanoTime()
                 out.write(req); out.flush()
                 return answered(s, end).also { ms = ((System.nanoTime() - t0) / 1_000_000).coerceAtLeast(1) }
             }
-            if (ask() != Reply.OK) return@runCatching null
+            if (ask(last = single) != Reply.OK) return@runCatching null
             if (single) return@runCatching ms
             val first = ms
-            val again = try { ask() } catch (e: java.net.SocketException) { Reply.CLOSED }   // reset or broken pipe: closed after the first answer
+            val again = try { ask(last = true) } catch (e: java.net.SocketException) { Reply.CLOSED }   // reset or broken pipe: closed after the first answer
             when (again) { Reply.OK -> ms; Reply.CLOSED -> first; Reply.BAD -> null }
         }
     }.getOrNull()
