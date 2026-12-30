@@ -21,8 +21,8 @@ import javax.net.ssl.X509TrustManager
  *  - HTTPS only: any other URL is refused before a socket is opened.
  *  - The certificate must chain to a system CA (network_security_config.xml: no user CAs) and name the host
  *    (the platform's hostname verifier, set explicitly so no library default can replace it).
- *  - When the build carries pins (KANKI_PANEL_PINS), one certificate of the chain must have one of those public
- *    keys too; this is checked inside the TLS handshake, before a byte of the request is sent.
+ *  - When the build carries pins (KANKI_PANEL_PINS), the server's certificate or one that signed it must have one of
+ *    those public keys too; this is checked inside the TLS handshake, before a byte of the request is sent.
  *  - Redirects are followed by the caller only on the same https origin (SubscriptionApi), never automatically.
  *
  * 1.45.1 (the reason 1.45.0 fetched nothing): the trust manager given to the TLS context was a plain X509TrustManager
@@ -68,15 +68,35 @@ object PanelTls {
         java.util.Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(c.publicKey.encoded))
 
     /**
+     * The certificates of [chain] that vouch for its first one, the server's own: itself, the one that signed it, the one
+     * that signed that. A server sends whatever list it likes: a pinned certificate is public, and one laid beside a
+     * chain it did not sign says nothing about that chain.
+     */
+    internal fun signers(chain: Array<out X509Certificate>): List<X509Certificate> {
+        val path = mutableListOf(chain.firstOrNull() ?: return emptyList())
+        while (true) {
+            val c = path.last()
+            path += chain.firstOrNull { it !in path && it.subjectX500Principal == c.issuerX500Principal && signed(c, it) } ?: return path
+        }
+    }
+
+    private fun signed(c: X509Certificate, by: X509Certificate): Boolean = try {
+        c.verify(by.publicKey)
+        true
+    } catch (e: java.security.GeneralSecurityException) {
+        false
+    }
+
+    /**
      * The system's check (hostname aware: the socket or engine names the host), then, when there are pins, one key of
-     * the chain must be pinned. The two-argument form is only reached through a socket that names no host.
+     * the chain's [signers] must be pinned. The two-argument form is only reached through a socket that names no host.
      */
     class Pinned(private val sys: X509TrustManager, private val pins: Set<String>) : X509ExtendedTrustManager() {
         private val ext = sys as? X509ExtendedTrustManager
 
         private fun pinned(chain: Array<out X509Certificate>?) {
             if (pins.isEmpty()) return
-            if (chain.isNullOrEmpty() || chain.none { spki(it) in pins }) throw CertificateException("panel certificate is not pinned")
+            if (chain.isNullOrEmpty() || signers(chain).none { spki(it) in pins }) throw CertificateException("panel certificate is not pinned")
         }
 
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, socket: Socket?) {

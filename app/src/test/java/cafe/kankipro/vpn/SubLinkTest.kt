@@ -130,6 +130,54 @@ class SubLinkTest {
         assertTrue(runCatching { t.checkClientTrusted(emptyArray(), "RSA", null as Socket?) }.isFailure)
     }
 
+    private fun cert(b64: String) = java.security.cert.CertificateFactory.getInstance("X.509")
+        .generateCertificate(java.util.Base64.getDecoder().decode(b64).inputStream()) as X509Certificate
+
+    /** two CAs of one name, each with a certificate for p.example: only what signed the server's own certificate vouches for it */
+    @Test
+    fun a_pinned_certificate_beside_a_foreign_chain_is_no_pin() {
+        val own = cert(
+            "MIIBezCCASGgAwIBAgIUale+nh+6RVRfOamgxvQI5anStpMwCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAgFw0yNjEyMzAxMTU2MTdaGA8yMTI2MTIwNjExNT" +
+            "YxN1owEjEQMA4GA1UEAwwHVGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABBqXJdwFRY4m5EsLzIaM2YmRZaUhonqwWd69xG8vrUgUQxmyifid+EfolNB7Qjoi" +
+            "n7lir3Du3nrDbL3YRAt1xe2jUzBRMB0GA1UdDgQWBBQhhJnOtD8R/ZegRof4QkF8EnQ7KTAfBgNVHSMEGDAWgBQhhJnOtD8R/ZegRof4QkF8EnQ7KTAPBgNVHRMBAf8EBT" +
+            "ADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQDTbHtZ3/QYXdOiB4itGrbCfrfatf8ksMnuMKBCrGfonwIgGiD1Vr8Th1LcFntT46lCwLchTCcBgkjPy3TUVh/qesM=",
+        )
+        val other = cert(
+            "MIIBezCCASGgAwIBAgIUKxgd3XRjzkVa70yNISFLFKKCMHswCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAgFw0yNjEyMzAxMTU2MTdaGA8yMTI2MTIwNjExNT" +
+            "YxN1owEjEQMA4GA1UEAwwHVGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCW3pK3KFRJX2cymYPKlcRdRLAYdv57F1Gi1s3eEKQXLEyoYRQ+O8dzJGwMjlGIT" +
+            "5AkDyng1vEhmk3LhPVyOmCWjUzBRMB0GA1UdDgQWBBRycj4MspIxmKPwvWFGo6wuWALFHTAfBgNVHSMEGDAWgBRycj4MspIxmKPwvWFGo6wuWALFHTAPBgNVHRMBAf8EBT" +
+            "ADAQH/MAoGCCqGSM49BAMCA0gAMEUCIEw/LHLXkgomYqX4pZ7KjhVzZlepWZQqAc+XEBnqGGqlAiEA0JnRz2Rf/PzaSjcSj7keQhNu1hS7yiy3SSzSdKeHJH0=",
+        )
+        val good = cert(
+            "MIIBITCByQIUbx+5oEvT1jIfyzREOquKbS2SURIwCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAgFw0yNjEyMzAxMTU2MTdaGA8yMTI2MTIwNjExNTYxN1owFD" +
+            "ESMBAGA1UEAwwJcC5leGFtcGxlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEp6vI6w49v3xpRrV7oGngAoP5iIgiuAspGrd5LuFH73gAK17Y24psql55JyGLDMw6e3DN" +
+            "aAUfz1DW+VO6MkrcHzAKBggqhkjOPQQDAgNHADBEAiA1A0ypvpYxnhF0BMBzqAIlFcIyZV/oX961Yufvz82p9wIgV7tLBfAid845d5unXOHPlpVMfW4y9Q4Xki9iNhw7Vn" +
+            "I=",
+        )
+        val bad = cert(
+            "MIIBIzCByQIUdDQuoYAtMJkaRLYWx2XT6saWikMwCgYIKoZIzj0EAwIwEjEQMA4GA1UEAwwHVGVzdCBDQTAgFw0yNjEyMzAxMTU2MTdaGA8yMTI2MTIwNjExNTYxN1owFD" +
+            "ESMBAGA1UEAwwJcC5leGFtcGxlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0UvzJA/h8aLXlJHz2BSgNvXnieMreS1vP4E+WWzKHO3AQJX25CpQrQOV5jNR85aeWwPz" +
+            "vFgX/GMT9xvr4VbHWDAKBggqhkjOPQQDAgNJADBGAiEA7Cw0qhB+3kwZTYxP14bN5LL7q5QJaWw5Vj8PKI2gcmoCIQC71VPRQ5jRje/QzmBGhBJlOos5i5DZb59SmkKXnI" +
+            "ok/g==",
+        )
+        assertEquals(listOf(good, own), PanelTls.signers(arrayOf(good, own)))
+        assertEquals("in any order", listOf(good, own), PanelTls.signers(arrayOf(good, other, own)))
+        assertEquals(listOf(bad), PanelTls.signers(arrayOf(bad, own, good)))
+        assertEquals(emptyList<X509Certificate>(), PanelTls.signers(emptyArray()))
+
+        fun passes(pin: X509Certificate, vararg chain: X509Certificate) = try {
+            PanelTls.Pinned(DomainConfigTrust(), setOf(PanelTls.spki(pin))).checkServerTrusted(chain, "ECDHE_ECDSA", null as Socket?)
+            true
+        } catch (e: CertificateException) {
+            false
+        }
+        assertTrue("the CA is pinned", passes(own, good, own))
+        assertTrue("the server's own key is pinned", passes(good, good, own))
+        assertTrue(passes(good, good))
+        assertFalse("another CA's certificate with the pinned CA laid beside it", passes(own, bad, other, own))
+        assertFalse("and with the pinned server's certificate", passes(good, bad, other, good))
+    }
+
     @Test
     fun only_same_origin_https_redirects_are_followed() {
         val from = "https://p.example:2053/sub/me"
