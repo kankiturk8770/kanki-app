@@ -26,13 +26,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -188,12 +183,7 @@ fun UnlockVisual(v: () -> Float) {
             Modifier.offset(y = INTRO_TEXT + 28.dp).graphicsLayer { alpha = at(burst + WAVE_SEC, burst + WAVE_SEC + .45f); compositingStrategy = CompositingStrategy.ModulateAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                // «✓» در وزیرمتن نیست و از فونت گوشی می‌آید؛ یک فونت متغیر وزنش را به آن نمی‌دهد، پس خودش با همان وزن خواسته می‌شود
-                AnnotatedString(tr("✓ اشتراک شما فعال شد"), listOf(AnnotatedString.Range(SpanStyle(fontFamily = FontFamily.Default), 0, 1))),
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Black, fontSize = 22.sp, color = K.Gold, shadow = glow(K.Gold, 18f), textDirection = TextDirection.Content),
-            )
+            T("✓ اشتراک شما فعال شد", size = 22.sp, color = K.Gold, weight = FontWeight.Black, shadow = glow(K.Gold, 18f), maxLines = 1)
             Spacer(Modifier.height(6.dp))
             T("به کانکی وی‌پی‌ان خوش آمدید", size = 15.sp, color = K.Sub, maxLines = 1)
         }

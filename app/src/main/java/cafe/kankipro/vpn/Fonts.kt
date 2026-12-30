@@ -7,7 +7,8 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 
 // ------------------------------------------------------------------ فونت‌ها
-// فونت فارسی (وزیرمتن، یک فایل متغیر با همه‌ی وزن‌ها) داخل خود مخزن است: app/src/main/res/font/vazirmatn.ttf
+// فونت فارسی (وزیرمتن) داخل خود مخزن است، هر وزن یک فایل: app/src/main/res/font/vazir_*.ttf
+// یک فایل متغیر برای همه‌ی وزن‌ها کوچک‌تر است، ولی Compose 1.7 وزنش را گاهی بی‌صدا جا می‌اندازد و نوشته نازک می‌شود (FontWeightTest).
 // بقیه را تسک fetchAssets (app/build.gradle.kts) پیش از ساخت آماده می‌کند. اگر روی کامپیوتر شخصی دانلود نشده باشند،
 // برنامه به‌جای خطا یا بسته‌شدن از فونت پیش‌فرض اندروید استفاده می‌کند.
 
@@ -29,16 +30,13 @@ private fun fontFamilyOf(vararg parts: Pair<String, FontWeight>): FontFamily {
     return if (fonts.isEmpty()) FontFamily.Default else FontFamily(fonts)
 }
 
-/** چند وزن از یک فایل متغیر: هر وزن همان محور wght فونت است، نه پررنگ‌کردن مصنوعی گوشی */
-@OptIn(ExperimentalTextApi::class)
-private fun variableFamily(name: String, vararg weights: FontWeight): FontFamily {
-    val id = fontRes(name)
-    if (id == 0) return FontFamily.Default
-    return FontFamily(weights.map { Font(id, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight))) })
-}
-
-val Vazir: FontFamily = variableFamily(
-    "vazirmatn", FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
+val Vazir: FontFamily = fontFamilyOf(
+    "vazir_regular" to FontWeight.Normal,
+    "vazir_medium" to FontWeight.Medium,
+    "vazir_semibold" to FontWeight.SemiBold,
+    "vazir_bold" to FontWeight.Bold,
+    "vazir_extrabold" to FontWeight.ExtraBold,
+    "vazir_black" to FontWeight.Black,
 )
 
 val Poppins: FontFamily = fontFamilyOf(
@@ -46,4 +44,7 @@ val Poppins: FontFamily = fontFamilyOf(
     "poppins_bold" to FontWeight.Bold,
 )
 
-val Orbitron: FontFamily = variableFamily("orbitron", FontWeight.Black)
+@OptIn(ExperimentalTextApi::class)
+val Orbitron: FontFamily = fontRes("orbitron").takeIf { it != 0 }?.let { id ->
+    FontFamily(Font(id, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))))
+} ?: FontFamily.Default
