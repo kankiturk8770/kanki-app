@@ -43,32 +43,6 @@ jobs:
           curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson || curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson || curl -fsSL --retry 3 -o app/src/main/assets/countries.geojson https://raw.githubusercontent.com/martynafford/natural-earth-geojson/master/110m/cultural/ne_110m_admin_0_countries.json || echo '{"features":[]}' > app/src/main/assets/countries.geojson
           ls -la app/src/main/assets
 
-      # هسته‌ی Xray-core برای همه‌ی پروتکل‌های ضد فیلتر، Hysteria2 هم (۱.۵۴). نسخه ثابت است (نه «آخرین نسخه»)، تا هر ساخت
-      # دقیقاً همان هسته‌ی تست‌شده را بگیرد؛ برای ارتقا فقط XRAY_VERSION را عوض کن و شکل کانفیگ‌ها را با هسته‌ی واقعی بسنج.
-      # فایل‌های geoip/geosite برداشته نمی‌شوند (حجم کم)؛ کانفیگ اپ به آن‌ها نیاز ندارد.
-      - name: دریافت هسته‌ی Xray-core
-        env:
-          XRAY_VERSION: v26.12.22
-        run: |
-          set -e
-          base="https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION"
-          get() { # $1=ABI اندروید  $2=فایل zip
-            d=app/src/main/jniLibs/$1; mkdir -p "$d"
-            curl -fsSL --retry 3 -o /tmp/x.zip "$base/$2"
-            curl -fsSL --retry 3 -o /tmp/x.dgst "$base/$2.dgst"
-            want=$(grep -m1 '^SHA2-256' /tmp/x.dgst | awk '{print $2}')
-            got=$(sha256sum /tmp/x.zip | cut -d' ' -f1)
-            if [ -z "$want" ] || [ "$want" != "$got" ]; then
-              echo "::error::SHA256 of $2 does not match ($XRAY_VERSION): want=$want got=$got"; exit 1
-            fi
-            rm -rf /tmp/xr && unzip -q -o /tmp/x.zip xray -d /tmp/xr
-            mv /tmp/xr/xray "$d/libxray.so"; chmod +x "$d/libxray.so"
-            echo "$1 <- $2 ($XRAY_VERSION) sha256=$got"
-          }
-          get arm64-v8a Xray-android-arm64-v8a.zip
-          get armeabi-v7a Xray-linux-arm32-v7a.zip
-          ls -la app/src/main/jniLibs/*
-
       - name: ساخت tun2socks (hev-socks5-tunnel)
         run: |
           set -e
@@ -99,6 +73,11 @@ jobs:
         with:
           go-version-file: awg-core/go.mod
           cache-dependency-path: awg-core/go.sum
+
+      # هسته‌ی Xray برای همه‌ی پروتکل‌های ضد فیلتر، Hysteria2 هم: از همان کامیت رسمی و بررسی‌شده، فقط با بخش‌هایی که برنامه لازم دارد (۱.۵۷.۷).
+      # نسخه، کامیت و Go در xray-trim/build.sh؛ Strict Engineering Gate همه‌ی کانفیگ‌های برنامه را به همین هسته می‌دهد (XrayCoreTest).
+      - name: ساخت هسته‌ی Xray (libxray.so)
+        run: xray-trim/build.sh android/arm64=app/src/main/jniLibs/arm64-v8a/libxray.so linux/arm=app/src/main/jniLibs/armeabi-v7a/libxray.so
 
       # هسته‌ی WireGuard/AmneziaWG (پوشه‌ی awg-core) برنامه‌ی جدای libawg.so است: amneziawg-go رسمی امنزیا، ولی
       # کارت VPN را سرویس خود برنامه می‌سازد (در گیمینگ پشت دروازه‌ی بازی‌ها).
@@ -213,7 +192,7 @@ jobs:
           # فقط وقتی خود اپ اندروید عوض شده باشد APK فرستاده می‌شود (تغییر فقط-ویندوز APK تکراری نفرستد)
           before="${{ github.event.before }}"
           if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$before^{commit}" 2>/dev/null; then
-            if ! git diff --name-only "$before" "$GITHUB_SHA" | grep -qE '^(app/|CHANGES\.md|README\.md|awg-core/|\.github/workflows/build\.yml)'; then
+            if ! git diff --name-only "$before" "$GITHUB_SHA" | grep -qE '^(app/|CHANGES\.md|README\.md|awg-core/|xray-trim/|\.github/workflows/build\.yml)'; then
               echo "no Android changes in this push: skip Telegram"; exit 0
             fi
           fi

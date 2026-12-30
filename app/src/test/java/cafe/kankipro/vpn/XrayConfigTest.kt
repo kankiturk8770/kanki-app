@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -15,7 +16,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class XrayConfigTest {
     private val auth = SocksAuth("u", "p", "127.9.8.7")
-    private fun cfg(link: String) = JSONObject(XrayCfg.config(link, "203.0.113.9", 10808, auth))
+    /** the app's config of a link; where the real core of this build is at hand ([RealCore]), it must take every one of them too */
+    private fun cfg(link: String): JSONObject {
+        val c = XrayCfg.config(link, "203.0.113.9", 10808, auth)
+        // a private address for the core: to a public one it refuses VLESS and Trojan without TLS, and some links here leave TLS out to stay short
+        if (RealCore.path != null) assertNull(link, RealCore.refusal(c.replace("203.0.113.9", "10.0.0.9")))
+        return JSONObject(c)
+    }
     private fun out(link: String): JSONObject = cfg(link).getJSONArray("outbounds").getJSONObject(0)
     private fun JSONObject.all(): Map<String, Any> = keys().asSequence().associateWith { get(it) }
     private fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray())
@@ -109,7 +116,7 @@ class XrayConfigTest {
         fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
         val u = "11111111-2222-3333-4444-555555555555@de.example.com:443"
         // mKCP of a server of today has no cipher and no header around it
-        assertFalse(st("vless://$u?type=kcp&security=none&encryption=x").has("finalmask"))
+        assertFalse(st("vless://$u?type=kcp&security=none&encryption=none").has("finalmask"))
         // the inbound's own disguise, as it is
         val mask = """{"udp":[{"type":"salamander","settings":{"password":"ma sk"}}]}"""
         assertEquals(mask, st("vless://$u?type=kcp&fm=${enc(mask)}").getJSONObject("finalmask").toString())

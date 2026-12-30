@@ -43,12 +43,22 @@ internal object Cores {
     private val leaving: MutableSet<Process> = ConcurrentHashMap.newKeySet()
     private val swept = AtomicBoolean(false)
 
-    /** فرمان اجرای یک هسته در پوشه‌ی خود برنامه (هسته‌ی Xray فایل‌های geo را هم همان‌جا می‌جوید) */
+    /** فرمان اجرای یک هسته در پوشه‌ی خود برنامه */
     fun command(ctx: Context, cmd: List<String>): ProcessBuilder =
         ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true).apply {
             environment()["HOME"] = ctx.filesDir.path
-            environment()["XRAY_LOCATION_ASSET"] = ctx.filesDir.path
+            environment()["KANKI_DNS"] = phoneDns(ctx)
         }
+
+    /**
+     * سرورهای DNS شبکه‌ی همین لحظه‌ی گوشی، با کاما. آی‌پی سرورها را خود برنامه پیدا می‌کند؛ این فقط برای نامی است که داخل تنظیم یک لینک
+     * باشد (مثل سروری که فهرست ECH از آن پرسیده می‌شود)، چون هسته‌ی Go روی اندروید راهی برای پرسیدن از گوشی ندارد (xray-trim/main.go).
+     */
+    private fun phoneDns(ctx: Context): String {
+        val net = UnderlyingNet.current(ctx) ?: return ""
+        val link = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.getLinkProperties(net) ?: return ""
+        return link.dnsServers.mapNotNull { it.hostAddress }.joinToString(",")
+    }
 
     /** بی‌انتظار (برای هر رشته‌ای) */
     fun stop(p: Process) {

@@ -78,6 +78,10 @@ jobs:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
           key: ${{ steps.robolectric.outputs.key }}
 
+      # the app's own Xray core as a program of this machine: the tests below give it every config the app writes (XrayCoreTest)
+      - name: Build the Xray core for the tests
+        run: xray-trim/build.sh "linux/amd64=$RUNNER_TEMP/xray"
+
       # the repository has no Gradle wrapper jar: the pinned Gradle from setup-gradle runs the app's unit tests
       - name: Verify Kotlin / Android
-        run: gradle :app:testDebugUnitTest
+        run: KANKI_XRAY="$RUNNER_TEMP/xray" gradle :app:testDebugUnitTest
