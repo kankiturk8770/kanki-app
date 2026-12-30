@@ -77,7 +77,7 @@ class TabMotion(val pos: State<Float>, val share: List<State<Float>>)
  */
 @Composable
 fun MainFrame(tab: KTab, onTab: (KTab) -> Unit, onRobot: () -> Unit, onStore: () -> Unit = {}, content: @Composable (KTab) -> Unit) {
-    ThemeState.animate() // گذر نرم بین تم‌ها
+    ThemeState.Animate() // گذر نرم بین تم‌ها
     val move = updateTransition(tab, label = "tab")
     val pos = move.animateFloat({ tween(TAB_MS, easing = FastOutSlowInEasing) }, label = "pos") { it.ordinal.toFloat() }
     val share = KTab.entries.map { t -> move.animateFloat({ tween(TAB_MS, easing = FastOutSlowInEasing) }, label = t.name) { if (it == t) 1f else 0f } }

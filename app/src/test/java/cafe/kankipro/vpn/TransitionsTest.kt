@@ -262,7 +262,7 @@ class TransitionsTest {
     /** the settings: another theme, the list of the DNS servers and the hint under an address that is wrong */
     @Test
     fun the_settings_change_softly() {
-        show { ThemeState.animate(); SettingsContent(SettingsUi("", true, true, "fa", 2, "1.0"), null, SettingsActions(setTheme = { ThemeState.set(it) }), {}) }
+        show { ThemeState.Animate(); SettingsContent(SettingsUi("", true, true, "fa", 2, "1.0"), null, SettingsActions(setTheme = { ThemeState.set(it) }), {}) }
         soft("another theme") { tap("Gold Matte") }
         soft("the first theme") { tap("Kanki Default") }
         settle()

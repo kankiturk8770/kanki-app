@@ -1,5 +1,11 @@
 # Kanki VPN app — state
 
+## 1.57.9 (versionCode 147) — a quiet log, locations over HTTPS only, a clean Android Lint
+- The system log of a release names nothing of the user's: an exception goes there as `forLog()` (`Logs.kt`: its kind; the message only in a debug build), the lines of the AWG core and an excluded app's package only in a debug build. `keepLog` still sees every line, so `K-101`..`K-109` are found as before. Guard: `UiHardeningTest.a_release_logs_nothing_of_the_users` scans the sources.
+- `GeoLookup`: `ipinfo.io`, then `get.geojs.io` (`parseGeoJs`), both HTTPS. Cleartext is left only for the two 204 probes (`network_security_config.xml`).
+- `PanelTls.signers`: a pin counts only on the server's certificate or one that signed it; a pinned certificate laid beside a foreign chain passed before.
+- Lint: `gradle :app:lintDebug` is part of `strict-gate.yml` (`abortOnError`). Left on purpose, as warnings: newer versions (`GradleDependency` 4, `AndroidGradlePluginVersion`, `OldTargetApi`), `CustomX509TrustManager` (the pins above, checked in every handshake) and `DataExtractionRules` (`allowBackup="false"` stands; the attribute is a change of the manifest). Settings are written with `prefs.edit { … }`; only `SecurePrefs` commits by itself, and says when the disk refused.
+
 ## 1.57.8 (versionCode 146) — a ping closes behind itself, glass cards, the deeper Connect button
 - `RealPing.proxied`: the last request of a ping says `Connection: close` (the first of two keeps the connection), so the way to the server ends with the answer (`RealPingTest`). No `policy` in `XrayProbe.config`: the trimmed core refuses it (`XrayCoreTest`), and measured with the official core `connIdle 2` closed nothing earlier (gRPC/XHTTP/hy2 pools stay until the probe core exits) and lost every server that needs over 2 s to answer.
 - Glass: `softGlass` = `glassFace` (shadow only outside the shape, frosted top, dark bottom, line of light, gradient border; built once in `drawWithCache`) + `clip`. Under `GLASS_SMALL` (36 dp) a flat shadow and 60 % of the light. A deeper gradient makes the rows of the server sheet flicker while it slides in: `TransitionsTest` measures it (limit 70, now 66). `glassFace(base = …)` alone where the content must not be cut (location chip on the map).

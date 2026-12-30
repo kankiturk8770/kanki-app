@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.core.content.edit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -329,7 +330,7 @@ fun AppState.available(nodeId: String? = node, r: String = route): List<String> 
 fun AppState.fixProto() {
     if (available().isEmpty()) {
         val other = if (route == "direct") "tunnel" else "direct"
-        if (available(node, other).isNotEmpty()) { route = other; prefs.edit().putString("route", other).apply() }
+        if (available(node, other).isNotEmpty()) { route = other; prefs.edit { putString("route", other) } }
     }
     val av = available()
     if (av.isNotEmpty() && proto !in av) { proto = av.first(); save() }
@@ -410,7 +411,7 @@ private suspend fun AppState.awaitHandshake(timeoutMs: Long): Boolean = withCont
 /** انتخاب پروتکل؛ «Amnezia Direct» یعنی مسیر مستقیم، بقیه یعنی تانل */
 fun AppState.selectProto(p: String) {
     val r = if (p.endsWith("-direct")) "direct" else "tunnel"
-    if (route != r) { route = r; prefs.edit().putString("route", r).apply() }
+    if (route != r) { route = r; prefs.edit { putString("route", r) } }
     proto = p
     save()
 }

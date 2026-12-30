@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 
 // ------------------------------------------------------------------ آخرین کانفیگ وصل‌شده (برای دکمه‌ی منوی کشویی)
@@ -21,7 +22,7 @@ object LastConfig {
     private fun prefs(ctx: Context) = SecurePrefs.get(ctx)
     /** [cfg]: the server's own config; what the user chose goes on it at every connect ([TunnelChoices]) */
     fun save(ctx: Context, cfg: String, title: String, mode: KMode, proto: String = protoOf(cfg)) {
-        prefs(ctx).edit().putString("lastcfg", cfg).putString("lasttitle", title).putString("lastmode", mode.key).putString("lastproto", proto).apply()
+        prefs(ctx).edit { putString("lastcfg", cfg).putString("lasttitle", title).putString("lastmode", mode.key).putString("lastproto", proto) }
     }
     fun cfg(ctx: Context) = prefs(ctx).getString("lastcfg", null)
 
@@ -50,7 +51,7 @@ object LastConfig {
 
     /** با خروج از حساب پاک می‌شود (کانفیگ شامل کلید خصوصی است) */
     fun clear(ctx: Context) {
-        prefs(ctx).edit().remove("lastcfg").remove("lasttitle").remove("lastmode").remove("lastproto").apply()
+        prefs(ctx).edit { remove("lastcfg").remove("lasttitle").remove("lastmode").remove("lastproto") }
     }
 }
 

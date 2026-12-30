@@ -1,10 +1,12 @@
 package cafe.kankipro.vpn
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,18 +39,17 @@ fun nodeParent(id: String): String =
  * فقط یک نمونه از آن برای کل برنامه ساخته می‌شود (AppState.from)؛ پس با چرخش صفحه
  * یا ساخته‌شدن دوباره‌ی صفحه، حلقه‌ها دوباره و چندباره راه نمی‌افتند.
  */
-class AppState private constructor(context: Context) {
+class AppState private constructor(internal val ctx: Application) {
     companion object {
         @Volatile
         private var instance: AppState? = null
 
         fun from(context: Context): AppState =
             instance ?: synchronized(this) {
-                instance ?: AppState(context.applicationContext).also { instance = it }
+                instance ?: AppState(context.applicationContext as Application).also { instance = it }
             }
     }
 
-    internal val ctx = context.applicationContext
     internal val prefs = SecurePrefs.get(ctx)
 
     var base by mutableStateOf(prefs.getString("base", null))
@@ -114,7 +115,7 @@ class AppState private constructor(context: Context) {
     // ---------------- حالت‌های اتصال (ضد فیلتر، گیمینگ)
     var mode by mutableStateOf(KMode.of(prefs.getString("mode", null)))
         private set
-    fun changeMode(m: KMode) { mode = m; prefs.edit().putString("mode", m.key).apply() }
+    fun changeMode(m: KMode) { mode = m; prefs.edit { putString("mode", m.key) } }
 
     /** تب فعلی (برنامه هم می‌تواند تب را عوض کند، مثلاً لمس کارت مصرف تب «اشتراک من» را باز می‌کند) */
     var tab by mutableStateOf(KTab.HOME)
@@ -146,7 +147,7 @@ class AppState private constructor(context: Context) {
                 gameApps.addAll(fresh.filter { it !in gameApps })
                 saveGameApps()
             }
-            prefs.edit().putStringSet("gamesSeen", ((seen ?: emptySet()) + found).toSet()).apply()
+            prefs.edit { putStringSet("gamesSeen", ((seen ?: emptySet()) + found).toSet()) }
         }
     }
     /** بازی‌های مجاز «فقط بازی» (بار اول: بازی‌های نصب‌شده‌ی گوشی، خودکار) */
@@ -159,7 +160,7 @@ class AppState private constructor(context: Context) {
         if (pkg in gameApps) gameApps.remove(pkg) else gameApps.add(pkg)
         saveGameApps()
     }
-    private fun saveGameApps() { prefs.edit().putStringSet("gameApps", gameApps.toSet()).apply() }
+    private fun saveGameApps() { prefs.edit { putStringSet("gameApps", gameApps.toSet()) } }
     /** فهرست بازی‌ها یک‌جا (تست زنده) */
     fun setGameApps(l: List<String>) { gameApps.clear(); gameApps.addAll(l); saveGameApps() }
     var gameAppsOpen by mutableStateOf(false)
@@ -174,14 +175,14 @@ class AppState private constructor(context: Context) {
         private set
     fun setGame(auto: Boolean, p: String, n: String?) {
         gameAuto = auto; gameProto = p; gameNode = n
-        prefs.edit().putBoolean("gameAuto", auto).putString("gameProto", p).putString("gameNode", n).apply()
+        prefs.edit { putBoolean("gameAuto", auto).putString("gameProto", p).putString("gameNode", n) }
     }
 
     /** خروج از حساب: انتخاب‌های دستی، سرورهای همان حساب بودند */
     internal fun resetPicks() {
         setFilter(true, "", null)
         gameAuto = true; gameProto = retiredProto(null); gameNode = null
-        prefs.edit().remove("gameAuto").remove("gameProto").remove("gameNode").remove("gameSet").apply()
+        prefs.edit { remove("gameAuto").remove("gameProto").remove("gameNode").remove("gameSet") }
     }
 
     // ضد فیلتر: خودکار (مرحله به مرحله) یا انتخاب دستی. filterProto: شناسه‌ی اینباند Xray (xray-…)، Amnezia یا Hysteria2.
@@ -199,25 +200,25 @@ class AppState private constructor(context: Context) {
      */
     var filterXray by mutableStateOf(
         if (!prefs.getBoolean("filterTicks1343", false)) {
-            prefs.edit().putBoolean("filterTicks1343", true).putBoolean("filterXray", false).putBoolean("filterUseX", true).apply()
+            prefs.edit { putBoolean("filterTicks1343", true).putBoolean("filterXray", false).putBoolean("filterUseX", true) }
             false
         } else prefs.getBoolean("filterXray", false)
     )
         private set
-    fun changeFilterXray(v: Boolean) { filterXray = v; prefs.edit().putBoolean("filterXray", v).apply() }
+    fun changeFilterXray(v: Boolean) { filterXray = v; prefs.edit { putBoolean("filterXray", v) } }
     /** تیک Xray در پنل ضد فیلتر (تیک Amnezia همان !filterXray است)؛ همیشه دست‌کم یکی روشن است */
     var filterUseX by mutableStateOf(prefs.getBoolean("filterUseX", true))
         private set
     fun changeFilterTicks(xray: Boolean, amnezia: Boolean) {
         if (!xray && !amnezia) return
         filterUseX = xray
-        prefs.edit().putBoolean("filterUseX", xray).apply()
+        prefs.edit { putBoolean("filterUseX", xray) }
         changeFilterXray(!amnezia)
     }
 
     fun setFilter(auto: Boolean, p: String, n: String?) {
         filterAuto = auto; filterProto = p; filterNode = n
-        prefs.edit().putBoolean("filterAuto", auto).putString("filterProto", p).putString("filterNode", n).apply()
+        prefs.edit { putBoolean("filterAuto", auto).putString("filterProto", p).putString("filterNode", n) }
     }
 
     /** پروتکل‌های ضد فیلتر (WireGuard ساده فقط در گیمینگ است) */
@@ -280,12 +281,12 @@ class AppState private constructor(context: Context) {
     /** آموزش قدم‌به‌قدم یک بار دیده شده؟ (بار اول خودکار نشان داده می‌شود) */
     var guideDone: Boolean
         get() = prefs.getBoolean("guideDone", false)
-        set(v) { prefs.edit().putBoolean("guideDone", v).apply() }
+        set(v) { prefs.edit { putBoolean("guideDone", v) } }
     /** نکته‌ی اول یک تب (تنظیمات) دیده شده؟ */
     val tipsSeen = mutableStateMapOf<String, Boolean>().apply {
         listOf("settings").forEach { put(it, prefs.getBoolean("tip_$it", false)) }
     }
-    fun markTip(k: String) { tipsSeen[k] = true; prefs.edit().putBoolean("tip_$k", true).apply() }
+    fun markTip(k: String) { tipsSeen[k] = true; prefs.edit { putBoolean("tip_$k", true) } }
     /** پیام‌های ربات که کاربر در همین اجرا بسته است */
     val dismissed = androidx.compose.runtime.mutableStateListOf<String>()
 
@@ -295,7 +296,7 @@ class AppState private constructor(context: Context) {
     }
     fun toggleExcluded(pkg: String) {
         if (pkg in excluded) excluded.remove(pkg) else excluded.add(pkg)
-        prefs.edit().putStringSet("excluded", excluded.toSet()).apply()
+        prefs.edit { putStringSet("excluded", excluded.toSet()) }
     }
 
     // ---------------- نوتیفیکیشن ثابت با سرعت لحظه‌ای
@@ -356,11 +357,11 @@ class AppState private constructor(context: Context) {
     init {
         // «فقط بازی‌ها اینترنت داشته باشند» برداشته شد (ورود بازی‌ها با سرویس‌های گوگل از آن رد نمی‌شد):
         // تنظیم قدیمی پاک می‌شود تا هیچ اتصالی دیگر برنامه‌ای را بیرون نگذارد
-        prefs.edit().remove("gamesOnly").remove("autoGames").remove("appsAdded").remove("appsRemoved").apply()
+        prefs.edit { remove("gamesOnly").remove("autoGames").remove("appsAdded").remove("appsRemoved") }
         // ۱.۵۳: خرید داخل برنامه برداشته شد: سفارش TON و خرید تومانی در انتظار نسخه‌های قبلی (توکن‌ها) از گوشی پاک می‌شوند
-        prefs.edit().remove("toman_pending").remove("ton_pending").apply()
+        prefs.edit { remove("toman_pending").remove("ton_pending") }
         // ۱.۵۴: DNS کانکی، مسیر گیمینگ و پیام مدیر دیگر نیستند؛ آخرین کانفیگ DNS هم (کاشی و «همیشه روشن» آن را بالا می‌آوردند)
-        prefs.edit().remove("dnsPick").remove("gameRoute").remove("notice_closed").remove("last_usage").remove("ovpn").apply()
+        prefs.edit { remove("dnsPick").remove("gameRoute").remove("notice_closed").remove("last_usage").remove("ovpn") }
         LastConfig.dropRetired(ctx)
         // نسخه‌های پیش از ۱.۵۴ کانفیگ هسته‌ها (با رمز کاربر) را تا خروج از حساب روی گوشی نگه می‌داشتند
         if (!VpnEngine.isUp()) dropCoreFiles()
@@ -369,13 +370,13 @@ class AppState private constructor(context: Context) {
         watchSync()
         // ۱.۳۲: همه‌ی تم‌های قبلی برداشته شدند (طرح شیشه‌ای)؛ هر کس تمی دارد که دیگر نیست Kanki Default می‌گیرد
         val savedTheme = prefs.getString("theme", null)
-        if (Themes.none { it.id == savedTheme }) prefs.edit().putString("theme", Themes[0].id).remove("theme122").remove("theme128").apply()
+        if (Themes.none { it.id == savedTheme }) prefs.edit { putString("theme", Themes[0].id).remove("theme122").remove("theme128") }
         ThemeState.snap(prefs.getString("theme", Themes[0].id) ?: Themes[0].id)
         LangState.lang = prefs.getString("lang", "fa") ?: "fa"
     }
 
-    fun setTheme(id: String) { ThemeState.set(id); prefs.edit().putString("theme", id).apply() }
-    fun setLang(l: String) { LangState.lang = l; LangState.next = null; prefs.edit().putString("lang", l).apply() }
+    fun setTheme(id: String) { ThemeState.set(id); prefs.edit { putString("theme", id) } }
+    fun setLang(l: String) { LangState.lang = l; LangState.next = null; prefs.edit { putString("lang", l) } }
     var ping by mutableStateOf<Long?>(null)
     val infos = mutableStateMapOf<String, ConfigInfo>()
 
@@ -405,16 +406,16 @@ class AppState private constructor(context: Context) {
     var exitIso by mutableStateOf<String?>(null)
 
     fun mtuFor(p: String): String = prefs.getString("mtu_$p", "") ?: ""
-    fun setMtu(p: String, v: String) { prefs.edit().putString("mtu_$p", v.trim()).apply() }
+    fun setMtu(p: String, v: String) { prefs.edit { putString("mtu_$p", v.trim()) } }
 
     val loggedIn get() = base != null && code != null
 
     fun save() {
-        prefs.edit()
-            .putString("proto", proto).putString("node", node)
-            .putString("dns", dns).putBoolean("auto", autoConnect)
-            .putBoolean("robotHome", robotOnHome).putBoolean("sound", sounds)
-            .apply()
+        prefs.edit {
+            putString("proto", proto).putString("node", node)
+            putString("dns", dns).putBoolean("auto", autoConnect)
+            putBoolean("robotHome", robotOnHome).putBoolean("sound", sounds)
+        }
     }
 
     /** بروزرسانی دستی و خودکار هم‌زمان اجرا نمی‌شوند (دو بار نوشتن هم‌زمان روی همان کانفیگ‌ها) */

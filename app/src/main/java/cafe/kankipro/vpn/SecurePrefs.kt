@@ -134,7 +134,7 @@ object SecurePrefs {
                 recover(kp, w)
             }
             // a new data key: whatever was sealed with an older one (none on a first start) cannot be read
-            disk.edit().clear().commit()
+            disk.edit().clear().written("the old settings")
             val fresh = ByteArray(64).also { rnd.nextBytes(it) }
             val blob = try {
                 w.wrap(fresh)
@@ -144,14 +144,19 @@ object SecurePrefs {
                 recover(kp, w)
                 w.wrap(fresh)
             }
-            kp.edit().putString("dk", Base64.getEncoder().encodeToString(blob)).commit()
+            kp.edit().putString("dk", Base64.getEncoder().encodeToString(blob)).written("the settings key")
             return fresh
+        }
+
+        /** on the disk before the next step (a key and what it seals must never get out of step), and said when it is not */
+        private fun SharedPreferences.Editor.written(what: String) {
+            if (!commit()) android.util.Log.w("Kanki", "$what could not be written")
         }
 
         /** only the key material and the values sealed with it go; the old plain file (migrate) is not touched */
         private fun recover(kp: SharedPreferences, w: KeyWrap) {
-            kp.edit().remove("dk").commit()
-            disk.edit().clear().commit()
+            kp.edit().remove("dk").written("the old settings key")
+            disk.edit().clear().written("the old settings")
             try {
                 w.reset()
             } catch (e: GeneralSecurityException) {
@@ -178,7 +183,7 @@ object SecurePrefs {
                     is Set<*> -> e.putStringSet(k, v.filterIsInstance<String>().toSet())
                 }
             }
-            if (e.commit()) old.edit().clear().commit()
+            if (e.commit()) old.edit().clear().written("the old plain settings")
         }
 
         private fun nameOf(k: String): String {

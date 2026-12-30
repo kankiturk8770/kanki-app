@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withTranslation
 import kotlin.math.sin
 
 // ------------------------------------------------------------------ رنگ‌ها
@@ -149,7 +150,7 @@ object ThemeState {
 
     /** عوض شدن تم را نرم می‌کند (رنگ‌ها در [THEME_MS] از تم قبلی به تم تازه می‌رسند) */
     @Composable
-    fun animate() {
+    fun Animate() {
         val target = Themes.firstOrNull { it.id == targetId } ?: Themes[0]
         androidx.compose.runtime.LaunchedEffect(targetId) {
             if (current.id == target.id) return@LaunchedEffect
@@ -372,7 +373,7 @@ fun DrawScope.liftShadow(o: Outline, depth: Float, alpha: Float = .55f, glow: Co
         }
         paint.color = Color.Black.copy(alpha = alpha).toArgb()
         paint.maskFilter = android.graphics.BlurMaskFilter(depth * 1.6f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        nc.save(); nc.translate(0f, depth); nc.drawPath(path, paint); nc.restore()
+        nc.withTranslation(0f, depth) { drawPath(path, paint) }
     }
 }
 

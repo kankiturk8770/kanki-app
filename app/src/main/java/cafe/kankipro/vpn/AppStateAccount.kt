@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.core.content.edit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,7 @@ private suspend fun AppState.silentSync() {
         loadInfos(a, force = true)
         adopt(a)
         if (vstate == VState.OFF) fixProto()
-        prefs.edit().putLong("last_sync", System.currentTimeMillis()).apply()
+        prefs.edit { putLong("last_sync", System.currentTimeMillis()) }
         pruneOld(a)
         locate()
     } finally { syncLock.unlock() }
@@ -169,7 +170,7 @@ internal fun AppState.fetchConfig(l: ConfigLink, forceNet: Boolean = false): Str
             }
         }
             // هر کانفیگ سالمی ذخیره می‌شود (نه فقط WireGuard): Hysteria2 هم وقتی پنل در دسترس نیست از حافظه می‌آید
-            .onSuccess { t -> if (validCfg(l.protocol, t)) prefs.edit().putString(cacheKey, t).apply() }
+            .onSuccess { t -> if (validCfg(l.protocol, t)) prefs.edit { putString(cacheKey, t) } }
             .getOrElse { e -> cached ?: throw e }
     if (host.isBlank()) return txt
     return directEndpoint(txt, host)
@@ -196,8 +197,10 @@ private fun AppState.loadAccount(b: String, c: String): Account {
             val old = savedAccount(b, c)
             if (old != null && old.configs.isNotEmpty()) throw java.io.IOException("subscription page came back without configs")
         }
-        prefs.edit().putString("subhtml_$c", html).putString("subhost_$c", h)
-            .apply { SubscriptionApi.panelSubBase?.let { putString("sub_base", it) } }.apply()
+        prefs.edit {
+            putString("subhtml_$c", html).putString("subhost_$c", h)
+            SubscriptionApi.panelSubBase?.let { putString("sub_base", it) }
+        }
         return acc
     } catch (e: Exception) {
         err = e
@@ -241,7 +244,7 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
         tab = KTab.HOME
         unlocking = true
         base = h; code = c
-        prefs.edit().putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()).apply()
+        prefs.edit { putString("base", base).putString("code", code).putLong("last_sync", System.currentTimeMillis()) }
         node = null
         adopt(aug)
         pruneOld(aug)   // کانفیگ‌های ذخیره‌شده‌ی اشتراک قبلی جای این یکی را نمی‌گیرند
@@ -271,9 +274,9 @@ private val PLACE_KEYS = listOf("ngeo_", "niso_", "ncity_")
 private fun AppState.pruneOld(a: Account) {
     val keep = a.configs.map { "cfg_${it.node}_${it.protocol.substringBefore("-direct")}" }.toSet() +
         a.configs.flatMap { c -> PLACE_KEYS.map { it + c.node } }
-    val e = prefs.edit()
-    prefs.all.keys.filter { k -> (k.startsWith("cfg_") || PLACE_KEYS.any { k.startsWith(it) }) && k !in keep }.forEach { e.remove(it) }
-    e.apply()
+    prefs.edit {
+        prefs.all.keys.filter { k -> (k.startsWith("cfg_") || PLACE_KEYS.any { k.startsWith(it) }) && k !in keep }.forEach { remove(it) }
+    }
     val live = a.configs.map { "${it.node}/${it.protocol}" }.toSet()
     infos.keys.filter { it !in live }.forEach { infos.remove(it) }
     badCfg.keys.filter { it !in live }.forEach { badCfg.remove(it) }
@@ -305,7 +308,7 @@ private suspend fun AppState.refreshLocked() {
         // پنل جواب نداد و نسخه‌ی ذخیره‌شده نشان داده می‌شود: دلیلش هم گفته شود (هیچ‌وقت بی‌صدا)
         if (lastFromCache) lastError?.let { fail(tr(it.persian) + tr(" (اطلاعات ذخیره‌شده نمایش داده می‌شود)"), it.code) }
         if (!lastFromCache) {
-            prefs.edit().putLong("last_sync", System.currentTimeMillis()).apply()
+            prefs.edit { putLong("last_sync", System.currentTimeMillis()) }
             pruneOld(aug)
         }
         if (vstate == VState.OFF) fixProto()
@@ -428,7 +431,7 @@ private fun AppState.loadPendingRenew(): PendingRenew? {
 }
 
 private fun AppState.savePendingRenew(p: PendingRenew?) {
-    if (p == null) prefs.edit().remove(PendingRenew.KEY).apply() else prefs.edit().putString(PendingRenew.KEY, p.toJson()).apply()
+    if (p == null) prefs.edit { remove(PendingRenew.KEY) } else prefs.edit { putString(PendingRenew.KEY, p.toJson()) }
 }
 
 /** برگشتن به برنامه (onResume): تمدیدی که در ربات شروع شده همین حالا خوانده می‌شود */
@@ -500,14 +503,14 @@ private suspend fun AppState.forgetAccount() {
     userDisconnect().join()
     // ۱.۵۳: تمدید در انتظار مال همین حساب بود
     renewWatch?.cancel(); renewWatch = null; purchaseDone = null
-    val e = prefs.edit().remove("base").remove("code").remove("node").remove("last_sync").remove("ugeo").remove("uiso").remove("sub_base")
-        .remove(PendingRenew.KEY)
     // ۱.۳۷: آدرس‌هایی که از پنل این حساب آمده‌اند با خروج پاک می‌شوند (به حساب بعدی نمی‌رسند)
     SubscriptionApi.panelSubBase = null; SubscriptionApi.preferred = null
-    prefs.all.keys
-        .filter { k -> (PLACE_KEYS + listOf("cfg_", "subhtml_", "subhost_", "op_")).any { k.startsWith(it) } }
-        .forEach { e.remove(it) }
-    e.apply()
+    prefs.edit {
+        listOf("base", "code", "node", "last_sync", "ugeo", "uiso", "sub_base", PendingRenew.KEY).forEach { remove(it) }
+        prefs.all.keys
+            .filter { k -> (PLACE_KEYS + listOf("cfg_", "subhtml_", "subhost_", "op_")).any { k.startsWith(it) } }
+            .forEach { remove(it) }
+    }
     LastConfig.clear(ctx)
     // the cores' config files hold this account's keys and passwords
     dropCoreFiles()

@@ -71,7 +71,7 @@ abstract class ShotsBase {
                 LocalLayoutDirection provides if (lang == "en") LayoutDirection.Ltr else LayoutDirection.Rtl,
                 LocalTextStyle provides TextStyle(fontFamily = Vazir, fontWeight = FontWeight.Bold, color = K.Text),
             ) {
-                ThemeState.animate() // در عکس‌ها تم بلافاصله و بدون درنگ کامل می‌شود
+                ThemeState.Animate() // در عکس‌ها تم بلافاصله و بدون درنگ کامل می‌شود
                 MaterialTheme(colorScheme = darkColorScheme(primary = K.Gold, background = K.Ink, surface = K.Ink)) {
                     content()
                 }

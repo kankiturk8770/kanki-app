@@ -67,8 +67,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 146
-        versionName = "1.57.8"
+        versionCode = 147
+        versionName = "1.57.9"
         // the app speaks Persian and English: the libraries' texts in other languages stay out
         resourceConfigurations += listOf("fa", "en")
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
@@ -112,6 +112,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    // the language is changed inside the app: a package that is split by language would arrive without the other one
+    bundle { language { enableSplit = false } }
+    // an error of Android Lint stops the build (strict-gate.yml runs it); the libraries bring their own reports
+    lint {
+        abortOnError = true
+        checkDependencies = false
+    }
     // عکس صفحه‌ها بدون گوشی (Shots.kt، Robolectric): منابع و فونت‌ها در تست هم باشند و RenderNodeها
     // (لایه‌های Compose) واقعاً کشیده شوند
     testOptions {

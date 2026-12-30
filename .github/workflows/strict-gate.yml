@@ -85,3 +85,12 @@ jobs:
       # the repository has no Gradle wrapper jar: the pinned Gradle from setup-gradle runs the app's unit tests
       - name: Verify Kotlin / Android
         run: KANKI_XRAY="$RUNNER_TEMP/xray" gradle :app:testDebugUnitTest
+
+      - name: Android Lint
+        run: gradle :app:lintDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: lint
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore

@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -157,8 +158,7 @@ suspend fun AppState.locateExit(look: () -> GeoHit? = { GeoLookup.lookupExit(ctx
     nodeGeo[n] = hit.geo
     nodeIso[n] = hit.iso
     if (hit.city.isNotBlank()) nodeCity[n] = hit.city
-    prefs.edit().putString("ngeo_$n", "${hit.geo.lat},${hit.geo.lon}").putString("niso_$n", hit.iso)
-        .putString("ncity_$n", hit.city).apply()
+    prefs.edit { putString("ngeo_$n", "${hit.geo.lat},${hit.geo.lon}").putString("niso_$n", hit.iso).putString("ncity_$n", hit.city) }
 }
 
 /** کشور یک سرور برای نمایش: خروجی واقعی (پنل یا ذخیره از داخل تونل)، وگرنه از اسمی که ادمین گذاشته */
@@ -179,7 +179,7 @@ suspend fun AppState.locate() {
     withContext(Dispatchers.IO) { GeoLookup.lookupSelf(ctx) }?.let { hit ->
         userGeo = hit.geo
         userIso = hit.iso
-        prefs.edit().putString("ugeo", "${hit.geo.lat},${hit.geo.lon}").putString("uiso", hit.iso).apply()
+        prefs.edit { putString("ugeo", "${hit.geo.lat},${hit.geo.lon}").putString("uiso", hit.iso) }
     }
 }
 

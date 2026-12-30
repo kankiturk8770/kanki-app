@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +48,11 @@ fun appVersion(ctx: Context): String =
 
 /** a web page link (http or https): never intent:, file:, content:, javascript: or a custom scheme from a panel or a page */
 fun isWebUrl(url: String): Boolean =
-    url.none { it.isWhitespace() || it.isISOControl() } && Uri.parse(url).let { u -> u.scheme?.lowercase() in setOf("https", "http") && !u.host.isNullOrEmpty() }
+    url.none { it.isWhitespace() || it.isISOControl() } && url.toUri().let { u -> u.scheme?.lowercase() in setOf("https", "http") && !u.host.isNullOrEmpty() }
 
 /** opens a web page in the browser; false when [url] is not one or nothing on the phone opens it */
 fun openUrl(ctx: Context, url: String): Boolean =
-    isWebUrl(url) && start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    isWebUrl(url) && start(ctx, Intent(Intent.ACTION_VIEW, url.toUri()))
 
 /** starts another app's screen; false (and logged) when nothing on the phone opens it */
 private fun start(ctx: Context, i: Intent): Boolean = try {
@@ -68,7 +69,7 @@ private val TG_START = Regex("[A-Za-z0-9_-]{1,64}")
 /** t.me/<name>[?start=…] as Telegram's own link (tg://resolve); null when [url] is anything else: only such a link ever leaves http(s) */
 fun telegramDeepLink(url: String): Uri? {
     if (!isWebUrl(url)) return null
-    val u = Uri.parse(url)
+    val u = url.toUri()
     val name = u.pathSegments.singleOrNull()?.takeIf { TG_NAME.matches(it) }
     if (u.scheme?.lowercase() != "https" || u.authority?.lowercase() != "t.me" || name == null || u.queryParameterNames.any { it != "start" }) return null
     val start = u.getQueryParameter("start")

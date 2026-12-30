@@ -1,6 +1,7 @@
 package cafe.kankipro.vpn
 
 import android.content.Context
+import androidx.core.content.edit
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -26,7 +27,7 @@ object Seal {
     fun init(ctx: Context) {
         val p = SecurePrefs.get(ctx)
         device = p.getString("device_id", null) ?: ByteArray(16).also { SecureRandom().nextBytes(it) }.hex()
-            .also { p.edit().putString("device_id", it).apply() }
+            .also { p.edit { putString("device_id", it) } }
     }
 
     fun isSealed(body: String) = body.startsWith("$VERSION.")

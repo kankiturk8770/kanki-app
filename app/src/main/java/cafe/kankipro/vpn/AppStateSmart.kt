@@ -1,5 +1,6 @@
 package cafe.kankipro.vpn
 
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,7 +33,7 @@ private fun AppState.memKey(m: KMode) = "op_" + Modes.networkKey(ctx) + "_" + m.
 internal fun AppState.lastGood(m: KMode, among: List<Pair<String, String>>): Pair<String, String>? =
     prefs.getString(memKey(m), null)?.split("|")?.takeIf { it.size == 2 }?.let { it[0] to it[1] }?.takeIf { it in among }
 
-private fun AppState.rememberGood(m: KMode, c: Pair<String, String>) = prefs.edit().putString(memKey(m), c.first + "|" + c.second).apply()
+private fun AppState.rememberGood(m: KMode, c: Pair<String, String>) = prefs.edit { putString(memKey(m), c.first + "|" + c.second) }
 
 private fun keyOf(c: Pair<String, String>) = c.first + "/" + c.second
 

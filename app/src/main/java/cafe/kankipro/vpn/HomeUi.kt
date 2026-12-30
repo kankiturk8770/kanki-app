@@ -226,12 +226,12 @@ private fun ConnectRow(ui: HomeUi, conn: UiConnState, act: HomeActions, sz: Home
 }
 
 /**
- * یک طرف ردیف اتصال: جای برابر در دو طرف، حتی وقتی حساب خوانده نشده و دکمه‌ای نیست (دکمه‌ی اتصال وسط می‌ماند). [clear]: حریم حلقه‌های دکمه‌ی
+ * یک طرف ردیف اتصال: جای برابر در دو طرف، حتی وقتی حساب خوانده نشده و دکمه‌ای نیست (دکمه‌ی اتصال وسط می‌ماند). [modifier]: حریم حلقه‌های دکمه‌ی
  * اتصال؛ حالت و اسمش وسط جای باقی‌مانده می‌نشینند و هیچ‌وقت واردش نمی‌شوند.
  */
 @Composable
-private fun RowScope.ModeSide(ui: HomeUi, conn: UiConnState, act: HomeActions, m: KMode, target: String, sz: HomeSizes, clear: Modifier) {
-    Box(Modifier.weight(1f).then(clear), contentAlignment = Alignment.Center) {
+private fun RowScope.ModeSide(ui: HomeUi, conn: UiConnState, act: HomeActions, m: KMode, target: String, sz: HomeSizes, modifier: Modifier) {
+    Box(Modifier.weight(1f).then(modifier), contentAlignment = Alignment.Center) {
         Appear(ui.hasAccount) {
             ModeSlot(
                 m, ui.mode == m, enabled = !ui.busy && !conn.busy, size = sz.mode, off = m in ui.modesOff, guide = target, onTap = act.tapMode, onLong = act.longMode,
