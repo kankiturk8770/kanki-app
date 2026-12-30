@@ -17,6 +17,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -85,6 +87,42 @@ class WorldMapTest {
     private val world: List<Pair<String, Geo>> by lazy {
         MapData.load(rule.activity)
         java.util.Locale.getISOCountries().filter { it != "AQ" }.mapNotNull { iso -> geoOfIso(iso)?.let { iso to it } }
+    }
+
+    /**
+     * the packed map (tools/packmap.py) is all of Natural Earth: every country with a border and the label point it always had, the cut along 180° and the south
+     * pole never drawn as a border, and a damaged file is no map at all, not a crash
+     */
+    @Test
+    fun the_packed_map_holds_the_whole_world() {
+        val land = MapData.load(rule.activity)
+        assertEquals(242, land.size)
+        assertEquals("countries without a code", 3, land.count { it.iso.isEmpty() })
+        assertEquals("two islands have the code of their country", 237, land.filter { it.iso.isNotEmpty() }.map { it.iso }.toSet().size)
+        for (c in land) {
+            assertFalse("${c.iso} has no border", c.border.isEmpty)
+            assertTrue("${c.iso}: ${c.minLon}..${c.maxLon} ${c.minLat}..${c.maxLat}", c.minLon >= -180f && c.maxLon <= 180f && c.minLat >= -90f && c.maxLat <= 90f && c.maxLon >= c.minLon && c.maxLat >= c.minLat)
+            if (c.iso.isNotEmpty()) MapData.label(c.iso).let { g -> assertTrue("${c.iso}: label $g", g != null && g.lat in -90.0..90.0 && g.lon in -180.0..180.0) }
+        }
+        // the numbers of the source file itself
+        val labels = mapOf("IR" to Geo(32.166225, 54.931495), "NO" to Geo(61.357092, 9.679975), "RU" to Geo(58.249357, 44.686469), "GL" to Geo(74.319387, -39.335251), "IS" to Geo(64.779286, -18.673711), "CA" to Geo(60.324287, -101.9107), "FJ" to Geo(-17.826099, 177.975427))
+        for ((iso, geo) in labels) assertEquals(iso, geo, MapData.label(iso))
+        assertEquals(MapData.label("IR"), MapData.label("ir"))
+        // the seam: closed in the filled shape, not a line of the border
+        fun lines(p: Path): List<Pair<Offset, Offset>> {
+            val f = p.asAndroidPath().approximate(.01f)
+            return (0 until f.size / 3 - 1).filter { f[it * 3] != f[it * 3 + 3] }.map { Offset(f[it * 3 + 1], f[it * 3 + 2]) to Offset(f[it * 3 + 4], f[it * 3 + 5]) }
+        }
+        fun cut(l: Pair<Offset, Offset>) = l.toList().all { abs(it.x) > 179.99f } || l.toList().all { it.y > 89.9f }
+        for (iso in listOf("RU", "FJ", "AQ")) {
+            val c = land.first { it.iso == iso }
+            assertTrue("$iso reaches the seam", lines(c.path).any { cut(it) })
+            assertFalse("$iso: the seam is drawn", lines(c.border).any { cut(it) })
+        }
+        val file = rule.activity.assets.open("countries.bin").use { it.readBytes() }
+        assertEquals(242, MapData.read(file).size)
+        for (bad in listOf(ByteArray(0), file.copyOf(file.size / 2), file.copyOf(file.size - 1), "KMAP1".toByteArray() + file.drop(5)))
+            assertTrue("a damaged file of ${bad.size} bytes", runCatching { MapData.read(bad) }.exceptionOrNull() is java.io.IOException)
     }
 
     /**

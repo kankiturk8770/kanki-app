@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** داده‌ی نقشه از فایل countries.geojson (Natural Earth) */
+/** داده‌ی نقشه از فایل countries.bin (Natural Earth، که tools/packmap.py موقع ساخت برنامه آن را فشرده کرده؛ شکل فایل هم همان‌جاست) */
 object MapData {
     @Volatile
     var countries: List<Country>? = null
@@ -31,61 +31,66 @@ object MapData {
     @Synchronized
     fun load(ctx: Context): List<Country> {
         countries?.let { return it }
-        val out = ArrayList<Country>()
-        try {
-            val txt = ctx.assets.open("countries.geojson").bufferedReader().use { it.readText() }
-            val feats = JSONObject(txt).optJSONArray("features") ?: JSONArray()
-            for (i in 0 until feats.length()) {
-                val f = feats.optJSONObject(i) ?: continue
-                val pr = f.optJSONObject("properties") ?: JSONObject()
-                var iso = pr.optString("ISO_A2_EH", "")
-                if (iso.length != 2) iso = pr.optString("ISO_A2", "")
-                if (iso.length != 2) iso = pr.optString("iso_a2", "")
-                val lx = pr.optDouble("LABEL_X", Double.NaN)
-                val ly = pr.optDouble("LABEL_Y", Double.NaN)
-                if (iso.length == 2 && !lx.isNaN() && !ly.isNaN()) labels[iso.uppercase()] = Geo(ly, lx)
-                val g = f.optJSONObject("geometry") ?: continue
-                val coords = g.optJSONArray("coordinates") ?: continue
-                val path = Path()
-                val border = Path()
-                var mnX = 999f; var mxX = -999f; var mnY = 999f; var mxY = -999f
-                // نقشه‌ی دقیق (50m) است؛ نقطه‌هایی که کمتر از ۰٫۰۶ درجه با قبلی فاصله دارند حذف می‌شوند تا رسم سبک بماند
-                fun addRing(r: JSONArray) {
-                    var px = 0f; var py = 0f
-                    for (k in 0 until r.length()) {
-                        val pt = r.optJSONArray(k) ?: continue
-                        val x = pt.optDouble(0).toFloat(); val y = pt.optDouble(1).toFloat()
-                        when {
-                            k == 0 -> { path.moveTo(x, -y); border.moveTo(x, -y) }
-                            k == r.length() - 1 || kotlin.math.abs(x - px) + kotlin.math.abs(y - py) > .06f -> {
-                                path.lineTo(x, -y)
-                                if (seam(px, py, x, y)) border.moveTo(x, -y) else border.lineTo(x, -y)
-                            }
-                            else -> continue
-                        }
-                        px = x; py = y
-                        mnX = minOf(mnX, x); mxX = maxOf(mxX, x); mnY = minOf(mnY, y); mxY = maxOf(mxY, y)
-                    }
-                    path.close()
-                }
-                when (g.optString("type")) {
-                    "Polygon" -> for (r in 0 until coords.length()) coords.optJSONArray(r)?.let { addRing(it) }
-                    "MultiPolygon" -> for (pIdx in 0 until coords.length()) {
-                        val poly = coords.optJSONArray(pIdx) ?: continue
-                        for (r in 0 until poly.length()) poly.optJSONArray(r)?.let { addRing(it) }
-                    }
-                }
-                out.add(Country(iso.uppercase(), path, border, mnX, mxX, mnY, mxY))
-            }
+        val out = try {
+            read(ctx.assets.open("countries.bin").use { it.readBytes() })
         } catch (e: java.io.IOException) {
+            // a build without the map file: the app works, its map is empty
             android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
-        } catch (e: org.json.JSONException) {
-            android.util.Log.w("KankiMap", "map data: ${e.javaClass.simpleName}")
+            emptyList()
         }
         world = worldSheet(out)
         countries = out
         return out
     }
+
+    /** the whole file or an [java.io.IOException]: a damaged one gives no half of a map */
+    internal fun read(file: ByteArray): List<Country> {
+        val b = java.nio.ByteBuffer.wrap(file).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val found = HashMap<String, Geo>()
+        val out = ArrayList<Country>()
+        try {
+            if (text(b, MAGIC.length) != MAGIC) throw java.io.IOException("not a map file")
+            repeat(b.getInt()) {
+                val iso = text(b, 2).takeIf { it != NO_ISO }.orEmpty()
+                val lon = b.getDouble()
+                val lat = b.getDouble()
+                if (iso.isNotEmpty() && !lon.isNaN() && !lat.isNaN()) found[iso] = Geo(lat, lon)
+                out.add(country(iso, b))
+            }
+        } catch (e: java.nio.BufferUnderflowException) {
+            throw java.io.IOException("the map file is cut", e)
+        }
+        labels.putAll(found)
+        return out
+    }
+
+    private fun text(b: java.nio.ByteBuffer, n: Int) = String(ByteArray(n).also { b.get(it) }, Charsets.US_ASCII)
+
+    private fun country(iso: String, b: java.nio.ByteBuffer): Country {
+        val path = Path()
+        val border = Path()
+        var mnX = 999f; var mxX = -999f; var mnY = 999f; var mxY = -999f
+        repeat(b.getShort().toInt() and 0xFFFF) {
+            var px = 0f; var py = 0f
+            repeat(b.getShort().toInt() and 0xFFFF) { k ->
+                val x = b.getShort() / 100f; val y = b.getShort() / 100f
+                if (k == 0) {
+                    path.moveTo(x, -y); border.moveTo(x, -y)
+                } else {
+                    path.lineTo(x, -y)
+                    if (seam(px, py, x, y)) border.moveTo(x, -y) else border.lineTo(x, -y)
+                }
+                px = x; py = y
+                mnX = minOf(mnX, x); mxX = maxOf(mxX, x); mnY = minOf(mnY, y); mxY = maxOf(mxY, y)
+            }
+            path.close()
+        }
+        return Country(iso, path, border, mnX, mxX, mnY, mxY)
+    }
+
+    private const val MAGIC = "KMAP2"
+    /** کشوری که در داده کد دوحرفی ندارد */
+    private const val NO_ISO = "--"
 
     /** پاره‌خطی که مرز واقعی نیست، فقط جای بریدن داده روی خط ۱۸۰ درجه یا خود قطب است */
     private fun seam(x0: Float, y0: Float, x1: Float, y1: Float): Boolean =

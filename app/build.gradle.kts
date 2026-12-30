@@ -1,6 +1,7 @@
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -68,6 +69,8 @@ android {
         targetSdk = 35
         versionCode = 144
         versionName = "1.57.6"
+        // the app speaks Persian and English: the libraries' texts in other languages stay out
+        resourceConfigurations += listOf("fa", "en")
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -130,7 +133,7 @@ android {
             // libawg.so هم برنامه‌ی هسته‌ی WireGuard/AmneziaWG است
             keepDebugSymbols += "**/libawg.so"
         }
-        resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST") }
+        resources { excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/{AL2.0,LGPL2.1}", "META-INF/INDEX.LIST", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") }
     }
 }
 
@@ -154,54 +157,96 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// ---------------------------------------------------------------- دانلود خودکار فونت‌ها و نقشه
-// فونت‌ها و نقشه‌ی کشورها داخل مخزن نگه‌داشته نمی‌شوند. اگر قبل از ساخت وجود نداشته باشند،
-// این تسک آن‌ها را دانلود می‌کند (روی اندروید استودیو). روی گیت‌هاب مرحله‌ی build.yml
-// همین کار را از قبل انجام داده و این تسک چیزی برای دانلود پیدا نمی‌کند.
-// اگر دانلود نشد، ساخت متوقف نمی‌شود و برنامه با فونت و نقشه‌ی پیش‌فرض اجرا می‌شود.
+// ---------------------------------------------------------------- فونت‌ها و نقشه
+// فونت‌های لاتین و نقشه‌ی کشورها در مخزن نیستند و پیش از هر ساخت همین‌جا آماده می‌شوند؛ همین یک جا برای همه (اندروید استودیو و
+// همه‌ی workflowها). هر فایل از یک نسخه‌ی ثابت می‌آید و با هش خودش سنجیده می‌شود. روی گیت‌هاب نبودن هر کدام ساخت را متوقف می‌کند؛ روی
+// کامپیوتر خودت فقط هشدار است و برنامه با فونت گوشی یا نقشه‌ی خالی اجرا می‌شود. فونت فارسی (Vazirmatn) در خود مخزن است.
 val fetchAssets by tasks.registering {
     group = "kanki"
-    description = "فونت‌ها و نقشه‌ی کشورها را اگر نبودند دانلود می‌کند"
+    description = "فونت‌های لاتین و نقشه‌ی کشورها را اگر نبودند آماده می‌کند"
     val fontDir = file("src/main/res/font")
     val assetDir = file("src/main/assets")
+    val work = layout.buildDirectory.dir("fetched").get().asFile
+    val packer = rootProject.file("tools/packmap.py")
+    val onCi = System.getenv("CI") == "true"
     doLast {
-        fun grab(dest: File, vararg urls: String) {
-            if (dest.exists() && dest.length() > 0) return
-            dest.parentFile.mkdirs()
-            for (u in urls) {
-                val c = URI(u).toURL().openConnection() as HttpURLConnection
-                try {
-                    c.connectTimeout = 15000
-                    c.readTimeout = 30000
-                    val code = c.responseCode
-                    if (code != 200) {
-                        logger.warn("دانلود نشد: $u (HTTP $code)")
-                        continue
+        fun missing(what: String) {
+            if (onCi) throw GradleException(what)
+            logger.warn("هشدار: $what؛ برنامه با پیش‌فرض اجرا می‌شود")
+        }
+        fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+
+        // the file with exactly this hash, or null: every address is asked up to three times, with a growing pause
+        fun grab(name: String, sha: String, vararg urls: String): File? {
+            val dest = File(work, name)
+            if (dest.exists() && sha256(dest) == sha) return dest
+            work.mkdirs()
+            for (round in 0 until 3) {
+                if (round > 0) Thread.sleep((1L shl round) * 1000 + (0..500).random())
+                for (u in urls) {
+                    val c = URI(u).toURL().openConnection() as HttpURLConnection
+                    try {
+                        c.connectTimeout = 15000
+                        c.readTimeout = 30000
+                        if (c.responseCode != 200) {
+                            logger.warn("دانلود نشد: $u (HTTP ${c.responseCode})")
+                            continue
+                        }
+                        c.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+                        if (sha256(dest) == sha) return dest
+                        logger.warn("هش فایل دانلودشده درست نیست: $u")
+                    } catch (e: java.io.IOException) {
+                        logger.warn("دانلود نشد: $u (${e.message})")
+                    } finally {
+                        c.disconnect()
                     }
-                    c.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
-                    if (dest.length() > 0) return
-                } catch (e: java.io.IOException) {
-                    logger.warn("دانلود نشد: $u (${e.message})")
-                } finally {
-                    c.disconnect()
                 }
             }
             dest.delete()
-            logger.warn("هشدار: ${dest.name} دانلود نشد؛ برنامه با پیش‌فرض اجرا می‌شود")
+            return null
         }
 
-        // Vazirmatn is in the repository (res/font/vazir_*.ttf)
-        val g1 = "https://raw.githubusercontent.com/google/fonts/main/ofl"
-        val g2 = "https://github.com/google/fonts/raw/main/ofl"
-        grab(File(fontDir, "poppins_semibold.ttf"), "$g1/poppins/Poppins-SemiBold.ttf", "$g2/poppins/Poppins-SemiBold.ttf")
-        grab(File(fontDir, "poppins_bold.ttf"), "$g1/poppins/Poppins-Bold.ttf", "$g2/poppins/Poppins-Bold.ttf")
-        grab(File(fontDir, "orbitron.ttf"), "$g1/orbitron/Orbitron%5Bwght%5D.ttf", "$g2/orbitron/Orbitron%5Bwght%5D.ttf")
-        grab(
-            File(assetDir, "countries.geojson"),
-            "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson",
-            "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson",
-            "https://raw.githubusercontent.com/martynafford/natural-earth-geojson/master/110m/cultural/ne_110m_admin_0_countries.json",
-        )
+        // false: this machine does not have the program. A program that fails stops the build with its own words
+        fun run(vararg cmd: String): Boolean {
+            val p = try { ProcessBuilder(*cmd).redirectErrorStream(true).start() } catch (e: java.io.IOException) { return false }
+            val said = p.inputStream.bufferedReader().readText()
+            if (p.waitFor() != 0) throw GradleException("${cmd[0]}: $said")
+            logger.info(said)
+            return true
+        }
+
+        // google/fonts at one commit. Poppins is Latin only here: Persian is Vazirmatn's, and its Devanagari is nobody's
+        val fonts = "d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl"
+        fun font(name: String, path: String, sha: String, only: String?) {
+            val dest = File(fontDir, name)
+            if (dest.exists() && dest.length() > 0) return
+            val whole = grab(name, sha, "https://raw.githubusercontent.com/google/fonts/$fonts/$path", "https://github.com/google/fonts/raw/$fonts/$path")
+                ?: return missing("فونت $name دانلود نشد")
+            fontDir.mkdirs()
+            val part = File(work, "part-$name")
+            // without fonttools the whole font goes in: the same look, only a larger file
+            val cut = only != null && run("pyftsubset", whole.path, "--unicodes=$only", "--layout-features=*", "--output-file=${part.path}")
+            (if (cut) part else whole).copyTo(dest, overwrite = true)
+        }
+        val latin = "U+0020-007E,U+00A0-00FF,U+2000-206F,U+2190-21FF,U+221E"
+        font("poppins_semibold.ttf", "poppins/Poppins-SemiBold.ttf", "d3bf1bdaf0550e83da9ac0b1d1d9fe6db086835a83aa28578e609a394b9a0286", latin)
+        font("poppins_bold.ttf", "poppins/Poppins-Bold.ttf", "983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c", latin)
+        font("orbitron.ttf", "orbitron/Orbitron%5Bwght%5D.ttf", "f42db2dd16e642258e35782916eceb1dcdbea06fb958d77ad71dc5963587e8fd", null)
+
+        // the map: Natural Earth 5.1.2, packed (its text is ten times as large and never goes into the app)
+        File(assetDir, "countries.geojson").delete()   // left by a build before 1.57.7
+        val map = File(assetDir, "countries.bin")
+        if (!map.exists() || map.length() == 0L || map.lastModified() < packer.lastModified()) {
+            val file = "v5.1.2/geojson/ne_50m_admin_0_countries.geojson"
+            val text = grab(
+                "countries.geojson", "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
+                "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/$file", "https://github.com/nvkelso/natural-earth-vector/raw/$file",
+            )
+            when {
+                text == null -> missing("نقشه‌ی کشورها دانلود نشد")
+                listOf("python3", "python", "py").none { run(it, packer.path, text.path, map.path) } -> missing("نقشه ساخته نشد: پایتون روی این کامپیوتر نیست")
+            }
+        }
     }
 }
 

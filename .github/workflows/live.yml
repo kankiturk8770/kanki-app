@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: [".github/live/**", ".github/workflows/live.yml", "app/**", "awg-core/**", "xray-trim/**"]
+    paths: [".github/live/**", ".github/workflows/live.yml", "app/**", "awg-core/**", "xray-trim/**", "tools/**"]
 permissions:
   contents: read
 # the test subscription lets one device in: two runs at once take each other's place on the panel, and the newest commit is the one to test

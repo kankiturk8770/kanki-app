@@ -7,12 +7,9 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 
 // ------------------------------------------------------------------ فونت‌ها
-// فونت فارسی (وزیرمتن، همه‌ی وزن‌ها) داخل خود مخزن است: app/src/main/res/font/vazir_*.ttf
-// بقیه‌ی فونت‌ها (پوشه‌ی app/src/main/res/font) هنگام ساخت دانلود می‌شوند:
-//   • روی گیت‌هاب: مرحله‌ی «دریافت فونت‌ها» در build.yml
-//   • روی اندروید استودیو: تسک fetchAssets در app/build.gradle.kts
-// اگر به هر دلیل دانلود نشده باشند، برنامه به‌جای خطای ساخت یا بسته‌شدن،
-// از فونت پیش‌فرض اندروید استفاده می‌کند.
+// فونت فارسی (وزیرمتن، یک فایل متغیر با همه‌ی وزن‌ها) داخل خود مخزن است: app/src/main/res/font/vazirmatn.ttf
+// بقیه را تسک fetchAssets (app/build.gradle.kts) پیش از ساخت آماده می‌کند. اگر روی کامپیوتر شخصی دانلود نشده باشند،
+// برنامه به‌جای خطا یا بسته‌شدن از فونت پیش‌فرض اندروید استفاده می‌کند.
 
 /**
  * شناسه‌ی فونت با اسمش (بازتاب روی R$font، پس proguard-rules.pro آن را با همین اسم‌ها نگه می‌دارد)؛ صفر اگر فایلش در این ساخت نیست. همان در logcat
@@ -32,13 +29,16 @@ private fun fontFamilyOf(vararg parts: Pair<String, FontWeight>): FontFamily {
     return if (fonts.isEmpty()) FontFamily.Default else FontFamily(fonts)
 }
 
-val Vazir: FontFamily = fontFamilyOf(
-    "vazir_regular" to FontWeight.Normal,
-    "vazir_medium" to FontWeight.Medium,
-    "vazir_semibold" to FontWeight.SemiBold,
-    "vazir_bold" to FontWeight.Bold,
-    "vazir_extrabold" to FontWeight.ExtraBold,
-    "vazir_black" to FontWeight.Black,
+/** چند وزن از یک فایل متغیر: هر وزن همان محور wght فونت است، نه پررنگ‌کردن مصنوعی گوشی */
+@OptIn(ExperimentalTextApi::class)
+private fun variableFamily(name: String, vararg weights: FontWeight): FontFamily {
+    val id = fontRes(name)
+    if (id == 0) return FontFamily.Default
+    return FontFamily(weights.map { Font(id, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight))) })
+}
+
+val Vazir: FontFamily = variableFamily(
+    "vazirmatn", FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
 )
 
 val Poppins: FontFamily = fontFamilyOf(
@@ -46,7 +46,4 @@ val Poppins: FontFamily = fontFamilyOf(
     "poppins_bold" to FontWeight.Bold,
 )
 
-@OptIn(ExperimentalTextApi::class)
-val Orbitron: FontFamily = fontRes("orbitron").takeIf { it != 0 }?.let { id ->
-    FontFamily(Font(id, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))))
-} ?: FontFamily.Default
+val Orbitron: FontFamily = variableFamily("orbitron", FontWeight.Black)
