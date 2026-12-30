@@ -163,8 +163,36 @@ kk "PINGALL|" game
 if wait_for 120 pinged; then
   echo "== ping: $(log | awk '/^ping / { n++; if ($0 ~ / ping=[0-9]/) ok++ } END { printf "%d of %d configs answered", ok, n }')" # a silent one is the server's word, not a failure of the app
 else fail "«ping all» did not end"; fi
-crash=$(adb logcat -d | awk '/FATAL EXCEPTION/ { n++ } END { print n + 0 }')
+crashes() { adb logcat -d | awk '/FATAL EXCEPTION/ { n++ } END { print n + 0 }'; }
+crash=$(crashes)
 [ "$crash" = 0 ] || fail "$crash crashes in the log"
+
+# ---- the release as users get it (R8: no name of the app's own code is left), put over the debug build like an update: it still
+# opens the kept account, finds what it looks up by name (its fonts, the tun2socks bridge) and connects with the config chosen last
+release() {
+  local got lost
+  echo "== the minified release, over the same account"
+  adb shell am force-stop $P
+  sleep 75 # one device, as above
+  adb logcat -c
+  if ! adb install -r release.apk; then fail "release: not installed over the debug build"; return; fi
+  adb shell am start -W -n $P/.MainActivity >/dev/null
+  if wait_for 20 tap "بعداً"; then echo "   the guide is put off"; fi
+  if ! wait_for 40 tap "اتصال"; then fail "release: no Connect button: $(texts)"; adb logcat -d -s AndroidRuntime:E | clean | tail -12; return; fi
+  if ! wait_for 60 where_on; then fail "release: not connected: $(texts)"
+  else
+    got=$(shell_ip)
+    if [ -z "$got" ]; then got=$(shell_ip); fi
+    expect "release" shell vpn "$(verdict "$got")"
+    # an anti-filter config: its core is reached only through tun2socks, so the bridge of the minified build works too
+    [[ $(adb shell ps -A) == *libxray.so* ]] || fail "release: the core behind tun2socks is not running"
+  fi
+  shot 04-release
+  lost=$(adb logcat -d -s KankiFonts:W KankiVPN:W AndroidRuntime:E | awk '/no font|tun2socks library|FATAL EXCEPTION/ { n++ } END { print n + 0 }')
+  [ "$lost" = 0 ] || { fail "release: $lost names are gone, or it crashed"; adb logcat -d -s KankiFonts:W KankiVPN:W AndroidRuntime:E | clean | tail -20; }
+}
+where_on() { [ -n "$(where "لمس برای قطع")" ]; }
+if [ "$ran" -gt "$gaming" ]; then release; fi
 
 echo
 if [ "${#fails[@]}" -gt 0 ]; then echo "FAILED (${#fails[@]} of $ran connections and checks):"; printf ' - %s\n' "${fails[@]}"; exit 1; fi

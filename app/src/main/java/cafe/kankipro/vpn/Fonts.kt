@@ -14,9 +14,16 @@ import androidx.compose.ui.text.font.FontWeight
 // اگر به هر دلیل دانلود نشده باشند، برنامه به‌جای خطای ساخت یا بسته‌شدن،
 // از فونت پیش‌فرض اندروید استفاده می‌کند.
 
-/** شناسه‌ی فونت را با اسمش پیدا می‌کند؛ اگر فایلش نبود صفر برمی‌گرداند */
-private fun fontRes(name: String): Int =
-    runCatching { Class.forName("cafe.kankipro.vpn.R\$font").getField(name).getInt(null) }.getOrDefault(0)
+/**
+ * شناسه‌ی فونت با اسمش (بازتاب روی R$font، پس proguard-rules.pro آن را با همین اسم‌ها نگه می‌دارد)؛ صفر اگر فایلش در این ساخت نیست. همان در logcat
+ * هم گفته می‌شود: تست نسخه‌ی نهایی (.github/live/android.sh) آن را خطا می‌گیرد.
+ */
+private fun fontRes(name: String): Int = try {
+    Class.forName("cafe.kankipro.vpn.R\$font").getField(name).getInt(null)
+} catch (e: ReflectiveOperationException) {
+    android.util.Log.w("KankiFonts", "no font $name in this build: ${e.javaClass.simpleName}")
+    0
+}
 
 private fun fontFamilyOf(vararg parts: Pair<String, FontWeight>): FontFamily {
     val fonts = parts.mapNotNull { (name, weight) ->

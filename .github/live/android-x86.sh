@@ -1,5 +1,5 @@
 #!/bin/bash
-# A debug APK for the emulator only (x86_64): the release is ARM-only and the emulator's ARM translation
+# A debug APK and a minified release APK for the emulator only (x86_64): the release is ARM-only and the emulator's ARM translation
 # crashes it at start. Same app code, same cores, built for x86_64. Nothing here is published.
 set -e
 NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$ANDROID_NDK}}"
@@ -35,6 +35,9 @@ ls -la "$d"
 
 # this copy only: build the x86_64 split
 sed -i 's/include("arm64-v8a", "armeabi-v7a")/include("x86_64")/' app/build.gradle.kts
-gradle -q assembleDebug
+# the minified release beside it (signed with the debug key of this machine, so it installs over the debug build): android.sh ends with it
+gradle -q assembleDebug assembleRelease
 cp app/build/outputs/apk/debug/*x86_64*.apk app.apk
-ls -la app.apk
+cp app/build/outputs/apk/release/*x86_64*.apk release.apk
+python3 tools/check_dex.py release.apk
+ls -la app.apk release.apk
