@@ -74,10 +74,10 @@ class ReadingsTest {
         return Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { rule.runOnUiThread { v.draw(android.graphics.Canvas(it)) } }
     }
 
-    /** the brightest light in [r] over the surface around it */
+    /** the brightest light in [r] over the glass beside it on the same line: the glass itself is not one colour from its top to its bottom */
     private fun light(p: Bitmap, r: Rect): Float {
-        val all = (r.top.toInt() until r.bottom.toInt()).flatMap { y -> (r.left.toInt() until r.right.toInt()).map { x -> Color(p.getPixel(x, y)).let { maxOf(it.red, it.green, it.blue) } } }.sorted()
-        return all.last() - all[all.size / 4]
+        fun at(x: Int, y: Int) = Color(p.getPixel(x, y)).let { maxOf(it.red, it.green, it.blue) }
+        return (r.top.toInt() until r.bottom.toInt()).maxOf { y -> (r.left.toInt() until r.right.toInt()).maxOf { x -> at(x, y) } - at(r.left.toInt() - 4, y) }
     }
 
     private var ping by mutableStateOf<Long?>(null)
@@ -216,6 +216,23 @@ class ReadingsTest {
         assertEquals(1, count("Auto Connect · Best Route"))
     }
 
+    /** the card has one height: with the biggest letters of a phone both of its lines still lie inside it, one under the other and clear of its edges */
+    @Test
+    fun both_lines_of_the_card_fit_with_big_letters() {
+        var ui by mutableStateOf(home(VState.OFF))
+        var font by mutableStateOf(1f)
+        var tall by mutableStateOf(640)
+        show { CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) { Box(Modifier.size(360.dp, tall.dp)) { HomeContent(ui, HomeActions()) } } }
+        for (h in listOf(640, 800)) for (f in listOf(1f, 1.3f, 2f)) for (tunnel in listOf(true, false)) {
+            change { font = f; tall = h; ui = home(VState.OFF).copy(cardTunnel = tunnel) }
+            val card = Guide.targets.getValue("server_card")
+            val (title, tag) = listOf("ترکیه 1 · Amnezia", if (tunnel) "تانل" else "مستقیم").map { t -> rule.onAllNodes(hasText(t), useUnmergedTree = true).fetchSemanticsNodes().map { it.positionInRoot.y to it.positionInRoot.y + it.size.height }.single { it.first >= card.top - 40f } }
+            val at = "$h $f: $card, $title, $tag"
+            // 3 dp of glass above the name and under the frame of the tag, which is a little higher than its word
+            assertTrue(at, title.first >= card.top + 2f && title.second <= tag.first + 4f && tag.second <= card.bottom - 6f)
+        }
+    }
+
     // ------------------------------------------------------------------ the edges of a page
 
     /** the settings and the subscription are scrolled up: nothing of them is drawn over the header with the logo, and what comes near its line fades out before it */
@@ -239,7 +256,7 @@ class ReadingsTest {
         val line = at("تنظیمات") - 8f
         // the settings before any scroll: nothing but the background in the first 4 dp under the header
         val blank = picture()
-        for ((t, title) in listOf(KTab.SETTINGS to "تنظیمات", KTab.SUB to "KANKI VIP")) {
+        for ((t, title) in listOf(KTab.SETTINGS to "تنظیمات", KTab.SUB to "اشتراک من")) {
             change { tab = t }
             val still = picture()
             val was = at(title)
@@ -257,6 +274,65 @@ class ReadingsTest {
             }
             assertTrue("$title was scrolled", at(title) < was - 40f)
         }
+    }
+
+    /**
+     * the subscription begins like the settings do: its title on the same line, then its parts under each other at one distance. The smallest phone shows all of it without
+     * a scroll in both languages; with bigger letters it scrolls, and nothing lies over another part
+     */
+    @Test
+    fun the_subscription_page_reads_from_its_title_down() {
+        var tab by mutableStateOf(KTab.SETTINGS)
+        var tall by mutableStateOf(640)
+        var font by mutableStateOf(1f)
+        val sub = SubTabUi("tester", true, "active", "1959", "1960", "0.8", .99f, "23", "روز", false, "2026-07-30", "1" to "3")
+        show {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
+                Box(Modifier.size(360.dp, tall.dp)) {
+                    MainFrame(tab, {}, onRobot = {}) {
+                        when (it) {
+                            KTab.SETTINGS -> SettingsContent(SettingsUi("", true, true, LangState.lang, 2, "1.0"), null, SettingsActions(), {})
+                            KTab.SUB -> SubscriptionContent(sub, false, SubTabActions())
+                            KTab.HOME -> {}
+                        }
+                    }
+                }
+            }
+        }
+        fun top(t: String) = rule.onAllNodes(hasText(tr(t)), useUnmergedTree = true).fetchSemanticsNodes().minBy { it.positionInRoot.y }
+        for (lang in listOf("fa", "en")) for (h in listOf(640, 860)) for (f in listOf(1f, 1.3f)) {
+            val at = "$lang $h $f"
+            change { LangState.lang = lang; rtl = lang == "fa"; tall = h; font = f; tab = KTab.SETTINGS }
+            val line = top("تنظیمات").positionInRoot.y
+            change { tab = KTab.SUB }
+            val title = top("اشتراک من")
+            assertEquals("$at: the title of the page, not only of its tab", line, title.positionInRoot.y, .5f)
+            val page = title.parent!!
+            val scroll = page.config[SemanticsProperties.VerticalScrollAxisRange]
+            if (f == 1f) assertEquals("$at: all of it is seen", 0f, scroll.maxValue(), 0f)
+            // the lowest edge of everything a part holds, against the first thing of the next one
+            val words = listOf("اشتراک من", "KANKI VIP", "زمان باقی‌مانده", "تمدید اشتراک", "پشتیبانی").map { top(it).let { n -> n.positionInRoot.y to n.positionInRoot.y + n.size.height } }
+            for ((a, b) in words.zipWithNext()) assertTrue("$at: $words", a.second <= b.first)
+        }
+    }
+
+    /** more phones than the plan holds: the number turns to the colour of a warning, and only then */
+    @Test
+    fun too_many_connections_are_shown_as_a_warning() {
+        var devices by mutableStateOf<Pair<String, String>?>("1" to "3")
+        var counted by mutableStateOf(true)
+        val sub = SubTabUi("tester", true, "active", "52.5", "60", "7.5", .87f, "23", "روز", false, "2026-07-30", null)
+        show { Box(Modifier.size(393.dp, 760.dp)) { SubscriptionContent(sub.copy(devices = devices, counted = counted), false, SubTabActions()) } }
+        fun warned(said: String): Boolean {
+            val r = rule.onNode(hasText(said), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val p = picture()
+            return (r.top.toInt() until r.bottom.toInt()).any { y -> (r.left.toInt() until r.right.toInt()).any { x -> p.getPixel(x, y) == K.Warn.toArgb() } }
+        }
+        assertEquals(false, warned("1 از 3"))
+        for ((online, max) in listOf("3" to "3", "0" to "1")) { change { devices = online to max }; assertEquals("$online of $max", false, warned("$online از $max")) }
+        for ((online, max) in listOf("4" to "3", "12" to "3")) { change { devices = online to max }; assertEquals("$online of $max", true, warned("$online از $max")) }
+        change { devices = "6" to "∞" }
+        assertEquals("a plan without a limit", false, warned("6"))
     }
 
     /** the sign of the automatic choice: a globe in the colours of the theme, up to the ring of its disc. The emoji of the phone was blue in every theme and filled half of it */

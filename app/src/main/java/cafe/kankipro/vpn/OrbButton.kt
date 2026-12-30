@@ -62,7 +62,7 @@ internal fun padShare(mode: KMode, conn: UiConnState): State<Float> {
     return remember(soft) { derivedStateOf { if (whole.value) 1f else soft.value } }
 }
 
-/** خط‌های ریز شیار خاموش؛ هر چهارمی بلندتر */
+/** خط‌های ریز شیار خاموش؛ چهار تایش (بالا، پایین و دو پهلو) بلندتر و با نوک رنگی */
 private const val TICKS = 48
 
 /** سرعت چرخش حلقه‌ها (درجه بر ثانیه): دنباله‌ی «در حال اتصال»، کمان نازک برعکس داخلش، سه کمان وصل، و سه نور گیمینگ */
@@ -92,7 +92,7 @@ internal class OrbSpin {
 }
 
 /**
- * دکمه‌ی اتصال: چند حلقه‌ی نازک هم‌مرکز روی شیشه‌ی تیره، یک شیار که وضعیت رویش دیده می‌شود، و وسطش گنبد گود با نشان پاور، اسم حالت و
+ * دکمه‌ی اتصال: قاب کریستالی دولبه که از بالا-چپ برق می‌زند، یک شیار گود که وضعیت رویش دیده می‌شود، و وسطش گنبد شیشه‌ای با نشان پاور، اسم حالت و
  * زمان اتصال. خاموش: درجه‌های ریز شیار و لبه‌ی نئونی آرام دور دکمه و گنبد، ثابت و بی هیچ دوباره کشیدن؛ در حال اتصال: دنباله‌ای با سر روشن دور
  * شیار می‌چرخد و یک کمان نازک داخلش برعکس؛ وصل: سه کمان آرام (گیمینگ: سه نور با دنباله) و هاله‌ی باریکی که نرم نفس می‌کشد، و وسطش زمان اتصال و
  * «لمس برای قطع»؛ در حال قطع: همه خاموش می‌شوند. خود گنبد هیچ‌وقت رنگی و پر نمی‌شود. وضعیتش فقط [conn] است، همان که بقیه‌ی خانه دارد.
@@ -170,13 +170,24 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
             drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent), sc, r * 1.04f), r * 1.04f, sc)
             // ---- صفحه‌ی شیشه‌ای تیره و حلقه‌های نازک هم‌مرکز
             drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, K.Frost, .15f), lerp(K.BgMid, Color.Black, .42f)), startY = c.y - r, endY = c.y + r), r, c)
-            drawCircle(Brush.verticalGradient(listOf(K.Rim.copy(alpha = .30f), K.Rim.copy(alpha = .05f)), startY = c.y - r, endY = c.y + r), r - .5f * u, c, style = Stroke(u))
-            // خاموش: لبه‌ی دکمه یک حلقه‌ی نئونی آرام از دو رنگ تم است
+            // ---- قاب کریستالی دور دکمه، در همه‌ی حالت‌ها یکسان: لبه‌ی بیرونی از بالا نور می‌گیرد و لبه‌ی داخلی از پایین، پس حلقه برجسته دیده می‌شود
+            val bezel = r * .06f
+            drawCircle(vertical(K.Rim.copy(alpha = .15f), Color.Black.copy(alpha = .22f), r), r - bezel / 2, c, style = Stroke(bezel))
+            drawCircle(vertical(K.Rim.copy(alpha = .34f), K.Rim.copy(alpha = .06f), r), r - .5f * u, c, style = Stroke(u))
+            drawCircle(vertical(Color.Black.copy(alpha = .55f), K.Rim.copy(alpha = .26f), r), r - bezel, c, style = Stroke(u))
+            // خاموش: لبه‌ی دکمه یک حلقه‌ی نئونی آرام است، بالا روشن‌تر و پایین نرم‌تر، با هاله‌ی ملایمی رو به داخل
             if (idle > .01f) {
-                drawCircle(ac.copy(alpha = .10f * idle), r - 2.5f * u, c, style = Stroke(5f * u))
-                drawCircle(Brush.verticalGradient(listOf(ac.copy(alpha = .85f), K.Gold2.copy(alpha = .40f)), startY = c.y - r, endY = c.y + r), r - .8f * u, c, alpha = idle, style = Stroke(1.6f * u))
+                drawCircle(Brush.radialGradient(.84f to Color.Transparent, 1f to ac.copy(alpha = .20f * idle), center = c, radius = r), r, c)
+                drawCircle(
+                    Brush.verticalGradient(0f to lerp(ac, Color.White, .45f), .45f to ac.copy(alpha = .75f), 1f to K.Gold2.copy(alpha = .30f), startY = c.y - r, endY = c.y + r),
+                    r - .8f * u, c, alpha = idle, style = Stroke(1.6f * u),
+                )
             }
-            drawCircle(K.Rim.copy(alpha = .06f), r * .925f, c, style = Stroke(u))
+            // برق کریستال روی قاب: بالا-چپ، و بازتاب نرم‌ترش پایین-راست
+            val crystal = lerp(K.Rim, Color.White, .65f)
+            glint(r - 1.4f * u, 208f, 278f, crystal.copy(alpha = .78f), 1.2f * u)
+            glint(r - bezel + 1.2f * u, 214f, 262f, crystal.copy(alpha = .26f), .8f * u)
+            glint(r - 1.4f * u, 36f, 86f, crystal.copy(alpha = .34f), 1.2f * u)
             drawCircle(Color.Black.copy(alpha = .35f), r * .735f, c, style = Stroke(u))
             drawCircle(K.Rim.copy(alpha = .07f), r * .72f, c, style = Stroke(u))
             // ---- شیار وضعیت
@@ -184,19 +195,21 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
             val sw = r * .078f
             val tl = Offset(c.x - sr, c.y - sr)
             val sz = Size(sr * 2, sr * 2)
-            drawCircle(Color.Black.copy(alpha = .38f), sr, c, style = Stroke(sw * 1.1f))
-            drawCircle(K.Rim.copy(alpha = .05f), sr + sw * .55f, c, style = Stroke(.8f * u))
-            // لبه‌ی داخلی شیار: پخ نازکی که از پایین نور می‌گیرد
-            drawCircle(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .30f), K.Rim.copy(alpha = .16f)), startY = c.y - sr, endY = c.y + sr), sr - sw * .55f, c, style = Stroke(.8f * u))
+            // گود است: سایه‌ی لبه‌ی بالا رویش می‌افتد و لبه‌ی پایینش برق می‌زند؛ لبه‌ی داخلی برعکس
+            drawCircle(vertical(Color.Black.copy(alpha = .62f), Color.Black.copy(alpha = .26f), sr), sr, c, style = Stroke(sw * 1.1f))
+            drawCircle(vertical(Color.Black.copy(alpha = .50f), Color.Transparent, sr), sr + sw * .36f, c, style = Stroke(sw * .38f))
+            drawCircle(vertical(Color.Black.copy(alpha = .45f), K.Rim.copy(alpha = .30f), sr), sr + sw * .55f, c, style = Stroke(u))
+            drawCircle(vertical(K.Rim.copy(alpha = .20f), Color.Black.copy(alpha = .40f), sr), sr - sw * .55f, c, style = Stroke(u))
             val ac2 = K.Gold2
             val inner = r * .74f
             // ---- خاموش: درجه‌های ریز یک صفحه‌ی دقیق؛ با جان گرفتن حلقه‌ها محو می‌شوند و با قطع برمی‌گردند
             if (idle > .01f) for (i in 0 until TICKS) {
-                val main = i % 4 == 0
+                val main = i % (TICKS / 4) == 0
                 val a = 2 * PI.toFloat() * i / TICKS
                 val dir = Offset(sin(a), -cos(a))
-                val half = sw * if (main) .34f else .20f
-                drawLine((if (main) lerp(K.Rim, ac, .55f) else K.Rim).copy(alpha = (if (main) .42f else .20f) * idle), c + dir * (sr - half), c + dir * (sr + half), (if (main) 1.3f else 1f) * u, StrokeCap.Round)
+                val half = sw * if (main) .40f else .17f
+                drawLine(K.Rim.copy(alpha = (if (main) .40f else .22f) * idle), c + dir * (sr - half), c + dir * (sr + half), (if (main) 1.5f else .9f) * u, StrokeCap.Round)
+                if (main) drawLine(lerp(ac, Color.White, .35f).copy(alpha = .95f * idle), c + dir * (sr + half * .15f), c + dir * (sr + half), 1.8f * u, StrokeCap.Round)
             }
             // ---- در حال اتصال: دنباله‌ای که تا سر روشنش پهن می‌شود دور شیار، و یک کمان نازک که داخلش برعکس می‌چرخد
             if (conA > .01f) {
@@ -251,7 +264,15 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
             drawCircle(Brush.radialGradient(0f to ac.copy(alpha = .17f), .55f to ac.copy(alpha = .07f), 1f to Color.Transparent, center = c - Offset(0f, dr * .18f), radius = dr), dr, c)
             drawCircle(Brush.radialGradient(.62f to Color.Transparent, 1f to Color.Black.copy(alpha = .42f), center = c + Offset(0f, dr * .10f), radius = dr * 1.08f), dr, c)
             drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .10f * idle + .10f * onA + .11f * conA), Color.Transparent), Offset(c.x, c.y + dr * .9f), dr * 1.2f), dr, c)
-            drawCircle(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .5f), K.Rim.copy(alpha = .22f)), startY = c.y - dr, endY = c.y + dr), dr, c, style = Stroke(1.1f * u))
+            // کلاهک شیشه: برق ملایم نیمه‌ی بالای گنبد که تا بالای نشان پاور تمام می‌شود؛ هیچ‌وقت پشت نوشته و زمان نیست
+            drawOval(
+                Brush.verticalGradient(0f to K.Rim.copy(alpha = .11f), .5f to K.Rim.copy(alpha = .045f), 1f to Color.Transparent, startY = c.y - dr * .95f, endY = c.y - dr * SHEEN_END),
+                Offset(c.x - dr * .72f, c.y - dr * .95f), Size(dr * 1.44f, dr * .8f),
+            )
+            drawCircle(vertical(Color.Black.copy(alpha = .5f), K.Rim.copy(alpha = .22f), dr), dr, c, style = Stroke(1.1f * u))
+            // دو خط مویی هم‌مرکز داخل لبه: ضخامت شیشه
+            drawCircle(vertical(K.Rim.copy(alpha = .20f), K.Rim.copy(alpha = .05f), dr), dr - 2.2f * u, c, style = Stroke(.8f * u))
+            drawCircle(vertical(K.Rim.copy(alpha = .04f), K.Rim.copy(alpha = .13f), dr), dr - 4f * u, c, style = Stroke(.8f * u))
             // خاموش: لبه‌ی گنبد هم همان نئون آرام دور دکمه را دارد
             if (idle > .01f) {
                 drawCircle(ac.copy(alpha = .06f * idle), dr + 2f * u, c, style = Stroke(4f * u))
@@ -278,7 +299,7 @@ fun OrbButton(ui: HomeUi, enabled: Boolean, diameter: Dp = OrbBase, conn: UiConn
         val k = s.coerceAtMost(1.1f)
         // کمی بالاتر از مرکز: گنبد پایین نوشته‌ها باریک می‌شود و دو سر «لمس برای قطع» به لبه‌اش نزدیک می‌شد
         Column(Modifier.offset(y = -(2.dp * s)).width(diameter * TEXT_W), horizontalAlignment = Alignment.CenterHorizontally) {
-            PowerEmblem(ac, 36.dp * s, { onA }, { conA }, { pad.value })
+            PowerEmblem(ac, 38.dp * s, { onA }, { conA }, { pad.value })
             Spacer(Modifier.height(3.dp * s))
             val words = OrbWords.of(conn, ui.mode)
             // بلندی ثابت: اسم وضعیت، «در حال اتصال» کوچک‌تر و زمان اتصال هم‌قد نیستند، ولی خط کوچک زیرشان جابه‌جا نمی‌شود
@@ -322,6 +343,15 @@ private fun DrawScope.tails(n: Int, r: Float, w: Float, span: Float, from: Color
     }
 }
 
+/** رنگی که دور دایره‌ی [r] وسط دکمه از [top] در بالا به [bottom] در پایین می‌رسد */
+private fun DrawScope.vertical(top: Color, bottom: Color, r: Float) = Brush.verticalGradient(listOf(top, bottom), startY = center.y - r, endY = center.y + r)
+
+/** برق روی شیشه: کمان باریکی از دایره‌ی [r] که از [from] تا [to] درجه نرم پیدا و محو می‌شود */
+private fun DrawScope.glint(r: Float, from: Float, to: Float, light: Color, w: Float) = drawArc(
+    Brush.sweepGradient(from / 360f to Color.Transparent, (from + to) / 720f to light, to / 360f to Color.Transparent, center = center),
+    from, to - from, false, Offset(center.x - r, center.y - r), Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round),
+)
+
 /** اسم وضعیت وسط دکمه */
 private data class OrbTitle(val text: String, val busy: Boolean = false, val lit: Boolean = false)
 
@@ -352,12 +382,14 @@ private fun OrbHint(text: String, k: Float, modifier: Modifier) =
 
 /** شعاع گنبد وسط و پهنای نوشته‌های داخلش، نسبت به شعاع و قطر دکمه: نوشته در پایین گنبد هم از لبه‌ی گرد آن دور می‌ماند */
 internal const val DOME = .66f
+/** برق کلاهک گنبد در این فاصله از مرکز (نسبت به شعاع گنبد) تمام شده: بالای نشان پاور */
+private const val SHEEN_END = .66f
 private const val TEXT_W = .50f
 private const val HINT_W = TEXT_W - .05f
 
 /**
- * نشان وسط دکمه‌ی اتصال (۱.۳۲، به‌جای کلید): عدسی شیشه‌ای کوچک با لبه‌ی براق. خاموش: پاور روشن و زنده با ته‌رنگ تم؛ در حال اتصال و وصل به رنگ اصلی
- * تم در می‌آید و نور نرمی داخل عدسی بالا می‌آید. [pad]: سهم دسته‌ی بازی به‌جای پاور (گیمینگ).
+ * نشان وسط دکمه‌ی اتصال (۱.۳۲، به‌جای کلید): عدسی شیشه‌ای کوچک با لبه‌ی براق. خاموش: پاور روشن و زنده با ته‌رنگ تم و نور خیلی ملایم داخل عدسی؛ در حال
+ * اتصال و وصل نشان به رنگ اصلی تم در می‌آید و همان نور بالا می‌آید. [pad]: سهم دسته‌ی بازی به‌جای پاور (گیمینگ).
  */
 @Composable
 private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Float, pad: () -> Float) {
@@ -368,20 +400,21 @@ private fun PowerEmblem(ac: Color, d: Dp, on: () -> Float, connecting: () -> Flo
         val c = center
         val u = 1.dp.toPx()
         drawCircle(Brush.radialGradient(listOf(Color.Black.copy(alpha = .6f), Color.Transparent), c + Offset(0f, r * .25f), r * 1.3f), r * 1.3f, c + Offset(0f, r * .25f))
-        // نور نشان: خاموش هیچ، در حال اتصال نیمه، وصل کامل؛ یک مقدار پیوسته
+        // نور نشان: خاموش کمترین، در حال اتصال نیمه، وصل کامل؛ یک مقدار پیوسته
         val lit = (.55f * conA + onA).coerceAtMost(1f)
-        if (lit > .01f) drawCircle(ac.copy(alpha = .22f * lit), r + 1.5f * u, c, style = Stroke(3f * u))
+        val halo = .10f + .14f * lit
+        drawCircle(Brush.radialGradient(.70f to ac.copy(alpha = halo * 1.8f), 1f to Color.Transparent, center = c, radius = r * 1.36f), r * 1.36f, c)
         // عدسی همیشه شیشه‌ی تیره می‌ماند (وصل: بی رنگ پر و بی سایه روی نشان)؛ فقط خود نشان روشن و نئونی می‌شود
         drawCircle(Brush.verticalGradient(listOf(lerp(K.BgMid, K.Frost, .24f), lerp(K.BgMid, Color.Black, .5f))), r, c)
         drawCircle(Brush.radialGradient(listOf(K.Frost.copy(alpha = .26f), Color.Transparent), Offset(c.x - r * .3f, c.y - r * .5f), r * .9f), r, c)
-        if (lit > .01f) drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = .20f * lit), ac.copy(alpha = .07f * lit), Color.Transparent), c, r), r, c)
-        drawCircle(Brush.verticalGradient(listOf(lerp(K.Rim.copy(alpha = .35f), ac, .6f * lit), K.Rim.copy(alpha = .05f))), r - .5f * u, c, style = Stroke(u))
+        drawCircle(Brush.radialGradient(listOf(ac.copy(alpha = halo), ac.copy(alpha = halo * .4f), Color.Transparent), c, r), r, c)
+        drawCircle(Brush.verticalGradient(listOf(lerp(K.Rim.copy(alpha = .45f), ac, .25f + .35f * lit), lerp(K.Rim, ac, .5f).copy(alpha = .14f))), r - .5f * u, c, style = Stroke(u))
         // برق لبه‌ی شیشه: یک کمان روشن بالا و بازتاب کم‌رنگش پایین
         val rim = Offset(c.x - r + 1.4f * u, c.y - r + 1.4f * u)
         val box = Size((r - 1.4f * u) * 2, (r - 1.4f * u) * 2)
         drawArc(lerp(K.Rim, Color.White, .6f).copy(alpha = .38f + .22f * lit), 212f, 74f, false, rim, box, style = Stroke(1.1f * u, cap = StrokeCap.Round))
         drawArc(lerp(K.Rim, ac, .5f).copy(alpha = .14f + .22f * lit), 40f, 60f, false, rim, box, style = Stroke(u, cap = StrokeCap.Round))
-        val ic = lerp(lerp(lerp(K.Frost, Color.White, .30f), ac, conA), lerp(ac, Color.White, .18f), onA)
+        val ic = lerp(lerp(lerp(K.Frost, Color.White, .58f), ac, conA), lerp(ac, Color.White, .18f), onA)
         val glowC = ac.copy(alpha = .20f * onA)
         // پاور و دسته‌ی بازی با گذار نرم؛ وصل: نشان نئونی روشن با هاله‌ی نرم
         val game = pad()

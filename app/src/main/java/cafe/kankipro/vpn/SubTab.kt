@@ -69,6 +69,13 @@ data class SubTabUi(
     /** [devices] مال همین حالاست؛ false: جواب تازه هنوز در راه است و عدد کهنه نشان داده نمی‌شود */
     val counted: Boolean = true,
 ) {
+    /** بیشتر از سقف پلن وصل است؛ بی‌سقف یا نامعلوم هیچ‌وقت */
+    val crowded: Boolean get() {
+        val online = devices?.first?.toIntOrNull() ?: return false
+        val max = devices.second.toIntOrNull() ?: return false
+        return max > 0 && online > max
+    }
+
     /** the pill's word: the panel's own status (a used-up volume or a disabled account is not «expired») */
     val statusText: String get() = if (active) faStatus("active") else faStatus(status.ifBlank { "expired" })
 }
@@ -122,8 +129,8 @@ fun subTabUi(a: Account, now: Long, code: String? = null, counted: Boolean = tru
 }
 
 /**
- * تب «اشتراک من» (۱.۵۵): کارت پلن (عنوان، وضعیت، حجم مانده از کل و نوار باریک)، دو کارت کوچک کنار هم (زمان و دستگاه)،
- * بعد تنها دکمه‌ی پررنگ صفحه «تمدید اشتراک» و زیرش سه کار دیگر در یک ردیف هم‌اندازه. همه وسط ارتفاع صفحه؛ صفحه‌ی کوتاه: اسکرول.
+ * تب «اشتراک من» (۱.۵۵): عنوان صفحه مثل «تنظیمات»، کارت پلن (اسم، وضعیت، حجم مانده از کل و نوار باریک)، دو کارت کوچک کنار هم (زمان و
+ * دستگاه)، بعد تنها دکمه‌ی پررنگ صفحه «تمدید اشتراک» و زیرش سه کار دیگر در یک ردیف هم‌اندازه. همه از بالا و با یک فاصله؛ صفحه‌ی کوتاه: اسکرول.
  */
 @Composable
 fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) {
@@ -133,10 +140,10 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
         val gap = D.S2 + 10.dp * k
         val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().edgeFade(scroll).verticalScroll(scroll).heightIn(min = maxHeight)
-                .padding(horizontal = D.PagePad).padding(top = D.S1, bottom = D.S2),
-            verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically),
+            Modifier.fillMaxWidth().edgeFade(scroll).verticalScroll(scroll).padding(horizontal = D.PagePad).padding(top = D.S1, bottom = D.S2),
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
+            Heading("اشتراک من")
             KCard(Modifier.fillMaxWidth(), padding = 14.dp + 6.dp * k, radius = D.RX, border = K.Gold.copy(alpha = .28f)) {
                 SubHeader(ui)
                 Spacer(Modifier.height(D.S2 + 16.dp * k))
@@ -155,23 +162,21 @@ fun SubscriptionContent(ui: SubTabUi?, refreshing: Boolean, act: SubTabActions) 
                     { devicesGlyph(it) }, "اتصال‌های فعال",
                     value = when { dev == null -> "—"; !ui.counted -> null; dev.second == "∞" -> latinDigits(dev.first); else -> trf("%s از %s", latinDigits(dev.first), latinDigits(dev.second)) },
                     foot = if (dev == null) null else if (dev.second == "∞") tr("بدون سقف دستگاه") else tr("اتصال همزمان"),
+                    color = if (ui?.crowded == true && ui.counted) K.Warn else K.Text,
                 )
             }
-            Column(Modifier.padding(top = D.S1)) {
-                // هاله‌ی آرام پشت تنها دکمه‌ی اصلی صفحه
-                GoldButton("تمدید اشتراک", Modifier.fillMaxWidth().drawBehind {
-                    for ((m, a) in listOf(9f to .035f, 6f to .05f, 3f to .07f)) {
-                        val g = m.dp.toPx()
-                        drawRoundRect(K.Gold.copy(alpha = a), Offset(-g, -g), Size(size.width + g * 2, size.height + g * 2), CornerRadius(size.height / 2 + g))
-                    }
-                }, icon = { crownGlyph(it) }, onClick = act.renew)
-                Spacer(Modifier.height(gap + D.S2))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
-                    CopyTile(act.copyCode)
-                    val turn = rememberTurn(refreshing)
-                    ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { ActionIcon(Modifier.graphicsLayer { rotationZ = turn.value }) { refreshGlyph(it) } }
-                    ActionTile("پشتیبانی", act.support) { ActionIcon { supportGlyph(it) } }
+            // هاله‌ی آرام پشت تنها دکمه‌ی اصلی صفحه
+            GoldButton("تمدید اشتراک", Modifier.fillMaxWidth().drawBehind {
+                for ((m, a) in listOf(9f to .035f, 6f to .05f, 3f to .07f)) {
+                    val g = m.dp.toPx()
+                    drawRoundRect(K.Gold.copy(alpha = a), Offset(-g, -g), Size(size.width + g * 2, size.height + g * 2), CornerRadius(size.height / 2 + g))
                 }
+            }, icon = { crownGlyph(it) }, onClick = act.renew)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(D.S2)) {
+                CopyTile(act.copyCode)
+                val turn = rememberTurn(refreshing)
+                ActionTile("به‌روزرسانی", act.refresh, busy = refreshing) { ActionIcon(Modifier.graphicsLayer { rotationZ = turn.value }) { refreshGlyph(it) } }
+                ActionTile("پشتیبانی", act.support) { ActionIcon { supportGlyph(it) } }
             }
         }
     }

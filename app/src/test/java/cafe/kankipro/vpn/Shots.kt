@@ -187,6 +187,8 @@ abstract class ShotsBase {
     protected val endless get() = account.copy(limitGb = 0.0, usedGb = 0.0, expiresAt = null, connections = "2 / ∞")
     /** رو به پایان: حجم کم و دو روز مانده */
     protected val low get() = account.copy(limitGb = 60.0, usedGb = 57.4, expiresAt = System.currentTimeMillis() + 2L * 86_400_000 + 5_000, connections = "0 / 1")
+    /** بیشتر از سقف پلن وصل است */
+    protected val crowded get() = account.copy(connections = "4 / 3")
     protected fun pgSettings(): @Composable () -> Unit = {
         Frame(KTab.SETTINGS) { SettingsContent(SettingsUi("", true, true, LangState.lang, 2, BuildConfig.VERSION_NAME), null, SettingsActions(), {}) }
     }
@@ -396,6 +398,17 @@ class ShotsSmall : ShotsBase() {
     @Test fun w17() = guideShot("s640-kanki-13-guide-server", "kanki", 3, pgHomeOff())
 }
 
+/** همان گوشی کوچک با قلم بزرگ گوشی (۱.۳): نوشته‌ها باید داخل کارت‌ها و گنبد بمانند */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi", fontScale = 1.3f)
+class ShotsBigFont : ShotsBase() {
+    @Test fun f01() = shot("f130-kanki-01-home-off", "kanki", pgHomeOff())
+    @Test fun f02() = shot("f130-malt-02-home-on", "malt", pgHomeOn())
+    @Test fun f03() = shotEn("f130-tiffany-en-02-home-on", "tiffany", pgHomeOn())
+    @Test fun f05() = shot("f130-vulcan-05-sub", "vulcan", pgSub(crowded))
+}
+
 /** گوشی‌های میانی (۳۶۰×۷۴۰ و ۳۹۳×۸۵۰): همان حالت‌های صفحه‌ی خانه، برای چک جا شدن بدون اسکرول */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -460,6 +473,10 @@ class Shots : ShotsBase() {
     @Test fun e08() = shotEn("kanki-en-08e-game-apps", "kanki", pgGameApps())
     @Test fun e10() = shotEn("kanki-en-10-filter", "kanki", pgFilter())
     @Test fun e10b() = shotEn("kanki-en-10b-filter-settings", "kanki", pgFilter(settings = true))
+
+    @Test fun e01v() = shotEn("vulcan-en-02-home-on", "vulcan", pgHomeOn())
+    @Test fun e01g() = shotEn("malt-en-05-sub", "malt", pgSub(crowded))
+    @Test fun e01t() = shotEn("tiffany-en-01-home-off", "tiffany", pgHomeOff())
 
     // ------------------------------------------------------------------ Vulcanico
     @Test fun v01() = shot("vulcan-01-home-off", "vulcan", pgHomeOff())

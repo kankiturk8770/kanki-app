@@ -27,6 +27,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -231,6 +233,9 @@ fun BottomBar(current: KTab, motion: TabMotion, onSelect: (KTab) -> Unit) {
                     drawRect(Brush.verticalGradient(listOf(lerp(K.BgMid, K.Frost, .13f).copy(alpha = .94f), lerp(K.BgMid, Color.Black, .5f).copy(alpha = .95f))))
                     drawRect(Brush.radialGradient(listOf(ac.copy(alpha = .10f), Color.Transparent), Offset(size.width / 2, BAR_WAVE.toPx()), 92.dp.toPx()), alpha = home.value.coerceIn(0f, 1f))
                     indicator(motion.pos.value, 1f - home.value.coerceIn(0f, 1f), ac)
+                    // خط ظریف نور روی شیشه‌ی لبه‌ی بالا: روی قله‌ی موج روشن‌تر، تا دو سر نوار محو
+                    val crest = Brush.horizontalGradient(0f to Color.Transparent, .24f to K.Rim.copy(alpha = .12f), .5f to K.Rim.copy(alpha = .46f), .76f to K.Rim.copy(alpha = .12f), 1f to Color.Transparent)
+                    clipRect(bottom = BAR_WAVE.toPx() + 3.dp.toPx()) { drawOutline(WaveShape.createOutline(size, layoutDirection, this), crest, style = Stroke(3.6.dp.toPx())) }
                 }
                 .border(1.dp, Brush.verticalGradient(listOf(K.Frost.copy(alpha = .34f), K.Gold.copy(alpha = .14f))), WaveShape),
         )

@@ -257,7 +257,6 @@ private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: M
     val lit = animateFloatAsState(if (live) 1f else 0f, lights(live), label = "ipLit")
     val shape = RoundedCornerShape(50)
     val glow = K.Gold
-    val face = lerp(lerp(K.BgMid, K.Frost, .13f), K.Gold, .10f * lit.value)
     Row(
         modifier.testTag("chip").height(CHIP_H)
             .drawBehind {
@@ -265,7 +264,7 @@ private fun LocationChip(iso: String?, exit: Boolean, live: Boolean, modifier: M
                 val round = CornerRadius(size.height / 2 + spread)
                 if (lit.value > 0f) drawRoundRect(glow.copy(alpha = .13f * lit.value), Offset(-spread, -spread), Size(size.width + spread * 2, size.height + spread * 2), round)
             }
-            .background(face.copy(alpha = .90f), shape).border(1.dp, K.Gold.copy(alpha = .25f + .40f * lit.value), shape)
+            .glassFace(shape, lit.value, base = lerp(K.BgMid, K.Frost, .05f).copy(alpha = .90f))
             .padding(start = 9.dp, end = D.S3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -325,7 +324,7 @@ private fun ServerStrip(ui: HomeUi, conn: UiConnState, onPick: () -> Unit) {
     val now = stripText(ui)
     val card = rememberLast(now)
     Box(Modifier.fillMaxWidth().height(if (LocalCompact.current) D.HomeRowS else D.HomeRow).guideTarget("server_card")) {
-        Appear(now != null) { card?.let { StripCard(it, conn, onPick.takeIf { now != null && ui.cardProto != null && !ui.busy && !conn.busy }) } }
+        Appear(now != null) { card?.let { FixedRowFont { StripCard(it, conn, onPick.takeIf { now != null && ui.cardProto != null && !ui.busy && !conn.busy }) } } }
     }
 }
 

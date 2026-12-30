@@ -61,10 +61,7 @@ internal fun StatsCard(now: LiveUi, conn: UiConnState, notice: String?) {
     Swap(notice, Modifier.fillMaxWidth().height(if (LocalCompact.current) D.StatRowS else D.StatRow).softGlass(RoundedCornerShape(D.RL), told).guideTarget("stats"), label = "stats") { said ->
         if (said != null) Notice(said, Modifier.fillMaxSize().padding(horizontal = D.S4))
         else {
-            val here = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(here.density, here.fontScale.coerceAtMost(STAT_FONT))) {
-                StatCells(now, conn, waves, Modifier.fillMaxSize().padding(horizontal = D.S1))
-            }
+            FixedRowFont { StatCells(now, conn, waves, Modifier.fillMaxSize().padding(horizontal = D.S1)) }
         }
     }
 }
@@ -120,8 +117,14 @@ private fun StatCells(now: LiveUi, conn: UiConnState, waves: Waves, modifier: Mo
     }
 }
 
-/** قاب این سه ردیف بلندی ثابت دارد: با فونت بزرگ‌تر گوشی هم نوشته‌ها فقط تا این اندازه بزرگ می‌شوند، تا هیچ ردیفی از قاب بیرون نزند */
-private const val STAT_FONT = 1.15f
+/** کارت سرور و قاب این سه ردیف بلندی ثابت دارند: با فونت بزرگ‌تر گوشی هم نوشته‌ها فقط تا این اندازه بزرگ می‌شوند، تا هیچ ردیفی از قاب بیرون نزند */
+private const val FIXED_ROW_FONT = 1.15f
+
+@Composable
+internal fun FixedRowFont(content: @Composable () -> Unit) {
+    val here = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(here.density, here.fontScale.coerceAtMost(FIXED_ROW_FONT)), content = content)
+}
 
 /** پیدا و محو شدن هر سه موج با هم */
 private const val WAVE_MS = 200
@@ -224,9 +227,10 @@ fun NeonBar(fraction: Float, modifier: Modifier = Modifier, warn: Boolean = fals
     }
 }
 
-/** خط مویی تم بین سه خانه */
+/** خط مویی تم بین سه خانه؛ دو سرش در شیشه محو می‌شود */
 @Composable
-private fun StatDivider() = Box(Modifier.width(1.dp).height(36.dp).background(K.Gold.copy(alpha = .16f)))
+private fun StatDivider() =
+    Box(Modifier.width(1.dp).height(36.dp).background(Brush.verticalGradient(listOf(Color.Transparent, lerp(K.Rim, K.Gold, .5f).copy(alpha = .24f), Color.Transparent))))
 
 /**
  * سرعت لحظه‌ای با واحد مناسب، مثل شمارنده‌ی سرعت گوشی: زیر ۱ مگابایت بر ثانیه به کیلوبایت (۸۵۰ KB/s)، بالاتر به

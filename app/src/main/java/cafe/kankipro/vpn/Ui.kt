@@ -21,14 +21,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.Role
@@ -439,24 +443,69 @@ fun Modifier.goldGlass(shape: androidx.compose.ui.graphics.Shape, selected: Bool
         shape,
     )
 
-/** ته‌رنگ (بالا به پایین) و لبه‌ی شیشه‌ی مات: معمولی، و انتخاب‌شده یا برچسب. هر دو رنگ خود تم‌اند، نه خاکستری و نه رنگ پر */
-private const val GLASS_FILL = .085f
+/** لبه‌ی دکمه‌ی پر، وقتی خاموش است */
 private const val GLASS_EDGE = .20f
-private const val SOFT_FILL = .17f
-private const val SOFT_EDGE = .46f
+
+/** کوتاه‌تر از این قرص و برچسب است، نه کارت: سایه و برق سبک‌تر، تا نوشته‌ی ریزش شلوغ نشود */
+private val GLASS_SMALL = 36.dp
+
+/** همان شکل، [by] پیکسل تورفته‌تر: گوشه‌های هم‌مرکز */
+private fun Outline.inset(by: Float): Outline =
+    if (this is Outline.Rounded) Outline.Rounded(RoundRect(bounds.deflate(by), CornerRadius((roundRect.topLeftCornerRadius.x - by).coerceAtLeast(0f)))) else Outline.Rectangle(bounds.deflate(by))
 
 /**
- * شیشه‌ی مات هم‌ته‌رنگ تم: برای ردیف‌ها، قرص‌ها، برچسب‌ها و دکمه‌های فرعی. selected: همان شیشه با ته‌رنگ و لبه‌ی روشن‌تر [tint]، بی هاله و بی خط
- * پررنگ.
+ * شیشه‌ی مات هم‌ته‌رنگ تم: برای ردیف‌ها، قرص‌ها، برچسب‌ها و دکمه‌های فرعی. مثل [goldGlass] از بالا-چپ نور می‌گیرد، ولی آرام‌تر: زمینه پیداست، سایه
+ * کوتاه‌تر است و کلاهک براق ندارد. selected: همان شیشه با ته‌رنگ و لبه‌ی روشن‌تر [tint]، بی هاله و بی خط پررنگ.
  */
 fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, selected: Boolean = false, tint: Color = K.Gold): Modifier =
     softGlass(shape, if (selected) 1f else 0f, tint)
 
 /** همان شیشه وسط راه انتخاب شدن: [lit] از ۰ (خاموش) تا ۱ (انتخاب‌شده) */
-fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, lit: Float, tint: Color = K.Gold): Modifier = this
-    .clip(shape)
-    .background(Brush.verticalGradient(listOf(lerp(K.Frost.copy(alpha = GLASS_FILL), tint.copy(alpha = SOFT_FILL), lit), lerp(K.Gold.copy(alpha = GLASS_FILL * .5f), tint.copy(alpha = SOFT_FILL * .7f), lit))))
-    .border(1.dp, lerp(K.Gold.copy(alpha = GLASS_EDGE), tint.copy(alpha = SOFT_EDGE), lit), shape)
+fun Modifier.softGlass(shape: androidx.compose.ui.graphics.Shape, lit: Float, tint: Color = K.Gold): Modifier = glassFace(shape, lit, tint).clip(shape)
+
+/** رویه‌ی [softGlass] بی بریدن محتوا؛ [base]: رنگ زیر شیشه، برای چیزی که روی نقشه می‌نشیند. رنگ‌ها و شکل‌ها یک بار ساخته می‌شوند، نه در هر کشیدن */
+internal fun Modifier.glassFace(shape: androidx.compose.ui.graphics.Shape, lit: Float, tint: Color = K.Gold, base: Color = Color.Transparent): Modifier = this
+    .drawWithCache {
+        val o = shape.createOutline(size, layoutDirection, this)
+        val w = size.width
+        val h = size.height
+        val u = 1.dp.toPx()
+        val small = h < GLASS_SMALL.toPx()
+        val k = if (small) .6f else 1f
+        // نور مات بالا، زلال وسط، عمق تیره پایین
+        val body = Brush.verticalGradient(
+            0f to lerp(K.Frost.copy(alpha = .11f), tint.copy(alpha = .20f), lit),
+            .72f to lerp(K.Frost.copy(alpha = .075f), tint.copy(alpha = .13f), lit),
+            1f to lerp(Color.Black.copy(alpha = .10f), lerp(tint, Color.Black, .40f).copy(alpha = .16f), lit),
+        )
+        val light = lerp(K.Rim, lerp(tint, Color.White, .45f), lit)
+        val glow = Brush.radialGradient(listOf(light.copy(alpha = .10f * k), Color.Transparent), Offset(w * .14f, 0f), (h * 1.9f).coerceIn(1f, maxOf(w * .6f, 1f)))
+        // خط نور زیر لبه‌ی بالا، با گوشه‌ها محو می‌شود
+        val rim = o.inset(1.4f * u)
+        val shine = Brush.verticalGradient(listOf(light.copy(alpha = (.24f + .18f * lit) * k), Color.Transparent), endY = minOf(h * .34f, 14.dp.toPx()))
+        val out = Path().apply { addOutline(o) }
+        onDrawBehind {
+            // سایه فقط بیرون شکل: از پشت خود شیشه پیدا نیست و تیره‌اش نمی‌کند
+            clipPath(out, ClipOp.Difference) {
+                if (small) translate(top = u) { drawOutline(o, Color.Black.copy(alpha = .24f)) } else liftShadow(o, 4.dp.toPx(), .24f)
+            }
+            if (base != Color.Transparent) drawOutline(o, base)
+            drawOutline(o, body)
+            drawOutline(o, glow)
+            drawOutline(rim, shine, style = Stroke(u))
+        }
+    }
+    .border(
+        1.dp,
+        Brush.linearGradient(
+            listOf(
+                lerp(K.Rim.copy(alpha = .30f + .16f * lit), lerp(tint, Color.White, .35f).copy(alpha = .78f), lit),
+                lerp(K.Gold.copy(alpha = .15f), tint.copy(alpha = .40f), lit),
+                lerp(K.Gold.copy(alpha = .26f), tint.copy(alpha = .52f), lit),
+            ),
+        ),
+        shape,
+    )
 
 /**
  * دکمه‌ی پر: رویه‌ی [K.Fill] تا [K.FillEnd] با لبه‌ی باریک نئونی، برق کوتاه فقط روی لبه‌ی بالا (نه پشت نوشته، تا کنتراست [K.OnPrimary]
