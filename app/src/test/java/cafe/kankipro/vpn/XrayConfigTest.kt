@@ -17,6 +17,7 @@ class XrayConfigTest {
     private val auth = SocksAuth("u", "p", "127.9.8.7")
     private fun cfg(link: String) = JSONObject(XrayCfg.config(link, "203.0.113.9", 10808, auth))
     private fun out(link: String): JSONObject = cfg(link).getJSONArray("outbounds").getJSONObject(0)
+    private fun JSONObject.all(): Map<String, Any> = keys().asSequence().associateWith { get(it) }
     private fun b64(s: String) = java.util.Base64.getEncoder().encodeToString(s.toByteArray())
 
     @Test
@@ -50,6 +51,55 @@ class XrayConfigTest {
         // gecko is the salamander mask with a packet size; as plain salamander such a server never answers
         val g = out("hy2://k@de.example.com:443/?insecure=1&pinSHA256=$pin&obfs=gecko&obfs-password=p").getJSONObject("streamSettings")
         assertEquals("""[{"type":"salamander","settings":{"password":"p","packetSize":"512-1200"}}]""", g.getJSONObject("finalmask").getJSONArray("udp").toString())
+    }
+
+    /**
+     * XHTTP that takes its downlink from a second server (extra.downloadSettings): the core dials that one by the address found before the VPN too, and still says its name
+     * where it said it by itself (checked with the real core: SNI and Host come from the address when the link names none)
+     */
+    @Test
+    fun a_split_link_reaches_both_servers_by_address_and_keeps_their_names() {
+        fun link(down: String, host: String = "up.example.com") =
+            "vless://11111111-2222-3333-4444-555555555555@$host:443?type=xhttp&security=tls&sni=up.example.com&extra=" + java.net.URLEncoder.encode("""{"xPaddingBytes":"1-9","downloadSettings":$down}""", "UTF-8").replace("+", "%20")
+        fun down(o: JSONObject) = o.getJSONObject("streamSettings").getJSONObject("xhttpSettings").getJSONObject("extra").getJSONObject("downloadSettings")
+        fun dialed(down: String) = link(down).let { l ->
+            assertEquals("down.example.com", XrayCfg.downloadHost(l))
+            assertEquals(listOf("up.example.com", "down.example.com"), XrayCfg.hosts(l))
+            val o = JSONObject(XrayCfg.config(l, "203.0.113.9", 10808, auth, "198.51.100.7")).getJSONArray("outbounds").getJSONObject(0)
+            assertEquals("203.0.113.9" to "up.example.com", o.getJSONObject("settings").getString("address") to o.getJSONObject("streamSettings").getJSONObject("tlsSettings").getString("serverName"))
+            assertEquals("the rest of extra", "1-9", o.getJSONObject("streamSettings").getJSONObject("xhttpSettings").getJSONObject("extra").getString("xPaddingBytes"))
+            down(o).also { assertEquals("198.51.100.7" to 8443, it.getString("address") to it.getInt("port")) }
+        }
+        val at = """"address":"down.example.com","port":8443,"network":"xhttp""""
+        // the names the link gives are not touched
+        dialed("""{$at,"security":"tls","tlsSettings":{"serverName":"sni.example.com"},"xhttpSettings":{"path":"/d","host":"cdn.example.com"}}""").let {
+            assertEquals(mapOf("serverName" to "sni.example.com") to mapOf("path" to "/d", "host" to "cdn.example.com"), it.getJSONObject("tlsSettings").all() to it.getJSONObject("xhttpSettings").all())
+        }
+        dialed("""{$at,"security":"reality","realitySettings":{"serverName":"front.example.com","publicKey":"k"}}""").let {
+            assertEquals("front.example.com", it.getJSONObject("realitySettings").getString("serverName"))
+            assertFalse(it.has("xhttpSettings"))
+        }
+        // the ones it leaves to the address are its name, not the number that stands there now
+        assertEquals("down.example.com", dialed("""{$at,"security":"tls"}""").getJSONObject("tlsSettings").getString("serverName"))
+        assertEquals("down.example.com", dialed("""{$at,"security":"TLS","tlsSettings":{"serverName":"","alpn":["h2"]}}""").getJSONObject("tlsSettings").getString("serverName"))
+        assertEquals("down.example.com", dialed("""{$at,"security":"reality","realitySettings":{"publicKey":"k"}}""").getJSONObject("realitySettings").getString("serverName"))
+        assertEquals("down.example.com", dialed("""{$at}""").getJSONObject("xhttpSettings").getString("host"))
+        assertEquals(mapOf("path" to "/d", "host" to "down.example.com"), dialed("""{$at,"splithttpSettings":{"path":"/d"}}""").getJSONObject("splithttpSettings").all())
+
+        // one server: the same name again takes the same address, a number is dialed as it is, and links without the split are what they were
+        link("""{"address":"UP.example.com","port":443,"network":"xhttp","security":"tls"}""").let { l ->
+            assertEquals(null to listOf("up.example.com"), XrayCfg.downloadHost(l) to XrayCfg.hosts(l))
+            assertEquals("203.0.113.9", down(out(l)).getString("address"))
+        }
+        link("""{"address":"[2001:db8::7]","port":443,"network":"xhttp","security":"tls"}""").let { l ->
+            assertEquals("2001:db8::7", XrayCfg.downloadHost(l))
+            assertFalse("no name to say", down(XrayCfg.outbound(l, "203.0.113.9", "2001:db8::7")).has("tlsSettings"))
+        }
+        for (l in listOf("vless://u@h.example:443?type=xhttp&security=tls", "trojan://p@h.example:443?type=ws", "hysteria2://p@h.example:443/", "ss://" + b64("aes-256-gcm:p") + "@h.example:443"))
+            assertEquals(null to listOf("h.example"), XrayCfg.downloadHost(l) to XrayCfg.hosts(l))
+        // the core starts with a downlink that has no address and dies with the first request: refused before that
+        for (none in listOf("""{"port":443,"network":"xhttp"}""", """{"address":" ","port":443}"""))
+            try { XrayCfg.outbound(link(none)); fail("no address: $none") } catch (e: IllegalStateException) { assertEquals(ConnCode.CONFIG, errorCode(e.message)) }
     }
 
     /** the panel's inbounds as its links tell them (4.4: `into_link` and `link_with`): each of these left out means no connection */

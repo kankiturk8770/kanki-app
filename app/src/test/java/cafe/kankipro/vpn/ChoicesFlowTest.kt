@@ -125,6 +125,7 @@ class ChoicesFlowTest {
         until("it is said") { s.error != null && s.vstate == VState.OFF }
         assertEquals(connectError(GAME_NONE), s.error)
         assertNull("nothing technical to show", s.errorDetail)
+        assertEquals("K-108", s.supportCode)
         assertTrue("only the user can change that: no further try", !s.wantTry)
 
         // the same from the account
@@ -135,7 +136,7 @@ class ChoicesFlowTest {
         s.changeMode(KMode.GAME)
         s.node = "a"; s.proto = "wireguard"
         onMain { s.connect() }
-        assertEquals(connectError(GAME_NONE), s.error)
+        assertEquals(connectError(GAME_NONE) to "K-108", s.error to s.supportCode)
         assertEquals("the engine was never started", 0, starts())
 
         // a real game beside them: only it, and the kept text is the server's own with its protocol

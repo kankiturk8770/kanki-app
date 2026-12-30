@@ -76,7 +76,7 @@ class LoginActions(
  * «مضر»)؛ برنگردند: نشان کادر یک کارت اشتراک است.
  */
 @Composable
-fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: LoginActions) {
+fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: LoginActions, supportCode: String? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = maxHeight
         Column(
@@ -87,7 +87,7 @@ fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: Lo
             Column(Modifier.fillMaxWidth().padding(vertical = D.S4), horizontalAlignment = Alignment.CenterHorizontally) {
                 LoginHeader(if (room < 600.dp) 80.dp else 108.dp)
                 Spacer(Modifier.height(if (room < 600.dp) D.S6 else 40.dp))
-                CodeCard(code, error, loading, act)
+                CodeCard(code, error?.let { Told(it, supportCode) }, loading, act)
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -104,11 +104,16 @@ fun LoginContent(code: TextFieldState, error: String?, loading: Boolean, act: Lo
 
 /** کارت وسط صفحه‌ی ورود: کادر کد، خطایش و دکمه‌ی «ورود» */
 @Composable
-private fun CodeCard(code: TextFieldState, error: String?, loading: Boolean, act: LoginActions) = KCard(Modifier.fillMaxWidth(), padding = 18.dp, radius = D.RX) {
+private fun CodeCard(code: TextFieldState, error: Told?, loading: Boolean, act: LoginActions) = KCard(Modifier.fillMaxWidth(), padding = 18.dp, radius = D.RX) {
     T("کد اشتراک", size = 13.sp, color = K.Accent, weight = FontWeight.Bold, modifier = Modifier.padding(start = D.S1, bottom = D.S2))
     CodeField(code, act.read, act.paste)
     val why = rememberLast(error)
-    Unfold(error != null) { T(why.orEmpty(), size = 13.sp, color = K.Red, modifier = Modifier.padding(top = 10.dp)) }
+    Unfold(error != null) {
+        Column(Modifier.padding(top = 10.dp)) {
+            T(why?.text.orEmpty(), size = 13.sp, color = K.Red)
+            why?.code?.let { CodeMark(it) }
+        }
+    }
     Spacer(Modifier.height(14.dp))
     GoldButton("ورود", Modifier.fillMaxWidth(), loading = loading, icon = { enterIcon(it) }, onClick = act.login)
 }

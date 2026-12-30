@@ -64,6 +64,19 @@ class LocaleThemeTest {
         assertEquals(CONNECT_FAILED to "auto", said.text to said.actionId)
     }
 
+    /** Android 8 and 9 have no gate for the games: the list never says there that other apps are closed */
+    @Test
+    fun the_games_list_says_what_the_phone_can_do() {
+        val old = listOf(gameAppsSub(false), gameAppsHint(false))
+        assertTrue(old[0], "اندروید 8 و 9 همه‌ی برنامه‌ها از VPN رد می‌شوند" in old[0] && "فقط از اندروید 10" in old[0])
+        assertTrue(old[1], "هیچ برنامه‌ای بسته نمی‌شود" in old[1])
+        for (text in old) assertTrue(text, "مسدود" !in text && "بسته‌اند" !in text)
+        assertTrue("مسدود می‌شود" in gameAppsSub(true) && "همیشه بسته‌اند" in gameAppsHint(true))
+        LangState.lang = "en"
+        for (text in old + gameAppsSub(true) + gameAppsHint(true)) assertTrue(tr(text), !persian.containsMatchIn(tr(text)))
+        assertTrue(tr(old[0]), "every app goes through the VPN" in tr(old[0]) && "only on Android 10" in tr(old[0]))
+    }
+
     @Test
     fun an_english_screen_names_every_place_in_english() {
         LangState.lang = "en"

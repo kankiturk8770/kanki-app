@@ -119,7 +119,7 @@ fun App() {
     var afterGrant by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) afterGrant?.invoke()
-        else state.error = "برای اتصال باید اجازه‌ی VPN را تأیید کنید."
+        else state.fail("برای اتصال باید اجازه‌ی VPN را تأیید کنید.", ConnCode.PERMISSION)
         afterGrant = null
     }
     // درخواست مجوز VPN: با بسته‌شدن صفحه آزاد می‌شود تا صفحه‌ی قدیمی در حافظه نماند
@@ -184,7 +184,7 @@ fun App() {
                 LiveTest.log("pick $n|$p mode=${state.mode.key} games=${state.gameApps.toList()}")
                 state.connectTo(n, p)
             }
-            LiveTest.log("state ${state.vstate} mode=${state.mode.key} err=${state.error ?: ""} detail=${state.errorDetail ?: ""}")
+            LiveTest.log("state ${state.vstate} mode=${state.mode.key} err=${state.error ?: ""} code=${state.supportCode ?: ""} detail=${state.errorDetail ?: ""}")
             kotlinx.coroutines.delay(2000)
         }
     }

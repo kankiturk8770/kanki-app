@@ -347,6 +347,24 @@ class SmoothUiTest {
         assertTrue("$seen", seen.min() > 150)
     }
 
+    /** a refused login says why and, small below it, the code for the support: both in the card, above the button, also at the largest letters */
+    @Test
+    fun a_refused_login_shows_its_code_under_the_words() {
+        var font by mutableStateOf(1f)
+        var why by mutableStateOf<PanelError?>(null)
+        show { CompositionLocalProvider(LocalDensity provides Density(1f, font)) { Box(Modifier.size(360.dp, 640.dp)) { LoginContent(TextFieldState("kanki-1-10293847"), why?.persian, false, LoginActions(), why?.code) } } }
+        rule.onNodeWithTag("code_mark", useUnmergedTree = true).assertDoesNotExist()
+        for (fa in listOf(true, false)) for (f in listOf(1f, 1.3f)) for (kind in PanelError.Kind.entries) {
+            change(700) { rtl = fa; LangState.lang = if (fa) "fa" else "en"; font = f; why = PanelError(kind) }
+            val at = "$fa ×$f $kind"
+            fun box(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val code = box(trf("کد: %s", ltr(kind.code)))
+            val words = box(tr(PanelError(kind).persian))
+            assertTrue("$at: $words $code", code.top >= words.bottom - 1f && code.height > 0f && code.height <= 20 * f)
+            assertTrue("$at: on the page", code.left >= 0f && code.right <= 360f && code.bottom < 640f)
+        }
+    }
+
     /** a code of 26 characters is seen whole in the login field on every phone and at every font size; the card mark is only in the empty field, and only × is beside a code */
     @Test
     fun a_long_code_is_seen_whole() {

@@ -210,13 +210,16 @@ private fun AppState.loadAccount(b: String, c: String): Account {
     return SubscriptionApi.parse(html, prefs.getString("subhost_$c", null) ?: b)
 }
 
+/** خطای خواندن اشتراک: جمله‌ی کاربر و کد پشتیبانی همان دلیل */
+private fun AppState.fail(e: PanelError) = fail(e.persian, e.code)
+
 /**
  * ورود با کد اشتراک. baseHint: اگر کاربر لینک کامل جای‌گذاری کرده بود، آدرس پنل همان لینک
  * (در کادر فقط کد نشان داده می‌شود)؛ وگرنه برنامه آدرس را خودش پیدا می‌کند.
  */
 suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
     val n = PanelLink.parse(input)
-    if (n == null) { error = PanelError(PanelError.Kind.BAD_INPUT).persian; return false }
+    if (n == null) { fail(PanelError(PanelError.Kind.BAD_INPUT)); return false }
     val given = when (n) {
         is PanelLink.Input.Code -> n.origin
         is PanelLink.Input.Bare -> n.origin
@@ -224,7 +227,7 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
     }
     // آدرس: آنچه در لینک خود کاربر بود (یا لینکی که پیش‌تر در کادر جای‌گذاری شد)، وگرنه آدرس‌های این نسخه
     val host = given ?: baseHint ?: SubscriptionApi.DEFAULT_HOST
-    if (host == null) { error = PanelError(PanelError.Kind.NO_HOSTS).persian; return false }
+    if (host == null) { fail(PanelError(PanelError.Kind.NO_HOSTS)); return false }
     loading = true; error = null
     return try {
         val (h, c, a) = withContext(Dispatchers.IO) {
@@ -253,7 +256,7 @@ suspend fun AppState.login(input: String, baseHint: String? = null): Boolean {
         loading = false
         val pe = PanelError.of(e)
         android.util.Log.w("Kanki", "login failed: ${pe.kind}")
-        error = pe.persian
+        fail(pe)
         false
     }
 }
@@ -300,7 +303,7 @@ private suspend fun AppState.refreshLocked() {
         // بروزرسانی کامل: همه‌ی کانفیگ‌ها دوباره از پنل خوانده می‌شود، تا عوض‌شدن دامنه‌ی تانل جا نماند
         loadInfos(aug, force = true)
         // پنل جواب نداد و نسخه‌ی ذخیره‌شده نشان داده می‌شود: دلیلش هم گفته شود (هیچ‌وقت بی‌صدا)
-        if (lastFromCache) lastError?.let { error = tr(it.persian) + tr(" (اطلاعات ذخیره‌شده نمایش داده می‌شود)") }
+        if (lastFromCache) lastError?.let { fail(tr(it.persian) + tr(" (اطلاعات ذخیره‌شده نمایش داده می‌شود)"), it.code) }
         if (!lastFromCache) {
             prefs.edit().putLong("last_sync", System.currentTimeMillis()).apply()
             pruneOld(aug)
@@ -311,12 +314,12 @@ private suspend fun AppState.refreshLocked() {
         loading = false
         throw e
     } catch (e: Exception) {
-        error = PanelError.of(e).persian
+        fail(PanelError.of(e))
     }
     loading = false
 }
 
-/** «به‌روزرسانی» دستی: مثل [refresh]، و نتیجه‌اش در یک جمله برای کسی که دکمه را زده */
+/** «به‌روزرسانی» دستی: مثل [refresh]، و نتیجه‌اش در یک جمله برای کسی که دکمه را زده (کد خطا، اگر هست: [AppState.supportCode]) */
 suspend fun AppState.refreshNow(): String {
     refresh()
     val failed = error ?: return tr("اطلاعات بروز شد")

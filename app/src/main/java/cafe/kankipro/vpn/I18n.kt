@@ -246,4 +246,8 @@ private val EN = mapOf(
     "گیگابایت از %s" to "GB of %s",
     "گیگابایت" to "GB",
     "حجم مصرف‌شده: %s گیگابایت" to "Used: %s GB",
+    "کد: %s" to "Code: %s",
+    "روی اندروید 8 و 9 همه‌ی برنامه‌ها از VPN رد می‌شوند؛ محدود کردن اینترنت به بازی‌ها فقط از اندروید 10 به بالا کار می‌کند." to "On Android 8 and 9 every app goes through the VPN; limiting the internet to games works only on Android 10 and later.",
+    "روی این گوشی هیچ برنامه‌ای بسته نمی‌شود؛ Play Store و Chrome هم در گیمینگ اینترنت دارند." to "No app is closed on this phone; Play Store and Chrome stay online in Gaming too.",
+    "این پروتکل در حالت گیمینگ وصل می‌شود" to "This protocol connects in Gaming mode",
 )

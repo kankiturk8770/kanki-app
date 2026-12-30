@@ -209,9 +209,11 @@ class RenewFlowTest {
         assertEquals("اطلاعات بروز شد", runBlocking { s.refreshNow() })
         broken = true
         assertEquals("مشکلی موقتی پیش آمد. کمی بعد دوباره امتحان کنید.", runBlocking { s.refreshNow() })
+        assertEquals("the server in front of the panel said 503", "K-208", s.supportCode)
         assertTrue("it can be pressed again", !s.loading)
         broken = false
         assertEquals("اطلاعات بروز شد", runBlocking { s.refreshNow() })
+        assertNull("no code beside good news", s.supportCode)
     }
 
     @Test

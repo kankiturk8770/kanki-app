@@ -134,7 +134,7 @@ suspend fun AppState.connectGame() {
     }
     // خطای دقیق‌تر خود اتصال (مثلاً «بازی‌ای انتخاب نشده») جای خود را به این پیام کلی نمی‌دهد
     if (!connectChain(listOf(n to gameProto), HANDSHAKE_MS) && wantTry && (error == null || error == CONNECT_FAILED))
-        error = trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + configName(n, gameProto))
+        fail(trf("اتصال با %s برقرار نشد. سرور یا پروتکل دیگری انتخاب کنید یا «ضد فیلتر» را بزنید.", protoTitle(gameProto) + " · " + configName(n, gameProto)), supportCode ?: lastCode)
 }
 
 private suspend fun AppState.connectGameAuto(family: String) {
@@ -176,7 +176,7 @@ suspend fun AppState.connectFilter() {
     }.filter { hasCfg(it.first, it.second) }
     if (list.isEmpty()) { error = "گزینه‌ی انتخابی ضد فیلتر در اشتراک شما نیست. روی «ضد فیلتر» بزنید و دوباره انتخاب کنید."; return }
     if (!connectChain(list, HANDSHAKE_MS) && wantTry && (error == null || error == CONNECT_FAILED))
-        error = trf("اتصال با %s برقرار نشد. روی «ضد فیلتر» بزنید و گزینه‌ی دیگری انتخاب کنید.", list.first().let { (n, x) -> configName(n, x) })
+        fail(trf("اتصال با %s برقرار نشد. روی «ضد فیلتر» بزنید و گزینه‌ی دیگری انتخاب کنید.", list.first().let { (n, x) -> configName(n, x) }), supportCode ?: lastCode)
 }
 
 /** همه‌ی کانفیگ‌های ضد فیلتر این اشتراک */
@@ -203,6 +203,7 @@ private suspend fun AppState.connectFilterAuto() {
     }
     val tried = LinkedHashSet<Pair<String, String>>()
     lastWhy = null
+    lastCode = null
     var certBad = false
     suspend fun tryOne(c: Pair<String, String>, handshakeMs: Long = AUTO_HANDSHAKE_MS): Boolean {
         // cancelled (the user's tap, or a newer attempt): the chain ends here, and wantTry is never turned back on
@@ -234,7 +235,8 @@ private suspend fun AppState.connectFilterAuto() {
         // هیچ‌کدام وصل نشد: سریع‌ترین جواب‌های دور؛ اگر هیچ سنجشی جواب نداد (شبکه‌ای که پینگ را می‌بندد)، اولین هر مرحله
         val far = slow.sortedBy { it.second }.map { it.first }.distinct().take(AutoStages.PER_STAGE)
         for (c in far.ifEmpty { if (tried.isEmpty()) stages.map { it.second.first() } else emptyList() }) if (tryOne(c, HANDSHAKE_MS)) return
-        if (wantTry) error = if (certBad) CERT_FAILED else "هیچ سروری جواب نداد. اینترنت را بررسی کنید."
+        // هیچ کانفیگی حتی امتحان نشد: هیچ سنجشی جوابی نداشت
+        if (wantTry) { if (certBad) fail(CERT_FAILED, ConnCode.SECURE) else fail("هیچ سروری جواب نداد. اینترنت را بررسی کنید.", lastCode ?: ConnCode.NO_ANSWER) }
     } finally {
         holdConnecting = false
     }

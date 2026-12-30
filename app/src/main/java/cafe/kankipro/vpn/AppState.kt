@@ -55,7 +55,14 @@ class AppState private constructor(context: Context) {
     var code by mutableStateOf(prefs.getString("code", null))
     var account by mutableStateOf<Account?>(null)
     var loading by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
+    private var told by mutableStateOf<Told?>(null)
+    /** پیام خطای جلوی کاربر؛ متن تازه کد پشتیبانی پیام پیش از خودش را نگه نمی‌دارد ([fail]) */
+    var error: String?
+        get() = told?.text
+        set(text) { told = text?.let { Told(it) } }
+    /** کد کوتاه همین خطا برای پشتیبانی (docs/ERROR-CODES.md)؛ null یعنی خود متن می‌گوید چه باید کرد */
+    val supportCode: String? get() = told?.code
+    fun fail(text: String, code: String?) { told = Told(text, code) }
     /** دلیل فنی آخرین اتصال ناموفق؛ کاربر آن را نمی‌بیند (تست زنده آن را ثبت می‌کند) */
     var errorDetail by mutableStateOf<String?>(null)
     /**
@@ -117,7 +124,13 @@ class AppState private constructor(context: Context) {
     /** پنل ضد فیلتر (لمس دوباره‌ی دکمه‌اش یا نگه‌داشتنش): سرورهای Xray، Amnezia و Hysteria2 */
     var filterSheet by mutableStateOf(false)
     /** پیام کوتاه شناور ([GlassToast]) */
-    var toast by mutableStateOf<String?>(null)
+    var toast: String?
+        get() = hint?.text
+        set(text) { hint = text?.let { Told(it) } }
+    private var hint by mutableStateOf<Told?>(null)
+    /** کد پشتیبانی همین پیام، وقتی خبر یک خطاست */
+    val toastCode: String? get() = hint?.code
+    fun say(text: String, code: String?) { hint = Told(text, code) }
     /*
      * گیمینگ (۱.۴۰): با هر پروتکلی (AmneziaWG، WireGuard) فقط بازی‌های یک فهرست («بازی‌ها»)، سرویس‌های
      * گوگل و DNS اینترنت دارند و بقیه‌ی برنامه‌ها تا قطع VPN نه (AppGate، اندروید ۱۰ به بالا). تنظیم جدا برای هر پروتکل نیست.
@@ -246,6 +259,8 @@ class AppState private constructor(context: Context) {
 
     /** پیام فنی آخرین اتصال ناموفق (حتی وقتی به کاربر نشان داده نشد) */
     internal var lastWhy: String? = null
+    /** کد پشتیبانی همان دلیل ([codeOf]) */
+    internal var lastCode: String? = null
 
     /** مهلت دست دادن یک اتصال دستی، و هر کاندیدای خودکار (سرور سالم در ۱ تا ۲ ثانیه جواب می‌دهد؛ ۱۲ ثانیه برای آن زیاد است) */
     internal val HANDSHAKE_MS = 12_000L

@@ -139,6 +139,7 @@ fun LoginScreen(state: AppState) {
             support = { state.openSupport() },
             setLang = { LangState.next = it },
         ),
+        state.supportCode,
     )
 }
 
@@ -239,7 +240,7 @@ fun MainScreen(state: AppState, onToggle: () -> Unit) {
     LaunchedEffect(anySheet) { if (anySheet) state.toast = null }
     LaunchedEffect(Unit) { snapshotFlow { state.tab }.drop(1).collect { state.toast = null } }
     ToastTimer(state.toast) { state.toast = null }
-    GlassToast(state.toast.takeIf { !inHome })
+    GlassToast(state.toast.takeIf { !inHome }, state.toastCode)
     // اول پرسش کامل می‌رود، بعد خروج؛ در محدوده‌ی خود برنامه، تا با بسته شدن صفحه نیمه‌کاره نماند
     Overlay(askLogout, onGone = { if (signOut) { signOut = false; state.bg.launch { state.logout() } } }) {
         LogoutDialog(onConfirm = { signOut = true; askLogout = false }, onDismiss = { askLogout = false }, modifier = Modifier.cardPop(this))
@@ -316,7 +317,7 @@ private fun HomeTab(state: AppState, countries: List<Country>?, notice: String?,
     // هشدارهای زمانی (مثل روزهای باقی‌مانده) هر دقیقه دوباره بررسی شوند
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { now = System.currentTimeMillis(); delay(60_000) } } }
-    val alert = robotAlertFor(a, now, state.error, state.errorDetail)?.takeIf { it.id !in state.dismissed }
+    val alert = robotAlertFor(a, now, state.error, state.errorDetail, state.supportCode)?.takeIf { it.id !in state.dismissed }
 
     // سرور و پروتکل کارت «سرور» و نقشه: وقتی وصل است همان اتصال، وگرنه انتخاب همین حالت
     val (shownNode, shownProto) = remember(state) { derivedStateOf { state.shownPick() } }.value
@@ -407,7 +408,12 @@ private fun SubTab(state: AppState) {
         refreshing = state.loading,
         act = SubTabActions(
             renew = { state.renewInBot() },
-            refresh = { scope.launch { state.toast = state.refreshNow() } },
+            refresh = {
+                scope.launch {
+                    val said = state.refreshNow()
+                    state.say(said, state.supportCode)
+                }
+            },
             copyCode = { state.toast = tr(copyCode(ctx, state.code)); !state.code.isNullOrBlank() },
             support = { state.openSupport() },
         ),
@@ -429,10 +435,20 @@ fun SplitTunnelPanel(state: AppState, onClose: () -> Unit) =
 fun GameAppsPanel(state: AppState, onClose: () -> Unit) {
     LaunchedEffect(Unit) { state.seedGameApps() }
     AppPickerPanel(
-        "بازی‌های مجاز", "فقط بازی‌های انتخابی و سرویس‌های گوگل به اینترنت متصل می‌مانند؛ دسترسی سایر برنامه‌ها تا قطع VPN مسدود می‌شود.",
+        "بازی‌های مجاز", gameAppsSub(AppGate.supported),
         selected = state.gameApps, onToggle = { state.toggleGameApp(it) }, onClose = onClose, gamesOnly = true,
     )
 }
+
+/** زیر عنوان «بازی‌های مجاز». [gated]: اندروید صاحب هر اتصال را می‌گوید ([AppGate.supported]، از ۱۰)؛ پیش از آن دروازه‌ای نیست و هیچ برنامه‌ای بسته نمی‌شود */
+internal fun gameAppsSub(gated: Boolean): String =
+    if (gated) "فقط بازی‌های انتخابی و سرویس‌های گوگل به اینترنت متصل می‌مانند؛ دسترسی سایر برنامه‌ها تا قطع VPN مسدود می‌شود."
+    else "روی اندروید 8 و 9 همه‌ی برنامه‌ها از VPN رد می‌شوند؛ محدود کردن اینترنت به بازی‌ها فقط از اندروید 10 به بالا کار می‌کند."
+
+/** راهنمای بالای همان فهرست */
+internal fun gameAppsHint(gated: Boolean): String =
+    if (gated) "سرویس‌های گوگل و DNS همیشه باز؛ Play Store و Chrome در گیمینگ همیشه بسته‌اند."
+    else "روی این گوشی هیچ برنامه‌ای بسته نمی‌شود؛ Play Store و Chrome هم در گیمینگ اینترنت دارند."
 
 /** فهرست برنامه‌های گوشی با کلید روشن/خاموش (روشن‌ها بالای فهرست) */
 @Composable
@@ -454,7 +470,7 @@ private fun AppPickerPanel(title: String, sub: String, selected: List<String>, o
 @Composable
 internal fun AppPicker(
     title: String, sub: String, apps: List<AppItem>?, games: Set<String>, selected: List<String>,
-    onToggle: (String) -> Unit, onClose: () -> Unit, gamesOnly: Boolean,
+    onToggle: (String) -> Unit, onClose: () -> Unit, gamesOnly: Boolean, gated: Boolean = AppGate.supported,
 ) {
     val focus = LocalFocusManager.current
     var q by remember { mutableStateOf("") }
@@ -482,7 +498,7 @@ internal fun AppPicker(
                 }
             }
             Spacer(Modifier.height(D.S2))
-            if (gamesOnly) T(isolateLatin(tr("سرویس‌های گوگل و DNS همیشه باز؛ Play Store و Chrome در گیمینگ همیشه بسته‌اند.")), size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S2))
+            if (gamesOnly) T(isolateLatin(tr(gameAppsHint(gated))), size = D.TxtSub, color = K.Sub, weight = FontWeight.Normal, modifier = Modifier.padding(bottom = D.S2))
             val list = rememberLast(apps)
             Swap(apps != null, Modifier.weight(1f).fillMaxWidth(), "apps") { ready ->
                 if (!ready || list == null) {

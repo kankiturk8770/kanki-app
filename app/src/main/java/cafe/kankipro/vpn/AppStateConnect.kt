@@ -162,7 +162,7 @@ fun AppState.lockPick(id: String, p: String) {
         p == "hysteria2" || (mode == KMode.FILTER && p in FILTER_PROTOS) -> { setFilter(false, p, id); changeMode(KMode.FILTER) }
         // WireGuard همیشه، و AmneziaWG بیرون از ضد فیلتر، انتخاب دستی گیمینگ‌اند؛ عوض شدن حالت گفته می‌شود
         else -> {
-            if (mode == KMode.FILTER) toast = tr("این پروتکل در حالت گیمینگ وصل می‌شود: فقط بازی‌ها اینترنت دارند")
+            if (mode == KMode.FILTER) toast = tr(if (AppGate.supported) "این پروتکل در حالت گیمینگ وصل می‌شود: فقط بازی‌ها اینترنت دارند" else "این پروتکل در حالت گیمینگ وصل می‌شود")
             setGame(false, p, id); changeMode(KMode.GAME)
         }
     }
@@ -347,9 +347,10 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
     if (link == null) { error = "این پروتکل برای اشتراک شما فعال نیست."; return }
     error = null
     lastWhy = null
+    lastCode = null
     val modeNow = mode
     // an ungated protocol never runs in gaming (every app would have internet there), nor a gaming-only one in anti-filter
-    if (link.protocol !in (if (modeNow == KMode.GAME) GAME_GATED else FILTER_PROTOS)) { error = CONNECT_FAILED; errorDetail = MODE_MISMATCH; return }
+    if (link.protocol !in (if (modeNow == KMode.GAME) GAME_GATED else FILTER_PROTOS)) { fail(CONNECT_FAILED, errorCode(MODE_MISMATCH)); errorDetail = MODE_MISMATCH; return }
 
     choosing = false
     vstate = VState.CONNECTING
@@ -388,9 +389,10 @@ suspend fun AppState.connect(quiet: Boolean = false, chained: Boolean = false, h
             throw e
         }
         lastWhy = e.message ?: e.javaClass.simpleName
+        lastCode = codeOf(e)
         vstate = if (holdConnecting && wantTry) VState.CONNECTING else VState.OFF
         if (!quiet && wantTry) {
-            error = connectError(e.message)
+            fail(connectError(e.message), lastCode)
             errorDetail = if (e.message == GAME_NONE) null else "${link.protocol}: ${e.message ?: e.javaClass.simpleName}"
         }
     }
@@ -487,13 +489,9 @@ private suspend fun AppState.connectLast(cfg: String, my: Int, quiet: Boolean = 
         // no game is chosen: another try changes nothing, only the user can
         val noGame = e.message == GAME_NONE
         if (noGame) wantTry = false
-        if (!quiet || noGame) { error = connectError(e.message); errorDetail = if (noGame) null else "last: ${e.message ?: e.javaClass.simpleName}" }
+        if (!quiet || noGame) { fail(connectError(e.message), codeOf(e)); errorDetail = if (noGame) null else "last: ${e.message ?: e.javaClass.simpleName}" }
     }
 }
-
-/** the tunnel that came up is not the one the chosen mode asks for (gaming's gate missing, or there without gaming) */
-private const val MODE_MISMATCH = "the tunnel does not match the mode"
-private const val NO_ANSWER = "no handshake: server did not answer (filtered or down)"
 
 suspend fun AppState.disconnect() {
     activeKey = null

@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +35,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -160,6 +166,24 @@ internal fun Modifier.shrinkToFit() = layout { m, c ->
 }
 
 private const val LEAST_FIT = .68f
+
+/** پیامی که کاربر می‌بیند و اگر خبر یک خطاست کد کوتاهش برای پشتیبانی (docs/ERROR-CODES.md)؛ با هم می‌آیند و با هم می‌روند */
+data class Told(val text: String, val code: String? = null)
+
+/** کد کوتاه یک خطا زیر متن همان خطا («کد: K-103»): ریز، خاکستری و خود کد با قلم هم‌عرض لاتین، فقط برای خواندن به پشتیبانی */
+@Composable
+fun CodeMark(code: String, modifier: Modifier = Modifier) {
+    val words = trf("کد: %s", ltr(code))
+    val at = words.indexOf(code)
+    Text(
+        AnnotatedString(words, listOf(AnnotatedString.Range(SpanStyle(fontFamily = FontFamily.Monospace), at, at + code.length))),
+        modifier.testTag("code_mark"), maxLines = 1, softWrap = false,
+        style = TextStyle(
+            fontFamily = Vazir, fontWeight = FontWeight.Medium, fontSize = 10.sp, color = K.Sub,
+            textDirection = if (LangState.en) TextDirection.Ltr else TextDirection.Rtl,
+        ),
+    )
+}
 
 /** متنی که خودش فونت مناسب (فارسی یا لاتین) را انتخاب می‌کند */
 @Composable
@@ -410,8 +434,8 @@ fun ToastTimer(text: String?, onGone: () -> Unit) {
  * نمی‌گیرد و تا پایان محو شدن متنش همان می‌ماند.
  */
 @Composable
-fun GlassToast(text: String?) {
-    val words = rememberLast(text).orEmpty()
+fun GlassToast(text: String?, code: String? = null) {
+    val said = rememberLast(text?.let { Told(it, code) })
     Box(Modifier.fillMaxSize().safeEdges().padding(start = D.S5, end = D.S5, bottom = NAV_ROOM + D.S1), contentAlignment = Alignment.BottomCenter) {
         Hover(text != null) {
             val shape = RoundedCornerShape(50)
@@ -421,7 +445,10 @@ fun GlassToast(text: String?) {
             ) {
                 Dot(K.Gold, 7.dp)
                 Spacer(Modifier.width(D.S2))
-                T(words, size = 13.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2)
+                Column {
+                    T(said?.text.orEmpty(), size = 13.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 2)
+                    said?.code?.let { CodeMark(it) }
+                }
             }
         }
     }

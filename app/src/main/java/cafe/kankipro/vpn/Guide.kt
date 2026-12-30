@@ -414,16 +414,18 @@ data class RobotAlert(
     val text: String,
     val action: String? = null,
     val actionId: String? = null,
+    /** کد کوتاه یک خطا برای پشتیبانی ([CodeMark]) */
+    val code: String? = null,
 )
 
 private const val DAY_MS = 86_400_000L
 
-/** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است). [errorDetail]: دلیل فنی یک اتصال ناموفق؛ خودش نشان داده نمی‌شود */
-fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?): RobotAlert? {
+/** پیام مناسب ربات بر اساس وضعیت اشتراک و آخرین خطا (یا null اگر همه‌چیز خوب است). [errorDetail]: دلیل فنی یک اتصال ناموفق؛ خودش نشان داده نمی‌شود، فقط [code] کوتاهش */
+fun robotAlertFor(a: Account?, now: Long, error: String?, errorDetail: String?, code: String? = null): RobotAlert? {
     if (error != null) {
         return when {
-            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "اتصال خودکار", "auto")
-            else -> RobotAlert("err:$error", 2, error)
+            errorDetail != null -> RobotAlert("err:$errorDetail", 2, error, "اتصال خودکار", "auto", code)
+            else -> RobotAlert("err:$error", 2, error, code = code)
         }
     }
     a ?: return null
@@ -465,6 +467,7 @@ fun RobotBanner(alert: RobotAlert, modifier: Modifier = Modifier, onAction: (Str
         Spacer(Modifier.width(D.S2))
         Column(Modifier.weight(1f)) {
             T(alertWords(alert.text), size = 12.sp, color = K.Text, weight = FontWeight.Bold, maxLines = 3)
+            alert.code?.let { CodeMark(it) }
         }
         alert.action?.let { a ->
             Spacer(Modifier.width(6.dp))

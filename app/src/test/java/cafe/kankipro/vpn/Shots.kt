@@ -151,6 +151,15 @@ abstract class ShotsBase {
     /** the login page with an invented code of 26 characters */
     protected fun pgLoginCode(): @Composable () -> Unit = { KankiBackground(calm = true) { LoginContent(TextFieldState("kanki-1-102938475610293847"), null, false, LoginActions()) } }
 
+    /** a refused login, and a connection that failed: the words and the small code for the support */
+    protected fun pgLoginError(): @Composable () -> Unit = {
+        val e = PanelError(PanelError.Kind.INVALID_CODE)
+        KankiBackground(calm = true) { LoginContent(TextFieldState("kanki-1-102938475610293847"), e.persian, false, LoginActions(), e.code) }
+    }
+    protected fun pgHomeError(): @Composable () -> Unit = {
+        Frame(KTab.HOME) { HomeContent(home(false, alert = robotAlertFor(null, 0, CONNECT_FAILED, "timeout", ConnCode.NO_ANSWER)), HomeActions()) }
+    }
+
     protected fun pgHomeOff(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false), HomeActions()) } }
     /** انتخاب خودکار: کره‌ی زمین به رنگ تم به‌جای پرچم */
     protected fun pgHomeAuto(): @Composable () -> Unit = { Frame(KTab.HOME) { HomeContent(home(false, mode = KMode.GAME).copy(auto = true), HomeActions()) } }
@@ -369,6 +378,9 @@ class ShotsSmall : ShotsBase() {
     @Test fun w04() = shot("s640-kanki-11-home-connecting", "kanki", pgHomeConnecting())
     @Test fun w05() = shot("s640-kanki-13-home-alert-on", "kanki", pgHomeAlertOn())
     @Test fun w06() = shot("s640-kanki-13-home-alert", "kanki", pgHomeAlert())
+    @Test fun w06b() = shot("s640-kanki-13b-home-error", "kanki", pgHomeError())
+    @Test fun w06c() = shotEn("s640-kanki-en-13b-home-error", "kanki", pgHomeError())
+    @Test fun w06d() = shot("s640-kanki-00c-login-error", "kanki", pgLoginError())
     @Test fun w07() = shot("s640-kanki-14-home-game-on", "kanki", pgHomeGameOn())
     @Test fun w07b() = shotEn("s640-kanki-en-14-home-game-on", "kanki", pgHomeGameOn())
     @Test fun w08() = shot("s640-malt-01-home-off", "malt", pgHomeOff())

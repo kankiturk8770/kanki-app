@@ -141,7 +141,13 @@ object PanelLink {
 
 /** why the subscription could not be read, told apart so the user sees what to do */
 class PanelError(val kind: Kind, cause: Throwable? = null) : IOException(kind.name, cause) {
-    enum class Kind { NO_HOSTS, BAD_INPUT, DNS, NETWORK, TLS, PIN, INVALID_CODE, RELAY, HTTP, SEAL, PARSE, BARE_UNSUPPORTED }
+    /** [code]: the short code the user reads to the support (docs/ERROR-CODES.md); a code never changes its meaning and is never given to another kind */
+    enum class Kind(val code: String) {
+        NO_HOSTS("K-201"), BAD_INPUT("K-202"), DNS("K-203"), NETWORK("K-204"), TLS("K-205"), PIN("K-206"),
+        INVALID_CODE("K-207"), RELAY("K-208"), HTTP("K-209"), SEAL("K-210"), PARSE("K-211"), BARE_UNSUPPORTED("K-212"),
+    }
+
+    val code: String get() = kind.code
 
     /** the message the user sees: what to do, never what lies behind the app (a panel, a relay, a status code); [kind] itself goes to the log */
     val persian: String get() = when (kind) {

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -93,6 +95,49 @@ class PolishTest {
             assertEquals("$s", width.value, rule.onNodeWithTag("clock").getBoundsInRoot().width.value, .01f)
         }
         assertEquals(listOf("11", "08", "08"), clockParts(40_088L))
+    }
+
+    /**
+     * the code of an error is small and under its words, on the smallest phone and at the largest letters: never over the words, the button or the ×, and the
+     * message is still wholly on the map, above Connect
+     */
+    @Test
+    fun a_support_code_crowds_nothing() {
+        var said by mutableStateOf<RobotAlert?>(null)
+        var font by mutableStateOf(1f)
+        var en by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides if (en) LayoutDirection.Ltr else LayoutDirection.Rtl, LocalDensity provides Density(LocalDensity.current.density, font)) {
+                MainFrame(KTab.HOME, onTab = {}, onRobot = {}) {
+                    if (it == KTab.HOME) HomeContent(HomeUi(
+                        vstate = VState.OFF, hasAccount = true, loading = false, mode = KMode.FILTER, live = LiveUi(), alert = said, countries = emptyList(), pins = emptyList(),
+                        userGeo = null, userIso = "IR", sheetOpen = false,
+                    ), HomeActions())
+                }
+            }
+        }
+        settle()
+        fun box(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun words(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        for (english in listOf(false, true)) for (f in listOf(1f, 1.3f, 2f)) for (text in listOf(CONNECT_FAILED, CERT_FAILED)) {
+            change(1_000) { said = null }
+            change(1_500) { en = english; LangState.lang = if (english) "en" else "fa"; font = f; said = robotAlertFor(null, 0, text, "x", "K-103") }
+            val at = "$english ×$f $text"
+            val code = box("code_mark")
+            val line = words(alertWords(text))
+            val button = words(tr("اتصال خودکار"))
+            val close = words("✕")
+            assertTrue("$at: under its words $line $code", code.top >= line.bottom - 1f)
+            for (r in listOf(button, close)) assertTrue("$at: $code beside $r", !code.overlaps(r) && !line.overlaps(r))
+            assertTrue("$at: one small line", code.height <= 20 * rule.density.density * f)
+            assertTrue("$at: on the screen", code.left >= 0f && code.right <= screen.right && code.width > 20 * rule.density.density)
+            assertTrue("$at: above Connect", code.bottom <= Guide.targets.getValue("connect").top)
+            assertEquals("the whole code", 1, count(trf("کد: %s", ltr("K-103"))))
+        }
+        // news that is no error has none
+        change(1_500) { said = RobotAlert("low", 1, "حجم اشتراک شما رو به اتمام است", action = "تمدید", actionId = "buy") }
+        assertEquals(0, rule.onAllNodesWithTag("code_mark", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     private fun server(node: String, side: String, ping: Long, name: String = "آلمان · فرانکفورت", proto: String = "wireguard") =
