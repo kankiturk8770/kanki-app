@@ -66,8 +66,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 143
-        versionName = "1.57.5"
+        versionCode = 144
+        versionName = "1.57.6"
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")
         buildConfigField("String", "PANEL_PINS", "\"$panelPins\"")
     }
@@ -93,8 +93,8 @@ android {
     }
     buildTypes {
         release {
-            // R8: کد کاتلین/کامپوز نسخه‌ی نهایی بهینه و کوچک می‌شود (اجرای روان‌تر و فایل کوچک‌تر).
-            // کد خود برنامه و موتورهای اتصال (JNI و هسته‌های Go) دست نمی‌خورند (proguard-rules.pro). منابع
+            // R8: کد نسخه‌ی نهایی، خود برنامه هم، بهینه، کوچک و مبهم می‌شود؛ فقط آنچه با اسمش پیدا می‌شود (پل JNI،
+            // فونت‌ها، کلاس‌های مانیفست) می‌ماند (proguard-rules.pro) و tools/check_dex.py آن را می‌سنجد. منابع
             // بی‌استفاده هم حذف می‌شوند؛ فونت‌ها (با اسم پیدا می‌شوند) و صدای ربات در res/raw/keep.xml نگه داشته شده‌اند.
             isMinifyEnabled = true
             isShrinkResources = true

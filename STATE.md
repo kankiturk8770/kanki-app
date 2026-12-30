@@ -1,5 +1,12 @@
 # Kanki VPN app — state
 
+## 1.57.6 (versionCode 144) — support codes, R8 over the app's own code, two servers in one XHTTP link
+- Error codes: `errorCode(why)`/`ConnCode` (`K-101`..`K-109`, `ConnFlow.kt`) and `PanelError.Kind.code` (`K-201`..`K-212`), table for the support in `docs/ERROR-CODES.md` (read by `ErrorCodeTest`). A text and its code are one `Told`: set them with `AppState.fail/say(text, code)`; a plain `error = …` or `toast = …` has no code. `CodeMark` draws it (alert, login, toast).
+- R8: `proguard-rules.pro` keeps only what is found by name: `TProxyService` + natives, `R$font`, the five manifest classes. `tools/check_dex.py` proves it on every APK (build.yml, live.yml). A new class found by reflection or JNI goes in both. A crash report of a user needs `mapping.txt` of that very build (not published: build the same commit again).
+- Routes: `vpnRoutes(servers)` = the card's routes without any of the connection's servers (`routesExcluding(ips)`); `XrayCfg.hosts(link)` = one server, or two when XHTTP `extra.downloadSettings` names another. Both are resolved before the card, dialed by address (`dialByIp` keeps the name for SNI/Host), and followed when they move (`TunServer`, `movedServers`).
+- Android 8/9 (`!AppGate.supported`): no gate, so `gameAppsSub/gameAppsHint` never say that other apps are closed.
+- Live test ends with the minified release installed over the debug build: kept account, Connect, traffic through tun2socks, no name gone.
+
 ## 1.57.5 (versionCode 143) — one home for every transition, three-row readings, a camera that a late frame cannot throw
 - `Transitions.kt` holds every transition of the app, each with a soft way in and a soft way out (list in its header). A screen never builds its own `AnimatedVisibility/AnimatedContent/SizeTransform`; guard `TransitionsTest` scans the sources and films every transition and the real screens: no frame may make most of a change.
 - Words: `TextFade` (crossfade, `SizeTransform(clip = false)`, never a slide) replaced `Roll`; `PickText` for a name that gets bold, `Swap` for a whole part, `Renew` for another list (no ghost of the old one), `rememberRows` + `going` for rows that leave a list, `turnover` for the language. `animateContentSize` is not used: it cuts letters.
