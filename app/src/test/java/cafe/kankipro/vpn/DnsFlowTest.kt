@@ -66,14 +66,29 @@ class DnsFlowTest {
         until("the action ends") { job.isCompleted }
     }
 
+    private val server = InetAddress.getByAddress(byteArrayOf(203.toByte(), 0, 113, 5))
+
+    private fun built(ips: List<InetAddress>, dns: List<String>): VpnService.Builder =
+        Robolectric.buildService(KankiHyService::class.java).create().get().card("Kanki", 1400, ips, dns)
+
+    private fun kept(b: VpnService.Builder, field: String): Any? = VpnService.Builder::class.java.getDeclaredField(field).apply { isAccessible = true }.get(b)
+
     /** the servers in the card the service builds from this text, as Android keeps them */
     private fun card(text: String): List<String> {
-        val service = Robolectric.buildService(KankiHyService::class.java).create().get()
-        val named = if (HyEngine.isWg(text)) WgConf.parse(text).dns else DnsOptions.of(text.lines())
-        val b = service.card("Kanki", 1400, InetAddress.getByAddress(byteArrayOf(203.toByte(), 0, 113, 5)), named)
-        val conf = VpnService.Builder::class.java.getDeclaredField("mConfig").apply { isAccessible = true }.get(b)
+        val conf = kept(built(listOf(server), if (HyEngine.isWg(text)) WgConf.parse(text).dns else DnsOptions.of(text.lines())), "mConfig")!!
         @Suppress("UNCHECKED_CAST")
         return (conf.javaClass.getField("dnsServers").get(conf) as List<String>?).orEmpty()
+    }
+
+    /** a split XHTTP link: the core's own connections to both servers stay outside its VPN, everything else goes in */
+    @Test
+    fun the_card_leaves_out_every_server_of_the_connection() {
+        val second = InetAddress.getByAddress(byteArrayOf(198.toByte(), 51, 100, 7))
+        for (servers in listOf(listOf(server), listOf(server, second))) {
+            val routes = (kept(built(servers, listOf("1.1.1.1")), "mRoutes") as List<*>).map { it as android.net.RouteInfo }
+            for (s in servers) assertTrue("$s of ${servers.size}", routes.none { it.matches(s) })
+            for (other in listOf("1.1.1.1", "203.0.113.4", "198.51.100.6", "2606:4700::1111")) assertEquals(other, 1, routes.count { it.matches(InetAddress.getByName(other)) })
+        }
     }
 
     @Test

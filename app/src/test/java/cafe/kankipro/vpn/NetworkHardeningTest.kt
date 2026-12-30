@@ -272,12 +272,11 @@ class NetworkHardeningTest {
         }
 
         init {
-            val server = Class.forName(KankiHyService::class.java.name + "\$Server").declaredConstructors.single().apply { isAccessible = true }
-            field("server").set(svc, server.newInstance(host, ip(used)))
+            field("servers").set(svc, listOf(TunServer(host, ip(used))))
             field("proc").set(svc, core())
             field("lastNet").set(svc, net(100))
             field("relaunch").set(svc, { start("same") })
-            field("rebuild").set(svc, { to: InetAddress -> start(to.hostAddress.orEmpty()); field("server").set(svc, server.newInstance(host, to)) })
+            field("rebuild").set(svc, { to: List<InetAddress> -> start(to.single().hostAddress.orEmpty()); field("servers").set(svc, listOf(TunServer(host, to.single()))) })
             HyEngine.socks = old
             HyEngine.state = HyEngine.UP
         }
@@ -486,11 +485,26 @@ class NetworkHardeningTest {
         for (lit in listOf("203.0.113.9", "2001:db8::1")) assertTrue(lit, isIpLiteral(lit))
         for (name in listOf("de.example.com", "1.de.example.com", "")) assertFalse(name, isIpLiteral(name))
         // and the new address is outside every route of the new card
-        val out = routesExcluding(ip("198.51.100.7").address)
+        val out = routesExcluding(listOf(ip("198.51.100.7").address))
         fun num(a: InetAddress) = a.address.fold(0L) { n, b -> (n shl 8) or (b.toLong() and 0xff) }
         fun covered(a: String) = out.any { (net, len) -> (num(ip(net)) xor num(ip(a))) shr (32 - len) == 0L }
         assertFalse(covered("198.51.100.7"))
         assertTrue(covered("203.0.113.9") && covered("198.51.100.6"))
+    }
+
+    /** a split XHTTP link has two servers: the card is made again when either of them moved, with both addresses in their order */
+    @Test
+    fun either_of_two_servers_may_move() {
+        val used = listOf(TunServer("up.example.com", ip("203.0.113.9")), TunServer("down.example.com", ip("198.51.100.7")))
+        fun now(vararg dns: Pair<String, String>, of: List<TunServer> = used) = movedServers(of) { h -> dns.toMap()[h]?.let { listOf(ip(it)) } }
+        assertNull("both are where they were", now("up.example.com" to "203.0.113.9", "down.example.com" to "198.51.100.7"))
+        assertNull("no answer at all", now())
+        assertEquals(listOf(ip("203.0.113.9"), ip("198.51.100.8")), now("up.example.com" to "203.0.113.9", "down.example.com" to "198.51.100.8"))
+        assertEquals("the other one keeps its address", listOf(ip("203.0.113.10"), ip("198.51.100.7")), now("up.example.com" to "203.0.113.10"))
+        assertNull("a filter's page is not the server", now("down.example.com" to "10.10.34.35"))
+        assertNull("an address is never asked", movedServers(listOf(TunServer("203.0.113.9", ip("203.0.113.9")))) { error("asked for $it") })
+        assertEquals("one server, as before", listOf(ip("203.0.113.10")), now("up.example.com" to "203.0.113.10", of = used.take(1)))
+        assertNull(now(of = emptyList()))
     }
 
     @Test

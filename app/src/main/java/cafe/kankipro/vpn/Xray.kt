@@ -274,8 +274,50 @@ object XrayCfg {
     /**
      * خروجی Xray از روی لینک. serverIp: آی‌پی که برنامه از قبل پیدا کرده (هسته‌ی Go روی اندروید
      * فایل resolv.conf ندارد و خودش دامنه را پیدا نمی‌کند)؛ اسم دامنه برای SNI و Host می‌ماند.
+     * downloadIp: همان برای سرور دوم لینکی که دو سرور دارد ([downloadHost]).
      */
-    fun outbound(link: String, serverIp: String? = null): JSONObject {
+    fun outbound(link: String, serverIp: String? = null, downloadIp: String? = null): JSONObject {
+        val out = named(link, serverIp)
+        val down = downloadSettings(out) ?: return out
+        val host = downloadAddress(down)
+        (if (host.equals(endpoint(link).first, ignoreCase = true)) serverIp else downloadIp)?.let { dialByIp(down, host, it) }
+        return out
+    }
+
+    /**
+     * سرور دوم یک لینک XHTTP که راه برگشتش جداست (extra.downloadSettings.address)؛ null یعنی لینک فقط همان یک سرور خودش ([endpoint]) را دارد. هسته به
+     * هر دو وصل می‌شود، پس هر دو باید از مسیرهای VPN بیرون باشند.
+     */
+    fun downloadHost(link: String): String? =
+        downloadSettings(named(link, null))?.let { downloadAddress(it) }?.takeUnless { it.equals(endpoint(link).first, ignoreCase = true) }
+
+    /** همه‌ی سرورهای یک لینک: خودش، و سرور دوم اگر دارد ([downloadHost]) */
+    fun hosts(link: String): List<String> = listOfNotNull(endpoint(link).first, downloadHost(link))
+
+    private fun downloadSettings(out: JSONObject): JSONObject? =
+        out.optJSONObject("streamSettings")?.optJSONObject("xhttpSettings")?.optJSONObject("extra")?.optJSONObject("downloadSettings")
+
+    /** هسته با راه برگشت بی‌آدرس اجرا می‌شود و با اولین درخواست می‌میرد: همین‌جا گفته می‌شود */
+    private fun downloadAddress(down: JSONObject): String =
+        down.optString("address").trim().removeSurrounding("[", "]").ifEmpty { error("xray: bad extra in the link") }
+
+    /**
+     * راه برگشت با آی‌پی ([ip]) به‌جای نام ([host]). هسته SNI و Host نگفته را از آدرس می‌سازد (Host، وگرنه serverName، وگرنه آدرس)؛ پس فقط همان جای خالی
+     * نام را می‌گیرد و هر چه خود لینک گفته دست نمی‌خورد.
+     */
+    private fun dialByIp(down: JSONObject, host: String, ip: String) {
+        down.put("address", ip)
+        if (!isName(host)) return
+        fun part(key: String) = down.optJSONObject(key) ?: JSONObject().also { down.put(key, it) }
+        val (of, key) = when (down.optString("security").lowercase()) {
+            "tls" -> part("tlsSettings") to "serverName"
+            "reality" -> part("realitySettings") to "serverName"
+            else -> (if (down.has("splithttpSettings") && !down.has("xhttpSettings")) part("splithttpSettings") else part("xhttpSettings")) to "host"
+        }
+        if (of.optString(key).isBlank()) of.put(key, host)
+    }
+
+    private fun named(link: String, serverIp: String?): JSONObject {
         val l = link.trim()
         if (HyUri.isLink(l)) return hysteria(HyUri.parse(l), serverIp)
         val scheme = l.substringBefore("://").lowercase()
@@ -347,8 +389,8 @@ object XrayCfg {
         "[Info]" !in line && "[Debug]" !in line || "failed to process outbound traffic" in line
 
     /** کل کانفیگ Xray: یک ورودی SOCKS محلی و یک خروجی به سرور. فهرست اتصال‌های کاربر (access) هیچ‌وقت نوشته نمی‌شود */
-    fun config(link: String, serverIp: String, socksPort: Int, auth: SocksAuth): String {
-        val out = outbound(link, serverIp).put("tag", "proxy")
+    fun config(link: String, serverIp: String, socksPort: Int, auth: SocksAuth, downloadIp: String? = null): String {
+        val out = outbound(link, serverIp, downloadIp).put("tag", "proxy")
         val socks = JSONObject().put("tag", "socks").put("listen", auth.host).put("port", socksPort).put("protocol", "socks")
             .put("settings", auth.xraySettings())
             .put("sniffing", JSONObject().put("enabled", false))

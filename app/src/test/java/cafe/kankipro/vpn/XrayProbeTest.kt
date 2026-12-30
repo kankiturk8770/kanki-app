@@ -104,6 +104,22 @@ class XrayProbeTest {
         assertNotEquals(login(ins[0]), login(again))
     }
 
+    /** a split link needs the addresses of both its servers; with one of them unknown it has no ping, and holds no other server */
+    @Test
+    fun a_link_of_two_servers_is_measured_with_both_addresses() {
+        fun split(down: String) = "vless://$uuid@ip-1.test:443?type=xhttp&security=tls&extra=" +
+            java.net.URLEncoder.encode("""{"downloadSettings":{"address":"$down","port":443,"network":"xhttp","security":"tls"}}""", "UTF-8")
+        val c = core()
+        val got = measure(listOf("split" to split("ip-2.test"), "lost" to split("no-such-name.test"), "plain" to vless("ip-3.test")))
+        assertEquals(setOf("split", "lost", "plain"), got.keys)
+        assertTrue("$got", (got["split"] ?: 0L) >= 20L && (got["plain"] ?: 0L) >= 20L)
+        assertNull(got["lost"])
+        val out = c.configs.single().getJSONArray("outbounds").getJSONObject(0)
+        val down = out.getJSONObject("streamSettings").getJSONObject("xhttpSettings").getJSONObject("extra").getJSONObject("downloadSettings")
+        assertEquals("203.0.113.1" to "203.0.113.2", out.getJSONObject("settings").getString("address") to down.getString("address"))
+        assertEquals("ip-2.test", down.getJSONObject("tlsSettings").getString("serverName"))
+    }
+
     private fun login(inbound: JSONObject) = inbound.getJSONObject("settings").getJSONArray("accounts").getJSONObject(0).toString()
 
     /** Xray does not start at all with one config it refuses: the others still get their ping */

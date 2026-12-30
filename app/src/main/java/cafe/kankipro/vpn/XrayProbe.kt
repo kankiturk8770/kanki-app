@@ -120,26 +120,29 @@ internal object XrayProbe {
          * می‌شوند و دیرآمده‌ها در دور بعد: یک نام کند همه‌ی سرورهای سالم را تا آخر مهلت اتصال خودکار بی‌جواب نگه نمی‌دارد.
          */
         suspend fun all(targets: List<Target>, lookup: (String) -> InetAddress?) = coroutineScope {
-            val hosts = targets.associateWith { t -> runCatching { XrayCfg.endpoint(t.link).first }.getOrNull() }
+            // یک نام، یا دو تا (XHTTP با راه برگشت جدا)؛ لینک خراب هیچ
+            val hosts = targets.associateWith { t -> runCatching { XrayCfg.hosts(t.link) }.getOrDefault(emptyList()) }
             val permits = Semaphore(LOOKUPS)
-            val asks = hosts.values.filterNotNull().distinct().associateWith { h ->
+            val asks = hosts.values.flatten().distinct().associateWith { h ->
                 async { permits.withPermit { if (halt()) null else runInterruptible { lookup(h) } } }
             }
+            fun of(t: Target) = hosts.getValue(t).map { asks.getValue(it) }
             var left = targets
             while (left.isNotEmpty() && !halt()) {
-                val waits = left.mapNotNull { asks[hosts[it]] }.distinct()
+                val waits = left.flatMap { of(it) }.distinct()
                 if (withTimeoutOrNull(GATHER_MS) { waits.awaitAll() } == null && waits.none { it.isCompleted }) select { waits.forEach { w -> w.onAwait { } } }
-                val (ready, late) = left.partition { asks[hosts[it]]?.isCompleted != false }
-                batch(prepare(ready) { asks[hosts[it]]?.await() })
+                val (ready, late) = left.partition { t -> of(t).all { it.isCompleted } }
+                batch(prepare(ready) { of(it).awaitAll() })
                 left = late
             }
             asks.values.forEach { it.cancel() }
         }
 
         /** خروجی و پورت هر کانفیگ؛ آن که آدرس یا لینک درستی ندارد همین‌جا کنار می‌رود */
-        private suspend fun prepare(targets: List<Target>, address: suspend (Target) -> InetAddress?): List<Item> {
+        private suspend fun prepare(targets: List<Target>, addresses: suspend (Target) -> List<InetAddress?>): List<Item> {
             val outs = targets.mapNotNull { t ->
-                val out = address(t)?.hostAddress?.let { ip -> runCatching { XrayCfg.outbound(t.link, ip) }.getOrNull() }
+                val ips = addresses(t).map { it?.hostAddress }
+                val out = if (ips.isEmpty() || null in ips) null else runCatching { XrayCfg.outbound(t.link, ips[0], ips.getOrNull(1)) }.getOrNull()
                 if (out == null) report(t.key, null)
                 out?.let { t.key to it }
             }
