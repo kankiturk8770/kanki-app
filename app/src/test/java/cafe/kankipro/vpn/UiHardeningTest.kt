@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.File
 
 /** 1.52: what the UI takes from outside (flags, location services, typed DNS, links) and what it shows for an account */
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +40,11 @@ class UiHardeningTest {
         val hit = GeoLookup.parseIpinfo("""{"loc":"50.11,8.68","country":"de","city":"Frankfurt"}""")!!
         assertEquals(GeoHit(Geo(50.11, 8.68), "DE", "Frankfurt"), hit)
         assertEquals(GeoHit(Geo(-33.9, 151.2), "AU", "Sydney"),
-            GeoLookup.parseIpApi("""{"status":"success","lat":-33.9,"lon":151.2,"countryCode":"AU","city":"Sydney"}"""))
+            GeoLookup.parseGeoJs("""{"latitude":"-33.9","longitude":"151.2","country_code":"AU","city":"Sydney","ip":"192.0.2.1"}"""))
+        assertEquals("numbers too", GeoHit(Geo(50.11, 8.68), "DE", ""), GeoLookup.parseGeoJs("""{"latitude":50.11,"longitude":8.68,"country_code":"de"}"""))
+        assertEquals("", GeoLookup.parseGeoJs("""{"latitude":"1","longitude":"2","country_code":"DE","city":null}""")!!.city)
+        assertEquals("", GeoLookup.parseIpinfo("""{"loc":"1,2","country":"DE","city":null}""")!!.city)
+        assertEquals(80, GeoLookup.parseGeoJs("""{"latitude":"1","longitude":"2","country_code":"DE","city":"${"x".repeat(200)}"}""")!!.city.length)
         for (bad in listOf(
             """{"loc":"NaN,8.68","country":"DE"}""", """{"loc":"91,8","country":"DE"}""", """{"loc":"50,181","country":"DE"}""",
             """{"loc":"Infinity,0","country":"DE"}""", """{"loc":"50","country":"DE"}""", """{"loc":"50,8","country":"D1"}""",
@@ -47,15 +52,44 @@ class UiHardeningTest {
         )) assertNull(bad, GeoLookup.parseIpinfo(bad))
         assertNull(GeoLookup.parseIpinfo(null))
         for (bad in listOf(
-            """{"status":"success","lat":"NaN","lon":1,"countryCode":"DE"}""", """{"status":"success","countryCode":"DE"}""",
-            """{"status":"fail","lat":1,"lon":1,"countryCode":"DE"}""", """{"status":"success","lat":-90.5,"lon":1,"countryCode":"DE"}""",
-        )) assertNull(bad, GeoLookup.parseIpApi(bad))
+            """{"latitude":"NaN","longitude":"1","country_code":"DE"}""", """{"latitude":"1","longitude":"Infinity","country_code":"DE"}""",
+            """{"latitude":"nil","longitude":"nil","country_code":"DE"}""", """{"country_code":"DE"}""",
+            """{"latitude":"-90.5","longitude":"1","country_code":"DE"}""", """{"latitude":"1","longitude":"180.1","country_code":"DE"}""",
+            """{"latitude":"1","longitude":"2","country_code":"D1"}""", """{"latitude":"1","longitude":"2","country_code":"DEU"}""",
+            """{"latitude":"1","longitude":"2","country_code":null}""", """{"latitude":"1","longitude":"2"}""", "[]", "<html>", "",
+        )) assertNull(bad, GeoLookup.parseGeoJs(bad))
+        assertNull(GeoLookup.parseGeoJs(null))
         assertNull(GeoLookup.geoOf(Double.NaN, 0.0))
         assertEquals(Geo(90.0, -180.0), GeoLookup.geoOf(90.0, -180.0))
         // the body budget: exactly the cap is read, one byte more is refused
         val cap = GeoLookup.MAX_BODY
         assertEquals(cap, GeoLookup.readCapped(ByteArrayInputStream(ByteArray(cap) { 'a'.code.toByte() }), cap)!!.length)
         assertNull(GeoLookup.readCapped(ByteArrayInputStream(ByteArray(cap + 1)), cap))
+    }
+
+    /** only the two connectivity probes (an empty 204) may go over plain HTTP, and a location is never asked for that way */
+    @Test
+    fun a_location_is_asked_for_over_https_only() {
+        val policy = File("src/main/res/xml/network_security_config.xml").readText()
+        assertEquals(listOf("www.gstatic.com", "cp.cloudflare.com"), Regex("<domain [^>]*>([^<]+)</domain>").findAll(policy).map { it.groupValues[1] }.toList())
+        assertFalse(policy.contains("ip-api"))
+        val urls = Regex("\"(https?)://([^/\"]+)").findAll(File("src/main/java/cafe/kankipro/vpn/MapView.kt").readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertEquals(listOf("https" to "ipinfo.io", "https" to "get.geojs.io"), urls)
+    }
+
+    /** the system log of a release names no server, key, app or file of the user: exceptions only by their kind, the core's lines not at all */
+    @Test
+    fun a_release_logs_nothing_of_the_users() {
+        val e = IllegalStateException("bad key AbCd= of 192.0.2.1")
+        assertEquals("IllegalStateException", e.forLog(debug = false))
+        assertTrue(e.forLog(debug = true).contains("192.0.2.1"))
+        val said = File("src/main/java/cafe/kankipro/vpn").listFiles { f -> f.extension == "kt" }!!
+            .flatMap { f -> f.readLines().filter { "util.Log." in it }.map { "${f.name}: ${it.trim()}" } }
+        assertTrue("the sources are read", said.size > 40)
+        for (l in said) {
+            assertFalse(l, Regex("""\.message|localizedMessage|stackTrace|[$](e|it)\b""").containsMatchIn(l))
+            if (Regex("""[$]pkg|\bline\b""").containsMatchIn(l)) assertTrue(l, "if (BuildConfig.DEBUG)" in l)
+        }
     }
 
     @Test

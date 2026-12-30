@@ -104,7 +104,7 @@ data class GeoHit(val geo: Geo, val iso: String, val city: String)
  * پیدا کردن موقعیت از روی IP عمومی (فقط IP خودِ درخواست؛ هیچ‌وقت از روی IP یا اسم دامنه‌ی سرورها حدس زده نمی‌شود).
  *   lookupSelf: موقعیت واقعی کاربر، از راه شبکه‌ی اصلی گوشی (حتی وقتی VPN روشن است، بیرون از VPN)
  *   lookupExit: IP خروجی تونل، از راه خود VPN (همان IP که سایت‌ها می‌بینند = مقصد واقعی)
- * اول با HTTPS (ipinfo.io)؛ اگر جواب نداد، با ip-api.com که فقط HTTP دارد.
+ * اول ipinfo.io؛ اگر جواب نداد، geojs.io. هر دو فقط با HTTPS.
  */
 object GeoLookup {
     fun lookupSelf(ctx: Context): GeoHit? {
@@ -132,7 +132,7 @@ object GeoLookup {
         }
     }.getOrNull()
 
-    private fun lookup(net: Network?): GeoHit? = viaIpinfo(net) ?: viaIpApi(net)
+    private fun lookup(net: Network?): GeoHit? = viaIpinfo(net) ?: viaGeoJs(net)
 
     /** the whole answer of a lookup service: a location is a few hundred bytes, anything past this is not one */
     const val MAX_BODY = 32 * 1024
@@ -179,24 +179,26 @@ object GeoLookup {
 
     private fun isoOf(cc: String): String? = cc.takeIf { c -> c.length == 2 && c.all { it in 'A'..'Z' || it in 'a'..'z' } }?.uppercase()
 
+    /** the city of an answer; "" when it names none (a JSON null reads as the word «null») */
+    private fun cityOf(j: JSONObject): String = if (j.isNull("city")) "" else j.optString("city").take(80)
+
     /** ipinfo.io: {"loc":"lat,lon","country":"DE","city":"…"} */
     internal fun parseIpinfo(body: String?): GeoHit? {
         val j = json(body) ?: return null
         val loc = j.optString("loc").split(",")
         if (loc.size != 2) return null
         val geo = geoOf(loc[0].trim().toDoubleOrNull() ?: return null, loc[1].trim().toDoubleOrNull() ?: return null) ?: return null
-        return GeoHit(geo, isoOf(j.optString("country")) ?: return null, j.optString("city").take(80))
+        return GeoHit(geo, isoOf(j.optString("country")) ?: return null, cityOf(j))
     }
 
-    /** ip-api.com: {"status":"success","lat":…,"lon":…,"countryCode":"DE","city":"…"} */
-    internal fun parseIpApi(body: String?): GeoHit? {
+    /** geojs.io: {"latitude":"50.11","longitude":"8.68","country_code":"DE","city":"…"}; a place it does not know is "nil", a city is left out */
+    internal fun parseGeoJs(body: String?): GeoHit? {
         val j = json(body) ?: return null
-        if (j.optString("status") != "success") return null
-        val geo = geoOf(j.optDouble("lat"), j.optDouble("lon")) ?: return null
-        return GeoHit(geo, isoOf(j.optString("countryCode")) ?: return null, j.optString("city").take(80))
+        val geo = geoOf(j.optDouble("latitude"), j.optDouble("longitude")) ?: return null
+        return GeoHit(geo, isoOf(j.optString("country_code")) ?: return null, cityOf(j))
     }
 
     private fun viaIpinfo(net: Network?): GeoHit? = parseIpinfo(get(net, "https://ipinfo.io/json", 5000))
 
-    private fun viaIpApi(net: Network?): GeoHit? = parseIpApi(get(net, "http://ip-api.com/json/?fields=status,lat,lon,countryCode,city", 6000))
+    private fun viaGeoJs(net: Network?): GeoHit? = parseGeoJs(get(net, "https://get.geojs.io/v1/ip/geo.json", 6000))
 }

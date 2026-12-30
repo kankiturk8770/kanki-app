@@ -307,7 +307,9 @@ class KankiHyService : VpnService() {
 
     private fun exclude(b: Builder, pkgs: List<String>) = pkgs.forEach { pkg ->
         // برنامه‌ای که کاربر بعد از انتخاب پاک کرده: بقیه‌ی فهرست سر جایش می‌ماند
-        try { b.addDisallowedApplication(pkg) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { android.util.Log.i("KankiVPN", "excluded app is not installed: $pkg") }
+        try { b.addDisallowedApplication(pkg) } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            android.util.Log.i("KankiVPN", "excluded app is not installed" + if (BuildConfig.DEBUG) ": $pkg" else "")
+        }
     }
 
     /** «فقط بازی» گیمینگ: برنامه‌هایی که اینترنت دارند؛ null یعنی این حالت خاموش است یا اندروید ۹ و قدیمی‌تر */
@@ -374,7 +376,10 @@ class KankiHyService : VpnService() {
             // tun2socks counts from zero again: what the card before it carried stays in the total
             val before = HyEngine.stats()
             val fd = takeCard(b, of, my)
-            if (before != null) { HyEngine.coreRx = before.first; HyEngine.coreTx = before.second }
+            if (before != null) {
+                HyEngine.coreRx = before.first
+                HyEngine.coreTx = before.second
+            }
             val f = HevConfig.write(this, mtu, socks)
             if (!TProxyService.TProxyStartService(f.path, fd.fd)) error("tun2socks did not start")
             hevRead = dropWhenRead(f)
@@ -544,7 +549,8 @@ class KankiHyService : VpnService() {
                 keepLog("bad report from the core")
             }
             else -> {
-                android.util.Log.i("KankiAwg", line.take(200))
+                // the core's own words can name a peer or an address: in a release they stay in this app's memory
+                if (BuildConfig.DEBUG) android.util.Log.i("KankiAwg", line.take(200))
                 keepLog(line)
             }
         }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Panel, subscription and config traffic must be HTTPS (it carries the sub code and tunnel keys).
-     Cleartext is allowed only for the connectivity probes and the geo-IP fallback, which carry no secrets. -->
+     Cleartext is allowed only for the two connectivity probes, whose answer is an empty 204: they carry nothing. -->
 <network-security-config>
     <!-- only the system's CAs: a CA a user (or an app) installed never sees the panel's traffic -->
     <base-config cleartextTrafficPermitted="false">
@@ -11,6 +11,5 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">www.gstatic.com</domain>
         <domain includeSubdomains="false">cp.cloudflare.com</domain>
-        <domain includeSubdomains="false">ip-api.com</domain>
     </domain-config>
 </network-security-config>

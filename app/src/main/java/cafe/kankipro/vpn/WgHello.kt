@@ -183,7 +183,7 @@ class WgHello(private val conf: WgConf) {
         fun of(cfg: String): WgHello? = try {
             WgHello(WgConf.parse(cfg))
         } catch (e: RuntimeException) {
-            android.util.Log.w("KankiPing", e.message ?: e.javaClass.simpleName)
+            android.util.Log.w("KankiPing", "config: ${e.forLog()}")
             null
         }
     }

@@ -66,7 +66,7 @@ object VpnEngine {
             Cores.awaitGone()
         } catch (e: IllegalStateException) {
             // the next core refuses to start for the same reason and says it to the user
-            android.util.Log.w("KankiVPN", "engine down: ${e.message}")
+            android.util.Log.w("KankiVPN", "engine down: ${e.forLog()}")
         }
     }
 

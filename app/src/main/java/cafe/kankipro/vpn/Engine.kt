@@ -8,7 +8,7 @@ object TProxyService {
     val loaded: Boolean = try {
         System.loadLibrary("hev-socks5-tunnel"); true
     } catch (e: UnsatisfiedLinkError) {
-        android.util.Log.w("KankiVPN", "tun2socks library: ${e.message}")
+        android.util.Log.w("KankiVPN", "tun2socks library: ${e.forLog()}")
         false
     }
 

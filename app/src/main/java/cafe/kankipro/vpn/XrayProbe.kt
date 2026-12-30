@@ -173,10 +173,10 @@ internal object XrayProbe {
             val p = try {
                 core(ctx)
             } catch (e: IOException) {
-                android.util.Log.w("KankiPing", "probe core: ${e.message}")
+                android.util.Log.w("KankiPing", "probe core: ${e.forLog()}")
                 return Start.HALTED
             } catch (e: IllegalStateException) {
-                android.util.Log.w("KankiPing", "probe core: ${e.message}")
+                android.util.Log.w("KankiPing", "probe core: ${e.forLog()}")
                 return Start.HALTED
             }
             alive.add(p)
