@@ -142,7 +142,7 @@ fun AppState.cityOf(id: String): String? = nodeCity[id] ?: nodeCity[parentOf(id)
  * بعد از اتصال: IP عمومی خروجی از داخل خود تونل (همان IP که سایت‌ها می‌بینند) = مکان واقعی مقصد.
  * برای دفعه‌های بعد هم ذخیره می‌شود (برای پنل‌های قدیمی که exit_cc نمی‌دهند). [look]: خود پرسش
  */
-suspend fun AppState.locateExit(look: () -> GeoHit? = { GeoLookup.lookupExit(ctx) }) {
+suspend fun AppState.locateExit(look: suspend () -> GeoHit? = { GeoLookup.lookupExit(ctx) }) {
     // نسخه‌ی ذخیره‌شده‌ی آخرین اتصال (activeKey ندارد) سرور هیچ انتخابی نیست: فقط پرچم خروجی، بی ثبت برای یک سرور
     val n = node?.takeIf { activeKey != null }
     val cut = newAttempt()

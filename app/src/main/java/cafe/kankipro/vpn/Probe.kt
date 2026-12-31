@@ -46,7 +46,7 @@ object Probe {
      * بسته شده. وقتی VPN بالاست و هیچ‌کدام نشد، سنجش انجام نمی‌شود (قبلاً بسته از داخل تونل می‌رفت و ۴ تا ۵ ثانیه‌ی
      * غلط نشان داده می‌شد) و آخرین پینگ درست همان کانفیگ می‌ماند.
      */
-    private fun outside(protected: Boolean, net: Network?, bind: (Network) -> Unit) {
+    internal fun outside(protected: Boolean, net: Network?, bind: (Network) -> Unit) {
         val bound = net != null && try {
             bind(net); true
         } catch (e: java.io.IOException) {

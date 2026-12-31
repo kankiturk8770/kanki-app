@@ -5,10 +5,23 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.ui.graphics.Path
-import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 
 /** داده‌ی نقشه از فایل countries.bin (Natural Earth، که tools/packmap.py موقع ساخت برنامه آن را فشرده کرده؛ شکل فایل هم همان‌جاست) */
 object MapData {
@@ -104,56 +117,109 @@ data class GeoHit(val geo: Geo, val iso: String, val city: String)
  * پیدا کردن موقعیت از روی IP عمومی (فقط IP خودِ درخواست؛ هیچ‌وقت از روی IP یا اسم دامنه‌ی سرورها حدس زده نمی‌شود).
  *   lookupSelf: موقعیت واقعی کاربر، از راه شبکه‌ی اصلی گوشی (حتی وقتی VPN روشن است، بیرون از VPN)
  *   lookupExit: IP خروجی تونل، از راه خود VPN (همان IP که سایت‌ها می‌بینند = مقصد واقعی)
- * اول ipinfo.io؛ اگر جواب نداد، geojs.io. هر دو فقط با HTTPS.
+ * از ipinfo.io و با [HEAD_START_MS] فاصله از geojs.io هم پرسیده می‌شود و اولین جواب درست می‌ماند ([race])؛ هر دو فقط با HTTPS.
  */
 object GeoLookup {
-    fun lookupSelf(ctx: Context): GeoHit? {
-        val n = network(ctx, vpn = false)
+    suspend fun lookupSelf(ctx: Context): GeoHit? {
+        val n = UnderlyingNet.current(ctx)
         // شبکه‌ی اصلی پیدا نشد ولی VPN بالاست: درخواست معمولی از VPN می‌رود و کشور خروجی را می‌دهد، نه کاربر
-        if (n == null && network(ctx, vpn = true) != null) return null
-        return lookup(n)
+        if (n == null && vpn(ctx) != null) return null
+        return lookup(n, outside = true)
     }
 
     /** null اگر VPN بالا نیست (تا نتیجه‌ی شبکه‌ی اصلی به‌جای خروجی تونل ذخیره نشود) */
-    fun lookupExit(ctx: Context): GeoHit? {
-        val n = network(ctx, vpn = true) ?: return null
-        return lookup(n)
-    }
+    suspend fun lookupExit(ctx: Context): GeoHit? = vpn(ctx)?.let { lookup(it, outside = false) }
 
-    /** شبکه‌ی VPN یا شبکه‌ی اصلی (وای‌فای/دیتا) که اینترنت دارد */
-    // allNetworks: the only synchronous way to see the phone's real (non-VPN) network while the app's own VPN is up
+    /** شبکه‌ی خود VPN */
+    // allNetworks: the only synchronous way to find it
     @Suppress("DEPRECATION")
-    private fun network(ctx: Context, vpn: Boolean): Network? = runCatching {
+    private fun vpn(ctx: Context): Network? = runCatching {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
         cm.allNetworks.firstOrNull { n ->
             val c = cm.getNetworkCapabilities(n)
-            c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == vpn &&
-                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }
     }.getOrNull()
 
-    private fun lookup(net: Network?): GeoHit? = viaIpinfo(net) ?: viaGeoJs(net)
+    /** ipinfo.io این‌قدر جلوتر شروع می‌کند: جوابش شهر را بهتر می‌داند و بیشتر وقت‌ها همان بس است */
+    private const val HEAD_START_MS = 400L
+    /** مهلت کل، برای هر دو با هم */
+    internal const val LIMIT_MS = 4_500
+
+    private suspend fun lookup(net: Network?, outside: Boolean): GeoHit? = race(
+        HEAD_START_MS, LIMIT_MS.toLong(),
+        { parseIpinfo(get(net, "https://ipinfo.io/json", outside)) },
+        { parseGeoJs(get(net, "https://get.geojs.io/v1/ip/geo.json", outside)) },
+    )
+
+    /**
+     * the first answer that is one. [second] starts [headStartMs] after [first], or at once when that one already ended without an
+     * answer; the slower one is cancelled, and after [limitMs] both are.
+     */
+    internal suspend fun <T : Any> race(headStartMs: Long, limitMs: Long, first: suspend () -> T?, second: suspend () -> T?): T? = withTimeoutOrNull(limitMs) {
+        val a = async { first() }
+        val b = async { withTimeoutOrNull(headStartMs) { a.await() } ?: second() }
+        try {
+            select {
+                a.onAwait { it ?: b.await() }
+                b.onAwait { it ?: a.await() }
+            }
+        } finally {
+            a.cancel()
+            b.cancel()
+        }
+    }
+
+    /** a request blocks its thread, at worst (a name nobody answers for) longer than anyone waits for it: threads of its own, few of them */
+    private val pool = ThreadPoolExecutor(0, 6, 5L, TimeUnit.SECONDS, SynchronousQueue()) { r -> Thread(r, "kanki-geo").apply { isDaemon = true } }
+
+    /** [work] on [pool]. A cancelled caller goes on at once: [stop] and an interrupt end the work behind it */
+    internal suspend fun <T> blocking(stop: () -> Unit, work: () -> T): T = suspendCancellableCoroutine { k ->
+        val job = pool.submit { k.resumeWith(runCatching(work)) }
+        k.invokeOnCancellation {
+            job.cancel(true)
+            // never on the thread that cancels, which can be the main one: closing a connection is network work
+            Dispatchers.IO.asExecutor().execute(stop)
+        }
+    }
 
     /** the whole answer of a lookup service: a location is a few hundred bytes, anything past this is not one */
     const val MAX_BODY = 32 * 1024
 
     /**
      * one GET of a lookup service: no redirects (a redirect could send the request to any host, over plain HTTP), only a 200,
-     * and at most [MAX_BODY] bytes read. null when the service did not answer that way.
+     * and at most [MAX_BODY] bytes read. null when the service did not answer that way. [outside]: past our own VPN, over [net].
      */
-    private fun get(net: Network?, url: String, timeout: Int): String? {
+    private suspend fun get(net: Network?, url: String, outside: Boolean): String? {
         val u = URL(url)
-        val c = (net?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
         return try {
-            c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
-            c.instanceFollowRedirects = false
-            if (c.responseCode != 200) null else c.inputStream.use { readCapped(it, MAX_BODY) }
+            val c = (net?.openConnection(u) ?: u.openConnection()) as HttpsURLConnection
+            if (outside && net != null && KankiHyService.tunUp()) c.sslSocketFactory = OutsideSockets(c.sslSocketFactory) { leaveVpn(it, net) }
+            blocking({ c.disconnect() }) { body(c) }
         } catch (e: java.io.IOException) {
             android.util.Log.w("KankiGeo", "lookup ${u.host}: ${e.javaClass.simpleName}")
             null
-        } finally {
-            c.disconnect()
+        } catch (e: RejectedExecutionException) {
+            android.util.Log.w("KankiGeo", "lookup ${u.host}: every thread is stuck")
+            null
         }
+    }
+
+    /**
+     * [s] goes past our own VPN: protected, and bound to [net]. Android's HTTP client brings its TLS layer a socket that [net] itself
+     * made, bound and connected ([Network.openConnection]); there only the protection is left to add.
+     */
+    private fun leaveVpn(s: Socket, net: Network) {
+        val protected = KankiHyService.protectSocket(s)
+        if (!s.isConnected) Probe.outside(protected, net) { it.bindSocket(s) }
+    }
+
+    internal fun body(c: HttpsURLConnection): String? = try {
+        c.connectTimeout = LIMIT_MS; c.readTimeout = LIMIT_MS; c.useCaches = false
+        c.instanceFollowRedirects = false
+        if (c.responseCode != 200) null else c.inputStream.use { readCapped(it, MAX_BODY) }
+    } finally {
+        c.disconnect()
     }
 
     /** the stream as UTF-8 text, or null if it is longer than [max] bytes */
@@ -197,8 +263,44 @@ object GeoLookup {
         val geo = geoOf(j.optDouble("latitude"), j.optDouble("longitude")) ?: return null
         return GeoHit(geo, isoOf(j.optString("country_code")) ?: return null, cityOf(j))
     }
+}
 
-    private fun viaIpinfo(net: Network?): GeoHit? = parseIpinfo(get(net, "https://ipinfo.io/json", 5000))
+/**
+ * the TLS sockets of [base], the system's own factory, so its checks of certificate and name stay as they are. Each socket passes
+ * [prepare] before it is used, and an unconnected one before it connects; a socket that [prepare] refuses is closed.
+ */
+internal class OutsideSockets(private val base: SSLSocketFactory, private val prepare: (Socket) -> Unit) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
 
-    private fun viaGeoJs(net: Network?): GeoHit? = parseGeoJs(get(net, "https://get.geojs.io/v1/ip/geo.json", 6000))
+    private fun ready(s: Socket): Socket {
+        try {
+            prepare(s)
+        } catch (e: java.io.IOException) {
+            s.close()
+            throw e
+        }
+        return s
+    }
+
+    private fun connected(to: InetSocketAddress, from: InetSocketAddress? = null): Socket {
+        val s = ready(base.createSocket())
+        try {
+            if (from != null) s.bind(from)
+            s.connect(to, GeoLookup.LIMIT_MS)
+        } catch (e: java.io.IOException) {
+            s.close()
+            throw e
+        }
+        return s
+    }
+
+    override fun createSocket(): Socket = ready(base.createSocket())
+    override fun createSocket(s: Socket, host: String?, port: Int, autoClose: Boolean): Socket = base.createSocket(ready(s), host, port, autoClose)
+    override fun createSocket(host: String, port: Int): Socket = connected(InetSocketAddress(host, port))
+    override fun createSocket(host: String, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+        connected(InetSocketAddress(host, port), InetSocketAddress(localHost, localPort))
+    override fun createSocket(host: InetAddress, port: Int): Socket = connected(InetSocketAddress(host, port))
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
+        connected(InetSocketAddress(address, port), InetSocketAddress(localAddress, localPort))
 }
