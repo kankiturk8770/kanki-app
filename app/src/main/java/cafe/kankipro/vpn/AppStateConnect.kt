@@ -269,7 +269,7 @@ private suspend fun AppState.tries(n: Int, my: Int, once: suspend (quiet: Boolea
 private suspend fun AppState.awaitUnderlying() {
     val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
     val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
-    val nets = UnderlyingNet(cm) { if (it != null) ready.complete(Unit) }
+    val nets = UnderlyingNet(cm, from = null) { if (it != null) ready.complete(Unit) }
     try {
         nets.start()
     } catch (e: RuntimeException) {

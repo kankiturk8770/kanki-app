@@ -183,10 +183,37 @@ class XrayCoreTest {
         val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
         shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
         shadowOf(cm).setNetworkCapabilities(net, caps)
-        shadowOf(cm).setLinkProperties(net, LinkProperties().apply { setDnsServers(listOf("192.0.2.1", "2001:db8::1").map { InetAddress.getByName(it) }) })
+        fun servers(vararg of: InetAddress) = shadowOf(cm).setLinkProperties(net, LinkProperties().apply { setDnsServers(of.toList()) })
+        fun ip(s: String) = InetAddress.getByName(s)
+        servers(ip("192.0.2.1"), ip("2001:db8::1"))
         fun dns() = Cores.command(app, listOf("x")).environment()["KANKI_DNS"]
+        assertEquals("192.0.2.1,2001:db8:0:0:0:0:0:1", dns())
+        // Android names the network card in an address of it («…%wlan0»): the core gets the address alone, IPv4 first, and none it could not reach
+        fun zoned(s: String) = java.net.Inet6Address.getByAddress(null, ip(s).address, 7)
+        assertTrue(zoned("2001:db8::1").hostAddress.orEmpty().endsWith("%7"))
+        servers(zoned("2001:db8::1"), zoned("fe80::1"), ip("0.0.0.0"), ip("::"), ip("192.0.2.1"), ip("224.0.0.1"), ip("192.0.2.1"))
         assertEquals("192.0.2.1,2001:db8:0:0:0:0:0:1", dns())
         shadowOf(caps).addTransportType(android.net.NetworkCapabilities.TRANSPORT_VPN)
         assertEquals("", dns())
+    }
+
+    /** the core asks the app about its sockets only in a connection of the VPN: a probe before it has nobody to ask */
+    @Test
+    fun only_a_connection_tells_the_core_whom_to_ask() {
+        assertNull(Cores.command(app, listOf("x")).environment()["KANKI_PROTECT"])
+        assertEquals("/x/protect.sock", Cores.command(app, listOf("x"), "/x/protect.sock").environment()["KANKI_PROTECT"])
+    }
+
+    /** one entry the core cannot read cost the whole connection («exit 23»); now it costs that entry */
+    @Test
+    fun an_odd_dns_server_never_stops_the_core() {
+        assumeTrue(RealCore.path != null)
+        for (dns in listOf("192.0.2.1%rmnet0,2001:db8::1", "fe80::1%wlan0", "nonsense,,192.0.2.1", "%", "0.0.0.0")) {
+            val p = ProcessBuilder(RealCore.path, "run", "-test", "-c", "stdin:").redirectErrorStream(true).apply { environment()["KANKI_DNS"] = dns }.start()
+            p.outputStream.use { it.write(XrayCfg.config("vless://$id@$at?security=tls&sni=x.example&type=tcp#x", server, 1080, SocksAuth("user", "pass")).toByteArray()) }
+            val said = p.inputStream.bufferedReader().readText()
+            assertTrue(p.waitFor(10, TimeUnit.SECONDS))
+            assertEquals("«$dns»: $said", 0, p.exitValue())
+        }
     }
 }

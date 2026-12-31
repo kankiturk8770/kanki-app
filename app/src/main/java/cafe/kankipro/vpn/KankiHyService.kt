@@ -59,6 +59,12 @@ class KankiHyService : VpnService() {
 
         /** a socket of the app that must not go into our own VPN (pings of the servers): protected while it runs */
         fun protectSocket(s: java.net.DatagramSocket): Boolean = running?.get()?.protect(s) ?: false
+        /** the same for a TCP socket that is not connected yet */
+        fun protectSocket(s: Socket): Boolean = running?.get()?.let { vpn ->
+            // a small request goes out at once; and protect() needs the descriptor that a fresh Socket gets only with its first option
+            s.tcpNoDelay = true
+            vpn.protect(s)
+        } ?: false
         /** our VPN has a tun up: an unprotected socket would go through it */
         fun tunUp(): Boolean = running?.get()?.tun != null
 
@@ -86,7 +92,10 @@ class KankiHyService : VpnService() {
     @Volatile private var rebuild: ((List<InetAddress>) -> Unit)? = null
     /** شبکه‌ی واقعی زیر VPN */
     private var under: UnderlyingNet? = null
+    /** همان شبکه: از شروع اتصال ([start])، بعد هر چه [under] بگوید */
     @Volatile private var lastNet: android.net.Network? = null
+    /** هسته‌ی Xray همین اتصال سوکت‌هایش را از این راه از VPN بیرون می‌برد */
+    private var protector: ProtectSocket? = null
     /** کارهای پس‌زمینه‌ی این سرویس؛ با onDestroy تمام می‌شوند */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var healJob: Job? = null
@@ -201,7 +210,7 @@ class KankiHyService : VpnService() {
         if (under != null) return@synchronized
         val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return@synchronized
         try {
-            under = UnderlyingNet(cm) { net -> onNetwork(net, my) }.also { it.start() }
+            under = UnderlyingNet(cm, lastNet) { net -> onNetwork(net, my) }.also { it.start() }
         } catch (e: RuntimeException) {
             // the system refused one more callback: the tunnel works, only the check on a network change is missing
             android.util.Log.w("KankiVPN", "network callback: ${e.javaClass.simpleName}")
@@ -292,6 +301,8 @@ class KankiHyService : VpnService() {
     }
 
     private fun start(text: String, my: Int) {
+        // the network this attempt begins on: one that changes while the core starts is a handover, not the first network seen
+        synchronized(this) { if (!cancelled(my)) lastNet = UnderlyingNet.current(this) }
         // the log of the attempt before never shows up in this attempt's error
         synchronized(log) { log.setLength(0) }
         val lines = text.lines().map { it.trim() }
@@ -411,8 +422,8 @@ class KankiHyService : VpnService() {
      * هسته را اجرا می‌کند؛ تنظیمش ([input]، با رمز و کلید کاربر) فقط از راه stdin می‌رود و هیچ‌وقت روی گوشی نوشته نمی‌شود. پیش از آن
      * هسته‌ی قبلی کامل رفته است. اگر بعداً خودش مرد، تونل بسته و گزارش می‌شود.
      */
-    private fun startCore(cmd: List<String>, tag: String, input: String, my: Int, onLine: (String) -> Unit): Process {
-        val pb = Cores.command(this, cmd)
+    private fun startCore(cmd: List<String>, tag: String, input: String, my: Int, protect: String? = null, onLine: (String) -> Unit): Process {
+        val pb = Cores.command(this, cmd, protect)
         Cores.sweepOrphans()
         Cores.awaitGone()
         val p = synchronized(this) {
@@ -457,6 +468,20 @@ class KankiHyService : VpnService() {
     private fun resolve(host: String, my: Int): InetAddress =
         Lookup.server(host, cancelled = { cancelled(my) }) ?: error(if (cancelled(my)) "cancelled" else "the server address was not found")
 
+    /**
+     * [ProtectSocket] همین اتصال، تا [shutdown]. گوشی‌ای که آن را باز نکند باز هم وصل می‌شود: آدرس خود سرور از مسیرهای کارت بیرون است، فقط
+     * نامی که خود هسته بپرسد (فهرست ECH) مثل پیش از ۱.۵۷.۱۰ از داخل VPN می‌رود.
+     */
+    private fun openProtector(my: Int): String? = synchronized(this) {
+        if (cancelled(my)) error("cancelled")
+        try {
+            (protector ?: ProtectSocket.open(filesDir) { fd -> protect(fd) }.also { protector = it }).path
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("KankiVPN", "protect socket: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
     /** Hysteria2 و Xray: هر دو با هسته‌ی Xray (libxray.so)، یک پراکسی SOCKS محلی و tun2socks */
     private fun startProxy(link: String, lines: List<String>, my: Int) {
         val dns = DnsOptions.of(lines)
@@ -469,6 +494,7 @@ class KankiHyService : VpnService() {
         val hosts = XrayCfg.hosts(link)
         val name = if (HyUri.isLink(link)) "Kanki · Hysteria2" else "Kanki · Xray"
         val excluded = excludedApps(lines)
+        val protect = openProtector(my)
         HyEngine.coreRx = 0
         HyEngine.coreTx = 0
         val open = { ips: List<InetAddress> ->
@@ -478,7 +504,7 @@ class KankiHyService : VpnService() {
             val dial = of.map { it.ip.hostAddress ?: it.host }
             val cfg = XrayCfg.config(link, dial[0], socks.port, auth, dial.getOrNull(1))
             val launch = {
-                val p = startCore(listOf(bin.path, "run", "-c", "stdin:"), "xray", cfg, my) { if (XrayCfg.notable(it)) keepLog(it) }
+                val p = startCore(listOf(bin.path, "run", "-c", "stdin:"), "xray", cfg, my, protect) { if (XrayCfg.notable(it)) keepLog(it) }
                 awaitProxy(p, auth, socks.port, my)
             }
             launch()
@@ -634,6 +660,8 @@ class KankiHyService : VpnService() {
         dropCard()
         proc?.let { Cores.stop(it) }
         proc = null
+        protector?.close()
+        protector = null
         if (HyEngine.service === this) HyEngine.service = null
         leave()
     }

@@ -136,29 +136,39 @@ func (blackhole) Process(ctx context.Context, link *buf.Link) error {
 
 // useDNS gives Go's resolver the DNS servers of the phone's network (Cores.kt). Android has no /etc/resolv.conf, and a core built
 // without cgo cannot ask the phone. The app looks the servers up itself; only a name inside a link's own settings comes here, as
-// the DNS server that an ECH list is asked from.
-func useDNS(list string) error {
+// the DNS server that an ECH list is asked from. control (nil: none) sees every socket before it connects.
+//
+// The resolver itself is changed, not replaced: Xray keeps a pointer to it of its own.
+func useDNS(list string, control func(network, address string, c syscall.RawConn) error) {
+	servers := dnsServers(list)
+	if len(servers) == 0 {
+		return
+	}
+	var turn atomic.Uint32
+	net.DefaultResolver.PreferGo = true
+	net.DefaultResolver.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		d := net.Dialer{Control: control}
+		// the resolver asks again when a server stays silent: the next one then
+		return d.DialContext(ctx, network, servers[int(turn.Add(1)-1)%len(servers)])
+	}
+}
+
+// dnsServers reads the list of dnsEnv. What is not an address is left out: one odd entry of a phone's network must not cost the
+// connection, as most of them never ask a name.
+func dnsServers(list string) []string {
 	var servers []string
 	for _, s := range strings.Split(list, ",") {
 		if s == "" {
 			continue
 		}
 		ip, err := netip.ParseAddr(s)
-		if err != nil {
-			return errors.New("bad address in ", dnsEnv).Base(err)
+		if err != nil || ip.IsUnspecified() {
+			log.Println("[Warning] an entry of", dnsEnv, "is not the address of a server")
+			continue
 		}
 		servers = append(servers, netip.AddrPortFrom(ip, 53).String())
 	}
-	if len(servers) == 0 {
-		return nil
-	}
-	var turn atomic.Uint32
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		var d net.Dialer
-		// the resolver asks again when a server stays silent: the next one then
-		return d.DialContext(ctx, network, servers[int(turn.Add(1)-1)%len(servers)])
-	}}
-	return nil
+	return servers
 }
 
 func newInbound(ctx context.Context, message *serial.TypedMessage) (proxy.Inbound, proto.Message, error) {
@@ -286,6 +296,18 @@ func build(c *config) (*xruntime.Instance, error) {
 	return s, nil
 }
 
+// useNetwork sets how this process reaches the network: the DNS servers it asks, and the app's socket (none: "") that each of its own
+// sockets passes before it connects.
+func useNetwork(dns, protect string) error {
+	if protect == "" {
+		useDNS(dns, nil)
+		return nil
+	}
+	control := newProtector(protect).control
+	useDNS(dns, control)
+	return internet.RegisterDialerController(control)
+}
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	source := flags.String("c", "stdin:", "the config; only stdin: is in this build")
@@ -299,7 +321,7 @@ func run(args []string) error {
 	if *source != "stdin:" || flags.NArg() != 0 {
 		return errors.New("usage: run [-test] -c stdin:")
 	}
-	if err := useDNS(os.Getenv(dnsEnv)); err != nil {
+	if err := useNetwork(os.Getenv(dnsEnv), os.Getenv(protectEnv)); err != nil {
 		return err
 	}
 	c, err := read(os.Stdin)

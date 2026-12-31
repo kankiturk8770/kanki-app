@@ -502,8 +502,8 @@ fun coreFiles(dir: java.io.File): List<java.io.File> =
 internal fun AppState.dropCoreFiles() =
     (coreFiles(ctx.filesDir) + coreFiles(ctx.noBackupFilesDir)).forEach { HevConfig.remove(it) }
 
-/** «awg.sock» is made again by every WireGuard / Amnezia connection ([KankiHyService]) and stays behind when the process is killed */
-private val CORE_FILES = listOf("hev.yaml", "xray.json", "hy2.yaml", "xray-direct.json", KankiHyService.AWG_SOCK)
+/** the two sockets are made again by every connection ([KankiHyService], [ProtectSocket]) and stay behind when the process is killed */
+private val CORE_FILES = listOf("hev.yaml", "xray.json", "hy2.yaml", "xray-direct.json", KankiHyService.AWG_SOCK, ProtectSocket.NAME)
 
 /** پروتکل‌هایی که برنامه وصل می‌کند */
 internal val APP_PROTOS = setOf("amneziawg", "amneziawg-direct", "wireguard", "hysteria2", "xray")

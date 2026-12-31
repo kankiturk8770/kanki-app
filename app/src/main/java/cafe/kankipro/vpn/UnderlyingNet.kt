@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 
 /** آنچه از یک شبکه‌ی گوشی برای انتخاب لازم است؛ rank: کابل ۰، وای‌فای ۱، بقیه (دیتا) ۲ */
 internal data class NetFacts(val validated: Boolean, val rank: Int)
@@ -15,9 +16,17 @@ internal fun <N> bestNet(nets: Map<N, NetFacts>): N? =
 
 /**
  * شبکه‌ی واقعی زیر VPN (وای‌فای یا دیتا) از خود اندروید، بی هیچ تأخیر حدسی: [onBest] با هر عوض شدن، null وقتی هیچ شبکه‌ای نمانده.
+ * [from]: شبکه‌ای که اتصال رویش شروع شد ([current]). اندروید اول شبکه‌های گوشی را یکی‌یکی نام می‌برد؛ دیتای روشن کنار وای‌فای که زودتر نامش
+ * آمد جابه‌جایی نیست، پس تا وقتی نوبت [from] نرسیده و هنوز هست چیزی گفته نمی‌شود.
  */
-internal class UnderlyingNet(private val cm: ConnectivityManager, private val onBest: (Network?) -> Unit) {
+internal class UnderlyingNet(private val cm: ConnectivityManager, from: Network?, private val onBest: (Network?) -> Unit) {
     companion object {
+        /** what a NetworkRequest asks for by itself, with the internet: before Android 12 it cannot be asked about a network */
+        private val ASKED = listOf(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_NOT_VPN,
+            NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED, NetworkCapabilities.NET_CAPABILITY_TRUSTED,
+        )
+
         private fun factsOf(c: NetworkCapabilities) = NetFacts(
             validated = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
             rank = when {
@@ -41,17 +50,32 @@ internal class UnderlyingNet(private val cm: ConnectivityManager, private val on
 
     private val nets = LinkedHashMap<Network, NetFacts>()
     private var best: Network? = null
+    /** [from] until the system has named it */
+    private var unnamed: Network? = from
     private var running = false
+    private val request = NetworkRequest.Builder()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .build()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update { nets[network] = factsOf(caps) }
-        override fun onLost(network: Network) = update { nets.remove(network) }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update(network) { nets[network] = factsOf(caps) }
+        override fun onLost(network: Network) = update(network) { nets.remove(network) }
     }
 
-    private fun update(change: () -> Unit) {
+    /** the system will still name [n]: it is there, and one that [request] asks for */
+    private fun comes(n: Network): Boolean = cm.getNetworkCapabilities(n)?.let { c ->
+        if (Build.VERSION.SDK_INT >= 31) request.canBeSatisfiedBy(c) else ASKED.all(c::hasCapability)
+    } ?: false
+
+    /** the callbacks come one after another, all on one thread of the system */
+    private fun update(network: Network, change: () -> Unit) {
+        val early = synchronized(this) { unnamed }?.let { it != network && comes(it) } ?: false
         val now = synchronized(this) {
             if (!running) return
             change()
+            if (early) return
+            unnamed = null
             val b = bestNet(nets)
             if (b == best) return
             best = b
@@ -62,12 +86,8 @@ internal class UnderlyingNet(private val cm: ConnectivityManager, private val on
 
     fun start() {
         synchronized(this) { running = true }
-        val req = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
         try {
-            cm.registerNetworkCallback(req, callback)
+            cm.registerNetworkCallback(request, callback)
         } catch (e: RuntimeException) {
             synchronized(this) { running = false }   // nothing to unregister
             throw e

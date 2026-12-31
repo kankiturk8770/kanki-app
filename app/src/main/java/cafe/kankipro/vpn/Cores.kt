@@ -2,6 +2,8 @@ package cafe.kankipro.vpn
 
 import android.content.Context
 import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -43,11 +45,12 @@ internal object Cores {
     private val leaving: MutableSet<Process> = ConcurrentHashMap.newKeySet()
     private val swept = AtomicBoolean(false)
 
-    /** فرمان اجرای یک هسته در پوشه‌ی خود برنامه */
-    fun command(ctx: Context, cmd: List<String>): ProcessBuilder =
+    /** فرمان اجرای یک هسته در پوشه‌ی خود برنامه. [protect]: مسیر [ProtectSocket] اتصال؛ سنجش پیش از اتصال ندارد، چون VPN بالا نیست */
+    fun command(ctx: Context, cmd: List<String>, protect: String? = null): ProcessBuilder =
         ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(true).apply {
             environment()["HOME"] = ctx.filesDir.path
             environment()["KANKI_DNS"] = phoneDns(ctx)
+            if (protect != null) environment()[ProtectSocket.ENV] = protect
         }
 
     /**
@@ -57,8 +60,18 @@ internal object Cores {
     private fun phoneDns(ctx: Context): String {
         val net = UnderlyingNet.current(ctx) ?: return ""
         val link = ctx.getSystemService(android.net.ConnectivityManager::class.java)?.getLinkProperties(net) ?: return ""
-        return link.dnsServers.mapNotNull { it.hostAddress }.joinToString(",")
+        return dnsList(link.dnsServers)
     }
+
+    /**
+     * فقط آدرس‌هایی که هسته می‌تواند به آن‌ها وصل شود، IPv4 اول. نام کارت شبکه (%wlan0) که اندروید گاهی به آدرس می‌چسباند می‌رود؛
+     * آدرس link-local بی آن نام به جایی نمی‌رسد و هسته هم روی اندروید کارت‌ها را با نام نمی‌شناسد، پس در فهرست نمی‌آید.
+     */
+    internal fun dnsList(servers: List<InetAddress>): String = servers
+        .filterNot { it.isAnyLocalAddress || it.isLinkLocalAddress || it.isMulticastAddress }
+        .sortedBy { it !is Inet4Address }
+        .mapNotNull { it.hostAddress?.substringBefore('%') }
+        .distinct().joinToString(",")
 
     /** بی‌انتظار (برای هر رشته‌ای) */
     fun stop(p: Process) {

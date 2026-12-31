@@ -1,6 +1,8 @@
 package cafe.kankipro.vpn
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -10,7 +12,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -390,6 +394,95 @@ class NetworkHardeningTest {
                     assertEquals(listOf("same", "198.51.100.7"), t.starts.toList())
                     t.until("the new way is checked") { fresh.names.size == 1 }
                     assertEquals("the same network again changes nothing", 2, t.apply { moveTo(102) }.starts.size)
+                }
+            }
+        }
+    }
+
+    /** the phone's networks are exactly these (their id, Wi-Fi or not), as [UnderlyingNet] asks the system */
+    private fun phoneOn(vararg nets: Pair<Int, Boolean>) {
+        val cm = shadowOf(app.getSystemService(ConnectivityManager::class.java))
+        cm.clearAllNetworks()
+        for (id in listOf(wifi, data)) cm.setNetworkCapabilities(ShadowNetwork.newInstance(id), null)
+        for ((id, isWifi) in nets) {
+            val net = ShadowNetwork.newInstance(id)
+            @Suppress("DEPRECATION")
+            cm.addNetwork(net, org.robolectric.shadows.ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, true))
+            cm.setNetworkCapabilities(net, caps(isWifi))
+        }
+    }
+
+    private fun caps(isWifi: Boolean): NetworkCapabilities = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { c ->
+        for (cap in listOf(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_NOT_VPN, NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED,
+            NetworkCapabilities.NET_CAPABILITY_TRUSTED, NetworkCapabilities.NET_CAPABILITY_VALIDATED, notVcnManaged)) shadowOf(c).addCapability(cap)
+        shadowOf(c).addTransportType(if (isWifi) NetworkCapabilities.TRANSPORT_WIFI else NetworkCapabilities.TRANSPORT_CELLULAR)
+    }
+
+    /** NetworkCapabilities.NET_CAPABILITY_NOT_VCN_MANAGED, which Android asks for by itself but hides from apps */
+    private val notVcnManaged = 28
+    private val wifi = 101
+    private val data = 102
+
+    /** the start of a connection as far as [KankiHyService] knows its network: it ends at once, at a config without a link */
+    private fun Tunnel.begin() {
+        val start = KankiHyService::class.java.getDeclaredMethod("start", String::class.java, Int::class.java).apply { isAccessible = true }
+        org.junit.Assert.assertThrows(java.lang.reflect.InvocationTargetException::class.java) { start.invoke(svc, "", 0) }
+    }
+
+    /** the card is up: the service listens to the system, whose callbacks the test then sends */
+    private fun Tunnel.watch(): ConnectivityManager.NetworkCallback {
+        KankiHyService::class.java.getDeclaredMethod("followNetwork", Int::class.java).apply { isAccessible = true }.invoke(svc, 0)
+        return shadowOf(app.getSystemService(ConnectivityManager::class.java)).networkCallbacks.single()
+    }
+
+    private fun Tunnel.lastNet() = KankiHyService::class.java.getDeclaredField("lastNet").apply { isAccessible = true }.get(svc)
+
+    /** Wi-Fi went away while the core was starting: the first network the system names is already another one, and the tunnel sits on the one that is gone */
+    @Test
+    @Config(shadows = [NetworkNames::class, TextAddresses::class])
+    fun a_network_that_changes_during_the_start_is_a_handover() {
+        NetworkNames.say("198.51.100.7")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth, page = Page.SILENT).use { old ->
+            FakeSocks(auth).use { fresh ->
+                Tunnel(old.socks) { fresh.socks }.use { t ->
+                    phoneOn(wifi to true, data to false)
+                    t.begin()
+                    assertEquals("known from the first moment", t.net(wifi), t.lastNet())
+                    val conf = android.net.VpnService.Builder::class.java.getDeclaredField("mConfig").apply { isAccessible = true }.get(t.svc.card("Kanki", 1400, listOf(ip("203.0.113.9")), emptyList()))!!
+                    assertEquals("and to the first card", listOf(t.net(wifi)), (conf.javaClass.getField("underlyingNetworks").get(conf) as Array<*>).toList())
+                    phoneOn(data to false)
+                    t.watch().onCapabilitiesChanged(t.net(data), caps(false))
+                    t.until("the way over the new network") { t.starts.size == 1 }
+                    assertEquals("198.51.100.7", t.starts.single())
+                    assertEquals(t.net(data), t.lastNet())
+                }
+            }
+        }
+    }
+
+    /** mobile data stays on beside Wi-Fi, and the system names it first: that is no handover. The end of Wi-Fi is one, though the system still lists it for a moment */
+    @Test
+    @Config(shadows = [NetworkNames::class])
+    fun networks_named_one_by_one_are_no_handover() {
+        NetworkNames.say("198.51.100.7")
+        val auth = SocksAuth("u", "p")
+        FakeSocks(auth, page = Page.SILENT).use { old ->
+            FakeSocks(auth).use { fresh ->
+                Tunnel(old.socks) { fresh.socks }.use { t ->
+                    phoneOn(wifi to true, data to false)
+                    t.begin()
+                    val system = t.watch()
+                    val job = KankiHyService::class.java.getDeclaredField("healJob").apply { isAccessible = true }
+                    system.onCapabilitiesChanged(t.net(data), caps(false))
+                    assertEquals("Wi-Fi has not had its turn", t.net(wifi), t.lastNet())
+                    system.onCapabilitiesChanged(t.net(wifi), caps(true))
+                    system.onCapabilitiesChanged(t.net(data), caps(false))
+                    assertEquals(t.net(wifi), t.lastNet())
+                    assertNull("nothing was checked, nothing restarted", job.get(t.svc))
+                    system.onLost(t.net(wifi))
+                    t.until("the way over mobile data") { t.starts.size == 1 }
+                    assertEquals(t.net(data), t.lastNet())
                 }
             }
         }

@@ -27,13 +27,14 @@ git rm -q -r "${conf[@]/%/.go}" 'app/router/*.go' ':!app/router/session' common/
   transport/internet/finalmask/noise/lua.go transport/internet/finalmask/noise/script.go
 git apply "$here/upstream.patch"
 mkdir -p main/kanki
-cp "$here/main.go" main/kanki/
+cp "$here/main.go" "$here/protect.go" "$here/main_test.go" main/kanki/
 cp "$here/router.go" app/router/
 
 export GOTOOLCHAIN=$GO CGO_ENABLED=0 GOARM=7
 # without this tag gRPC brings a tracing page, and with it a template engine that keeps every method of the core in the file
 tags=(-tags grpcnotrace)
 go vet "${tags[@]}" ./main/kanki ./app/router
+go test "${tags[@]}" ./main/kanki
 for target in "$@"; do
   platform=${target%%=*} out=${target#*=}
   [[ $out = /* ]] || out=$start/$out

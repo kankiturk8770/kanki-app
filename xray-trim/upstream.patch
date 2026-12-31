@@ -1,7 +1,27 @@
 What Kanki's core changes inside the pinned Xray-core (build.sh). It only takes parts out: the config readers of the
 protocols and transports that are not in main.go, noise scripts (Lua), HTTP on the SOCKS port, and the direct outbound
-behind the blackhole.
+behind the blackhole. The one other change: Xray's own DNS client asks the servers main.go gives (the phone's), also when
+a control is registered for the sockets.
 
+diff --git a/app/dns/localdns/client.go b/app/dns/localdns/client.go
+--- a/app/dns/localdns/client.go
++++ b/app/dns/localdns/client.go
+@@ -29,13 +29,8 @@ func (c *Client) LookupIP(ctx context.Context, host string, option dns.IPOption)
+ 	if ctx == nil {
+ 		ctx = context.Background()
+ 	}
+-	var ips []net.IP
+-	var err error
+-	if len(internet.Controllers) > 0 {
+-		ips, err = c.r.LookupIP(ctx, "ip", host)
+-	} else {
+-		ips, err = net.DefaultResolver.LookupIP(ctx, "ip", host)
+-	}
++	// main/kanki gives this resolver the DNS servers of the phone, and its sockets the app's control
++	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+ 	if err != nil {
+ 		return nil, 0, err
+ 	}
 diff --git a/infra/conf/blackhole.go b/infra/conf/blackhole.go
 index c203927..9cd88f8 100644
 --- a/infra/conf/blackhole.go
