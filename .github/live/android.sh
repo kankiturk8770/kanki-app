@@ -115,13 +115,22 @@ pickof() { # protocol side -> its first config, «node|protocol»
   awk -F ' side=' -v end="|$1" -v side="$2" '{ split($2, r, " ") } r[1] == side && substr($1, length($1) - length(end) + 1) == end { print $1; exit }' "$work/cfgs"
 }
 
+# the socket over which an anti-filter core has its own connections kept out of the VPN (ProtectSocket.kt): its rights and kind, or
+# «none». An app that could not open it connects all the same and only says so in its log, so both are looked at.
+guard() { adb shell "run-as $P sh -c 'if [ -e files/protect.sock ]; then stat -c %a:%F files/protect.sock; else echo none; fi'" | tr -d '\r'; }
+guard_faults() { adb logcat -d -s KankiVPN:W | awk '/protect (socket|question)/ { n++ } END { print n + 0 }'; }
+
 ran=0
 run() { # label pick(empty: not in this subscription) mode games nogate wanted_shell wanted_chrome
   local label=$1 pick=$2 got
   if [ -z "$pick" ]; then echo "== $label: not in this subscription"; return; fi
   # the test account allows one device: the panel counts the last config ~30 s after its last data (plus a sync
   # round), so a switch right away is refused as a second device; wait that out (a real user switching does too)
-  if [ "$ran" -gt 0 ]; then kk "none|none" game; sleep 75; fi
+  if [ "$ran" -gt 0 ]; then
+    kk "none|none" game; sleep 75
+    got=$(guard)
+    [ "$got" = none ] || fail "$label: the protect socket of the connection before is still there ($got)"
+  fi
   ran=$((ran + 1))
   echo "== $label"
   kk "$pick" "$3" "$4" "$5"
@@ -137,6 +146,11 @@ run() { # label pick(empty: not in this subscription) mode games nogate wanted_s
   if [ -z "$chrome_seen" ] && [ "$7" = vpn ]; then chrome_ip; fi
   expect "$label" chrome "$7" "$(verdict "$chrome_seen")"
   is_on "$3" || fail "$label: did not stay connected ($(state | clean))"
+  if [ "$3" = filter ]; then
+    got="$(guard), $(guard_faults) faults"
+    echo "   protect socket: $got"
+    [ "$got" = "600:socket, 0 faults" ] || fail "$label: the core's own sockets are not kept out of the VPN ($got)"
+  fi
 }
 # the tunnel copies first: the test account allows one device, and the server counts the same WireGuard key from two
 # addresses (straight and through Iran) as two devices for a while
