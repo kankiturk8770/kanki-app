@@ -399,7 +399,7 @@ KPING v3: تشخیص نوع بسته (بازی، صدا، کنترل، دانل�
 | `Names.kt` | پرچم کشورها و اسم پروتکل‌ها |
 | `Fonts.kt` | فونت‌ها |
 | `SubscriptionApi.kt` | خواندن صفحه‌ی اشتراک و کانفیگ‌ها |
-| `KankiHyService.kt` | تنها سرویس VPN (همه‌ی پروتکل‌ها، «همیشه روشن»)؛ `Cores.kt` اجرا و خاموش کردن هسته‌ها، `UnderlyingNet.kt` شبکه‌ی زیر VPN |
+| `KankiHyService.kt` | تنها سرویس VPN (همه‌ی پروتکل‌ها، «همیشه روشن»)؛ `Cores.kt` اجرا و خاموش کردن هسته‌ها، `UnderlyingNet.kt` شبکه‌ی زیر VPN، `ProtectSocket.kt` بیرون نگه داشتن سوکت‌های هسته از VPN |
 | `VpnEngine.kt` / `Engine.kt` | وصل، قطع و آمار اتصال فعلی |
 | `Xray.kt` / `HyUri.kt` | ساخت کانفیگ هسته‌ی Xray از لینک (Hysteria2 هم) |
 | `Extras.kt` | نوتیفیکیشن، دکمه‌ی منوی کشویی، فهرست برنامه‌ها |

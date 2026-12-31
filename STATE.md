@@ -1,5 +1,12 @@
 # Kanki VPN app — state
 
+## 1.57.10 (versionCode 148) — the core's sockets stay outside the VPN, handovers from the first second, a quiet dark screen
+- `ProtectSocket` (`filesDir/protect.sock`, 0600, own uid only, one per connection, closed in `shutdown()`): libxray.so sends every socket it opens (`xray-trim/protect.go`, `KANKI_PROTECT`) before it connects and dials only after the answer 1. `serverRoutes` stays as the second guard; a phone that cannot open the socket connects as before. Probes and tests run without it. `upstream.patch` keeps Xray's local DNS client on `net.DefaultResolver`: with a dialer controller it would ask 127.0.0.1:53.
+- `Cores.dnsList`: IPv4 first, no zone (`%wlan0`), nothing unspecified, link-local or multicast; the core skips an entry it cannot read instead of ending with 23.
+- `KankiHyService.start` takes `lastNet` from `UnderlyingNet.current` at once, so the first card has it and a change during the start is healed. `UnderlyingNet(cm, from)` says nothing until the system has named `from` or it is gone: mobile data named before Wi-Fi is no handover.
+- `GeoLookup`: `lookupSelf` over `UnderlyingNet.current`, its sockets protected (`OutsideSockets` around the system's own factory, all TLS checks as they are); `lookupExit` always inside the VPN. `race`: geojs.io 400 ms after ipinfo.io, 4.5 s for both.
+- Battery: `LocalShown` (`Curtain`) is false below `STARTED`; a dark screen stops the notice's numbers and, with the VPN off, slows `watchState` to 5 s; libawg.so prints `STAT` only when a number moved (the first one always).
+
 ## 1.57.9 (versionCode 147) — a quiet log, locations over HTTPS only, a clean Android Lint
 - The system log of a release names nothing of the user's: an exception goes there as `forLog()` (`Logs.kt`: its kind; the message only in a debug build), the lines of the AWG core and an excluded app's package only in a debug build. `keepLog` still sees every line, so `K-101`..`K-109` are found as before. Guard: `UiHardeningTest.a_release_logs_nothing_of_the_users` scans the sources.
 - `GeoLookup`: `ipinfo.io`, then `get.geojs.io` (`parseGeoJs`), both HTTPS. Cleartext is left only for the two 204 probes (`network_security_config.xml`).
