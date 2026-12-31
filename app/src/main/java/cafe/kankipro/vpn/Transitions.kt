@@ -43,6 +43,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 
@@ -66,7 +69,7 @@ private const val CURTAIN_MS = 270
 /**
  * صفحه‌ی مات [cover] روی [content] که از همان فریم اول زیرش ساخته و کشیده شده: با تمام شدن کارش ([down] = false) فقط خودش محو می‌شود، پس هیچ فریم
  * خالی بین دو صفحه نیست. تا وقتی پایین است صفحه‌ی زیرش نه انیمیشن دارد ([LocalShown])، نه لمس، نه خوانده می‌شود (صفحه‌خوان)؛ کارهای سنگینش هم
- * تا رفتن کامل پرده صبر می‌کنند ([LocalSettled]).
+ * تا رفتن کامل پرده صبر می‌کنند ([LocalSettled]). برنامه‌ای که از جلوی چشم رفته (پس‌زمینه، صفحه‌ی خاموش) هم همین‌طور هیچ انیمیشنی ندارد.
  */
 @Composable
 fun Curtain(down: Boolean, cover: @Composable () -> Unit, content: @Composable () -> Unit) {
@@ -74,8 +77,9 @@ fun Curtain(down: Boolean, cover: @Composable () -> Unit, content: @Composable (
     LaunchedEffect(down) { seen.animateTo(if (down) 1f else 0f, tween(CURTAIN_MS, easing = FastOutSlowInEasing)) }
     val gone by remember { derivedStateOf { seen.value <= 0f } }
     val settled = remember { { seen.value <= 0f } }
+    val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalSettled provides settled, LocalShown provides !down) {
+        CompositionLocalProvider(LocalSettled provides settled, LocalShown provides (!down && life.isAtLeast(Lifecycle.State.STARTED))) {
             Box(Modifier.fillMaxSize().readable(!down)) { content() }
         }
         if (!gone) Box(Modifier.fillMaxSize().touchable(false).graphicsLayer { alpha = seen.value }) { cover() }

@@ -5,7 +5,8 @@
 //	libawg.so client --sock PATH --mtu N
 //	    reads the device settings (amneziawg UAPI, made by the app from the config) from stdin until its end: the
 //	    private key is never on disk. Then waits for the packet end on the unix socket PATH (SCM_RIGHTS), brings the
-//	    device up and prints "READY". Every second: "STAT {"rx":…,"tx":…,"hs":…}" (hs: seconds since the last handshake, -1 = none yet).
+//	    device up and prints "READY". Then "STAT {"rx":…,"tx":…,"hs":…}" (hs: seconds since the last handshake, -1 = none yet), at
+//	    most once a second and only when something was received or sent since the last one: an idle tunnel never wakes the app.
 package main
 
 import (
@@ -225,6 +226,25 @@ func handshakeAge(now, sec int64) int64 {
 	return 0
 }
 
+// meter: what the last STAT said
+type meter struct {
+	rx, tx int64
+	told   bool
+}
+
+// report: the STAT line for these counters, "" when they are the ones the app already has
+func (m *meter) report(rx, tx, hs int64) (string, error) {
+	if m.told && rx == m.rx && tx == m.tx {
+		return "", nil
+	}
+	b, err := json.Marshal(map[string]int64{"rx": rx, "tx": tx, "hs": hs})
+	if err != nil {
+		return "", err
+	}
+	*m = meter{rx: rx, tx: tx, told: true}
+	return "STAT " + string(b), nil
+}
+
 func flags(args []string) map[string]string {
 	m := map[string]string{}
 	for i := 0; i+1 < len(args); i++ {
@@ -304,6 +324,7 @@ func run(f map[string]string, settings io.Reader) error {
 	defer signal.Stop(sig)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	var told meter
 	for {
 		select {
 		case <-dev.Wait():
@@ -312,12 +333,13 @@ func run(f map[string]string, settings io.Reader) error {
 			dev.Close()
 			return fmt.Errorf("stopped by %v", s)
 		case <-tick.C:
-			rx, tx, hs := stats(dev)
-			b, err := json.Marshal(map[string]int64{"rx": rx, "tx": tx, "hs": hs})
+			line, err := told.report(stats(dev))
 			if err != nil {
 				return err
 			}
-			say("STAT " + string(b))
+			if line != "" {
+				say(line)
+			}
 		}
 	}
 }

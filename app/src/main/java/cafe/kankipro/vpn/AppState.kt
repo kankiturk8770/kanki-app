@@ -23,6 +23,9 @@ const val NO_TELEGRAM = "تلگرام یا مرورگری برای باز کرد
 const val RENEW_TICK_MS = 30_000L
 const val RENEW_WATCH_MS = 15 * 60_000L
 const val SUPPORT_URL = "https://t.me/KANKI_VPN_ADMIN"
+/** صفحه‌ی خاموش: نوتیفیکیشن سرعت و نگاه به موتور (وقتی VPN هم خاموش است) این‌قدر دیرتر */
+private const val DARK_NOTIF_MS = 4_000L
+private const val DARK_WATCH_MS = 5_000L
 /** پسوند شناسه‌ی کانفیگ دوم (از راه تانل) در اشتراک؛ همان TUNNEL_SUFFIX پنل */
 const val TUNNEL_TWIN = "@tunnel"
 
@@ -306,13 +309,15 @@ class AppState private constructor(internal val ctx: Application) {
         notifJob = bg.launch {
             var last: Pair<Long, Long>? = null
             while (VpnEngine.isUp()) {
+                // nobody sees it: nothing is counted or written, and the first number after the screen is on again starts from there
+                if (!screenOn()) { last = null; kotlinx.coroutines.delay(DARK_NOTIF_MS); continue }
                 val s = VpnEngine.stats()
                 var rx = 0L; var tx = 0L
                 // bytes in the last 2 s, shown per second
                 if (s != null) { last?.let { rx = (s.first - it.first).coerceAtLeast(0) / 2; tx = (s.second - it.second).coerceAtLeast(0) / 2 }; last = s }
                 val sec = VpnEngine.elapsedSec() ?: 0L
                 val time = String.format(java.util.Locale.US, "%02d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
-                if (screenOn()) KankiNotif.show(ctx, LastConfig.title(ctx), "↓ ${formatBytes(rx)}/s   ↑ ${formatBytes(tx)}/s   ·   $time")
+                KankiNotif.show(ctx, LastConfig.title(ctx), "↓ ${formatBytes(rx)}/s   ↑ ${formatBytes(tx)}/s   ·   $time")
                 kotlinx.coroutines.delay(2000)
             }
             KankiNotif.hide(ctx)
@@ -323,7 +328,9 @@ class AppState private constructor(internal val ctx: Application) {
     private fun watchState() {
         bg.launch {
             while (true) {
-                kotlinx.coroutines.delay(2000)
+                // off, and the screen dark: only Always-On or the tile can change something, and that shows a moment later
+                val idle = vstate == VState.OFF && !VpnEngine.isUp() && !screenOn()
+                kotlinx.coroutines.delay(if (idle) DARK_WATCH_MS else 2000)
                 if (vstate == VState.CONNECTING) continue
                 val up = VpnEngine.isUp()
                 if (vstate == VState.ON && !up) {

@@ -308,3 +308,24 @@ func TestCloseWakesRead(t *testing.T) {
 		t.Fatal("the read still waits after Close")
 	}
 }
+
+// an idle tunnel says nothing: each line of the core wakes the app
+func TestReportsOnlyWhatMoved(t *testing.T) {
+	var m meter
+	for i, c := range []struct {
+		rx, tx, hs int64
+		want       string
+	}{
+		{0, 0, -1, `STAT {"hs":-1,"rx":0,"tx":0}`},
+		{0, 0, -1, ""},
+		{0, 148, -1, `STAT {"hs":-1,"rx":0,"tx":148}`},
+		{92, 148, 0, `STAT {"hs":0,"rx":92,"tx":148}`},
+		{92, 148, 1, ""},
+		{92, 148, 60, ""},
+		{124, 180, 61, `STAT {"hs":61,"rx":124,"tx":180}`},
+	} {
+		if got, err := m.report(c.rx, c.tx, c.hs); err != nil || got != c.want {
+			t.Errorf("report %d: %q, not %q (%v)", i, got, c.want, err)
+		}
+	}
+}

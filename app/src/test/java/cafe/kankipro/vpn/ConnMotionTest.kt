@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -261,6 +263,28 @@ class ConnMotionTest {
         assertTrue(settled())
         said("home"); said("splash", 0)
         assertEquals("built once", 1, built)
+    }
+
+    /** the app left the screen (another app, the screen off): not one frame is asked for, and back again everything goes on from where it stood */
+    @Test
+    fun nothing_moves_while_the_app_is_out_of_sight() {
+        lateinit var clock: State<Float>
+        var shown = false
+        rule.setContent { Curtain(false, cover = {}) { shown = LocalShown.current; clock = motionTime() } }
+        fun moved(): Boolean { val at = clock.value; pass(500); return clock.value != at }
+        pass(300)
+        assertTrue(shown && moved())
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        pass(100)
+        assertTrue("behind a dialog of the system it is still seen", shown && moved())
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        pass(100)
+        assertFalse(shown || moved())
+        val stood = clock.value
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        pass(100)
+        assertTrue(shown && moved())
+        assertTrue("from where it stood", clock.value in stood..stood + 1f)
     }
 
     /** the two header buttons belong to the home tab; elsewhere they are gone for the finger and for the screen reader */
