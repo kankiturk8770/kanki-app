@@ -93,8 +93,8 @@ private fun shareBot(ctx: Context) {
     start(ctx, Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText()), tr("معرفی کانکی")))
 }
 
-/** متن «معرفی به دوستان» به زبان برنامه، با ربات BOT_URL */
-fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 با پروتکل‌های ایکس‌ری، امنزیا، وایرگارد و هیستریا") + "\n" + trf("تست رایگان: %s", BOT_URL)
+/** متن «معرفی به دوستان» به زبان برنامه، با لینک تست رایگان ربات */
+fun shareText(): String = tr("کانکی وی‌پی‌ان 🔐 با پروتکل‌های ایکس‌ری، امنزیا، وایرگارد و هیستریا") + "\n" + trf("تست رایگان: %s", BOT_TRIAL_URL)
 
 /**
  * کد اشتراک در کلیپ‌بورد (همیشه خود کد، هیچ‌وقت لینک اشتراک)؛ جواب، پیام کوتاهی است که باید نشان داده شود. کد حساس علامت می‌خورد تا اندروید

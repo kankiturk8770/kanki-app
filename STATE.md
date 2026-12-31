@@ -1,5 +1,8 @@
 # Kanki VPN app — state
 
+## 1.57.11 (versionCode 149) — the trial button opens the trial
+- `BOT_TRIAL_URL` = `?start=trial` (panel 4.6.7: the choice of three kinds) behind `trialInBot()` and `shareText()`; an older bot opens its main menu with the same link.
+
 ## 1.57.10 (versionCode 148) — the core's sockets stay outside the VPN, handovers from the first second, a quiet dark screen
 - `ProtectSocket` (`filesDir/protect.sock`, 0600, own uid only, one per connection, closed in `shutdown()`): libxray.so sends every socket it opens (`xray-trim/protect.go`, `KANKI_PROTECT`) before it connects and dials only after the answer 1. `serverRoutes` stays as the second guard; a phone that cannot open the socket connects as before. Probes and tests run without it. `upstream.patch` keeps Xray's local DNS client on `net.DefaultResolver`: with a dialer controller it would ask 127.0.0.1:53.
 - `Cores.dnsList`: IPv4 first, no zone (`%wlan0`), nothing unspecified, link-local or multicast; the core skips an entry it cannot read instead of ending with 23.

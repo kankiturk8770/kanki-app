@@ -400,8 +400,8 @@ private fun AppState.readInfo(l: ConfigLink, force: Boolean): ConfigInfo? = try 
     null
 }
 
-/** «دریافت تست رایگان در ربات»: منوی اصلی ربات (تست پارامتر جدا ندارد)؛ کاربر آن‌جا تست را می‌زند */
-fun AppState.trialInBot() { openBotLink(BOT_URL) }
+/** «دریافت تست رایگان در ربات»: مستقیم بخش تست ربات؛ نوع تست همان‌جا انتخاب می‌شود */
+fun AppState.trialInBot() { openBotLink(BOT_TRIAL_URL) }
 
 /** «خرید اشتراک»: فروشگاه ربات */
 fun AppState.buyInBot() { openBotLink(BOT_BUY_URL) }

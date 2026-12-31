@@ -67,8 +67,8 @@ android {
         applicationId = "cafe.kankipro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 148
-        versionName = "1.57.10"
+        versionCode = 149
+        versionName = "1.57.11"
         // the app speaks Persian and English: the libraries' texts in other languages stay out
         resourceConfigurations += listOf("fa", "en")
         buildConfigField("String", "PANEL_HOSTS", "\"$panelHosts\"")

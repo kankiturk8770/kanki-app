@@ -116,7 +116,7 @@ class RenewFlowTest {
         installTelegram()
         val s = state()
         s.trialInBot()
-        assertEquals("the bot has no start=trial: its main menu", "tg://resolve?domain=kankivpn_bot", opened())
+        assertEquals("straight to the trial of the bot", "tg://resolve?domain=kankivpn_bot&start=trial", opened())
         s.buyInBot()
         assertEquals("tg://resolve?domain=kankivpn_bot&start=buy", opened())
         s.renewInBot()
